@@ -3,7 +3,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 
 const SCRIPTS = "scripts";
-const only = process.argv[2]; // optional: build one script folder by name
+// node build.mjs [name] [--out dir]: build one script folder by name, into dist or another folder
+const args = process.argv.slice(2);
+const outAt = args.indexOf("--out");
+const outDir = outAt >= 0 ? args.splice(outAt, 2)[1] : "dist";
+const only = args[0];
 
 function versionFromHeader(header, name) {
   const m = header.match(/^\/\/ @version\s+(\S+)/m);
@@ -11,7 +15,8 @@ function versionFromHeader(header, name) {
   return m[1];
 }
 
-mkdirSync("dist", { recursive: true });
+if (!outDir) throw new Error("--out needs a folder");
+mkdirSync(outDir, { recursive: true });
 const names = readdirSync(SCRIPTS).filter((n) => !only || n === only);
 let built = 0;
 for (const name of names) {
@@ -30,7 +35,7 @@ for (const name of names) {
     charset: "utf8",
     define: { __VERSION__: JSON.stringify(version) },
   });
-  const out = join("dist", `${name}.user.js`);
+  const out = join(outDir, `${name}.user.js`);
   writeFileSync(out, header.trimEnd() + "\n" + result.outputFiles[0].text);
   console.log(`built ${out} (v${version})`);
   built += 1;
