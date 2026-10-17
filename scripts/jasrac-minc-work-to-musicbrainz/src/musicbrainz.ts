@@ -10,12 +10,51 @@ export class MbNotFound extends Error {
   }
 }
 
-export interface MbOptions {
-  fetchFn?: typeof fetch;
-  sleep?: (ms: number) => Promise<void>;
-}
+/** Least time between the starts of two MusicBrainz requests, retries included. */
+export const MB_REQUEST_SPACING_MS = 1000;
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** Waits for the turn of the next request. */
+export interface Scheduler {
+  wait(): Promise<void>;
+}
+
+/**
+ * Spaces request starts by at least `spacing` ms, in call order.
+ * It sees only the requests of this script instance, so it cannot keep the
+ * per-IP limit of MusicBrainz across other tabs or applications.
+ */
+export function createScheduler(
+  opts: { spacing?: number; now?: () => number; sleep?: (ms: number) => Promise<void> } = {},
+): Scheduler {
+  const spacing = opts.spacing ?? MB_REQUEST_SPACING_MS;
+  const now = opts.now ?? (() => Date.now());
+  const sleep = opts.sleep ?? defaultSleep;
+  let last = -Infinity;
+  let queue: Promise<void> = Promise.resolve();
+  return {
+    wait() {
+      const turn = queue.then(async () => {
+        const delay = last + spacing - now();
+        if (delay > 0) await sleep(delay);
+        last = now();
+      });
+      queue = turn.catch(() => {});
+      return turn;
+    },
+  };
+}
+
+/** The one scheduler that all requests of this script instance share by default. */
+const shared = createScheduler();
+
+export interface MbOptions {
+  fetchFn?: typeof fetch;
+  /** Wait between 503 retries. */
+  sleep?: (ms: number) => Promise<void>;
+  scheduler?: Scheduler;
+}
 
 type Json = Record<string, unknown>;
 
@@ -30,7 +69,9 @@ function arr(v: unknown): Json[] {
 async function request(path: string, opts: MbOptions): Promise<unknown> {
   const fetchFn = opts.fetchFn ?? fetch;
   const sleep = opts.sleep ?? defaultSleep;
+  const scheduler = opts.scheduler ?? shared;
   for (let attempt = 0; ; attempt++) {
+    await scheduler.wait();
     const res = await fetchFn(WS + path, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15000) });
     if (res.status === 503 && attempt < 2) {
       await sleep(2000);
@@ -79,6 +120,7 @@ function toRelation(r: Json): MbRelation | null {
     name: str(target.name) ?? "",
     sortName: str(target["sort-name"]) ?? "",
     attributes: arr(r.attributes).map(String),
+    attributeIds: Object.values((r["attribute-ids"] ?? {}) as Json).map(String),
   };
 }
 

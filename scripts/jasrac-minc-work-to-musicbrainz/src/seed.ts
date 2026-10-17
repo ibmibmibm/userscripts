@@ -50,12 +50,15 @@ export function buildEditUrl(mbid: string, diff: WorkDiff, note: string): string
 
 const DROP_ORDER: NoteBlock[] = ["artists", "titles", "credits"];
 
-/** Builds the URL with the fullest edit note that keeps it within MAX_URL. */
-export function fitUrl(
-  build: (note: string) => string,
-  info: WorkInfo,
-  version: string,
-): { url: string; dropped: NoteBlock[] } {
+export type FitResult =
+  | { oversized: false; url: string; dropped: NoteBlock[] }
+  | { oversized: true; length: number; dropped: NoteBlock[] };
+
+/**
+ * Builds the URL with the fullest edit note that keeps it within MAX_URL.
+ * When even the shortest note does not fit, the result is oversized and has no URL to open.
+ */
+export function fitUrl(build: (note: string) => string, info: WorkInfo, version: string): FitResult {
   const dropped: NoteBlock[] = [];
   let url = build(buildEditNote(info, version, new Set(dropped)));
   for (const block of DROP_ORDER) {
@@ -63,5 +66,6 @@ export function fitUrl(
     dropped.push(block);
     url = build(buildEditNote(info, version, new Set(dropped)));
   }
-  return { url, dropped };
+  if (url.length > MAX_URL) return { oversized: true, length: url.length, dropped };
+  return { oversized: false, url, dropped };
 }

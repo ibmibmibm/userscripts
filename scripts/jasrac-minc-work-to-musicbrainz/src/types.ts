@@ -46,6 +46,7 @@ export interface MbRelation {
   name: string;
   sortName: string;
   attributes: string[]; // attribute names as the web service gives them
+  attributeIds: string[]; // attribute UUIDs from the web service's "attribute-ids"
 }
 
 export interface MbWork {

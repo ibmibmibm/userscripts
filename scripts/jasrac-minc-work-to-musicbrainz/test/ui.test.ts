@@ -264,4 +264,51 @@ describe("enhancePage", () => {
     expect(opened[0].length).toBeLessThanOrEqual(8000);
     expect(q(panel, "notice").textContent).toBe("Edit note shortened: artists");
   });
+
+  it("does not open an oversized URL and says why", () => {
+    const doc = jwidDocument("jwid-70342415");
+    const info = parseJwid(doc)!;
+    info.credits = Array.from({ length: 60 }, (_, i) => ({
+      source: "JASRAC" as const,
+      name: `作詞家${i}`.repeat(20),
+      role: "作詞",
+      trust: null,
+      society: null,
+      note: null,
+    }));
+    const { d, opened } = deps();
+    const panel = enhancePage(doc, info, d);
+    q<HTMLButtonElement>(panel, "create").click();
+    expect(opened).toEqual([]);
+    const text = q(panel, "notice").textContent!;
+    expect(text).toMatch(/^Not opened: the MusicBrainz URL would be \d+ characters, over the 8000 limit/);
+    expect(q(panel, "notice").querySelector("a")).toBeNull();
+    expect(q(panel, "rels").querySelectorAll("tbody tr").length).toBe(60);
+  });
+
+  it("lists relationships with other attributes on MusicBrainz apart and does not seed them", async () => {
+    const doc = jwidDocument("jwid-70342415");
+    const info = parseJwid(doc)!;
+    info.credits = [
+      { source: "JASRAC", name: "米津　玄師", role: "補詞", trust: null, society: null, note: null },
+      { source: "JASRAC", name: "日音　株式会社", role: "サブ出版", trust: null, society: null, note: null },
+      { source: "JASRAC", name: "ホリプロ", role: "出版者", trust: null, society: null, note: null },
+    ];
+    const { d, opened } = deps({ searchByIswc: async () => [lemonHit()] });
+    const panel = enhancePage(doc, info, d);
+    q<HTMLButtonElement>(panel, "search-iswc").click();
+    await settle();
+    const items = Array.from(q(panel, "mismatch").querySelectorAll("li")).map((li) => li.textContent);
+    expect(items).toEqual([
+      "additional lyricist: 米津玄師 (MusicBrainz has lyricist)",
+      "sub-publisher: 日音 (MusicBrainz has publisher)",
+    ]);
+    expect(q(panel, "mismatch").textContent).toContain("Not added");
+    const willAdd = q(panel, "diff").querySelector("ul")!.textContent;
+    expect(willAdd).toContain("publisher: ホリプロ");
+    expect(willAdd).not.toContain("米津玄師");
+    q<HTMLButtonElement>(panel, "update").click();
+    const p = new URL(opened[0]).searchParams;
+    expect(Array.from(p.keys()).filter((k) => /^rels\.\d+\.target$/.test(k)).map((k) => p.get(k))).toEqual(["ホリプロ"]);
+  });
 });

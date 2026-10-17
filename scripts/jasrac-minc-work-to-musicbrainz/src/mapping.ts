@@ -15,7 +15,17 @@ export const ATTR = {
   sub: "4521ce8e-3d24-4b64-9805-59df6f3a4740",
 } as const;
 
-export const WORK_ATTR = { jasrac: 3, nextone: 33 } as const;
+/** Attribute UUIDs by the name the web service gives them. */
+const ATTR_BY_NAME: Record<string, string> = { additional: ATTR.additional, sub: ATTR.sub };
+const KNOWN_ATTRS: string[] = Object.values(ATTR);
+
+/** The compared attributes as sorted UUIDs. Takes UUIDs or web service names; other attributes are left out. */
+export function attributeKeys(attributes: string[]): string[] {
+  const keys = attributes.map((a) => ATTR_BY_NAME[a.toLowerCase()] ?? a.toLowerCase()).filter((a) => KNOWN_ATTRS.includes(a));
+  return [...new Set(keys)].sort();
+}
+
+export const WORK_ATTR ={ jasrac: 3, nextone: 33 } as const;
 export const WORK_TYPE_SONG = 17;
 export const LANG_NO_LYRICS = 486;
 
@@ -58,6 +68,22 @@ const ROLES: Record<string, RoleMap> = {
   出版社: PUBLISHER,
   サブ出版: { linkType: LINK.publishing, targetType: "label", attributes: [ATTR.sub], label: "sub-publisher" },
 };
+
+const BASE_LABEL: Record<string, string> = {
+  [LINK.lyricist]: "lyricist",
+  [LINK.translator]: "translator",
+  [LINK.composer]: "composer",
+  [LINK.writer]: "writer",
+  [LINK.arranger]: "arranger",
+  [LINK.publishing]: "publisher",
+};
+
+/** A short label such as "additional lyricist" or "sub-publisher" for a link type and its attributes. */
+export function relLabel(linkType: string, attributes: string[]): string {
+  const keys = attributeKeys(attributes);
+  const base = BASE_LABEL[linkType] ?? linkType;
+  return `${keys.includes(ATTR.additional) ? "additional " : ""}${keys.includes(ATTR.sub) ? "sub-" : ""}${base}`;
+}
 
 function sameSet(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((x) => b.includes(x));

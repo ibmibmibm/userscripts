@@ -22,6 +22,11 @@ in a new tab with the fields prefilled. You review and submit on MusicBrainz.
    "Search by title" or paste a MusicBrainz work URL or MBID to pick another work.
 4. Click "Create work in MusicBrainz" to open a prefilled new-work form, or "Update …" to open the edit form of the
    selected work with only the missing ISWC, codes, type or language, and relationships added.
+   A relationship that the work already has with the same type and name but other attributes (for example a plain
+   lyricist where JASRAC lists 補詞, or a publisher where it lists サブ出版) is not added. The panel lists it under
+   "Not added" with what MusicBrainz has, so you can fix it by hand.
+   When the relationships alone make the URL longer than 8000 characters, even after the edit note is shortened, the
+   script opens nothing and says so. Add some relationships by hand in that case.
 5. Check every seeded relationship on MusicBrainz. JASRAC sometimes lists wrong or duplicate credits, and a seeded
    name still needs to be matched to the right MusicBrainz artist or label. Then submit on MusicBrainz.
 

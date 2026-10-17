@@ -85,6 +85,8 @@ describe("fitUrl", () => {
     const info = parseJwid(jwidDocument("jwid-70342415"))!;
     const r = fitUrl((note) => buildCreateUrl(info, [], "song", note), info, "1.0.0");
     expect(r.dropped).toEqual([]);
+    expect(r.oversized).toBe(false);
+    if (r.oversized) return;
     expect(new URL(r.url).searchParams.get("edit-work.edit_note")).toContain("PERFORMERS");
   });
 
@@ -94,13 +96,35 @@ describe("fitUrl", () => {
     const artists = { ...base, artists: long(10).map((s) => s.repeat(300)) };
     const r1 = fitUrl((note) => buildCreateUrl(artists, [], "song", note), artists, "1.0.0");
     expect(r1.dropped).toEqual(["artists"]);
-    expect(r1.url.length).toBeLessThanOrEqual(MAX_URL);
+    expect(r1.oversized).toBe(false);
+    if (!r1.oversized) expect(r1.url.length).toBeLessThanOrEqual(MAX_URL);
     const titles = { ...artists, titles: base.titles.map((t) => ({ ...t, title: t.title.repeat(200) })) };
     const r2 = fitUrl((note) => buildCreateUrl(titles, [], "song", note), titles, "1.0.0");
     expect(r2.dropped).toEqual(["artists", "titles"]);
     const credits = { ...titles, credits: base.credits.map((c) => ({ ...c, name: c.name.repeat(300) })) };
     const r3 = fitUrl((note) => buildCreateUrl(credits, [], "song", note), credits, "1.0.0");
     expect(r3.dropped).toEqual(["artists", "titles", "credits"]);
-    expect(r3.url.length).toBeLessThanOrEqual(MAX_URL);
+    expect(r3.oversized).toBe(false);
+    if (!r3.oversized) expect(r3.url.length).toBeLessThanOrEqual(MAX_URL);
+  });
+
+  it("returns an oversized result without a URL when the relationships alone exceed the limit", () => {
+    const base = parseJwid(jwidDocument("jwid-70342415"))!;
+    const credits = Array.from({ length: 60 }, (_, i) => ({
+      source: "JASRAC" as const,
+      name: `作詞家${i}`.repeat(20),
+      role: "作詞",
+      trust: null,
+      society: null,
+      note: null,
+    }));
+    const info = { ...base, credits };
+    const { rels } = mapCredits(credits);
+    expect(rels.length).toBe(60);
+    const r = fitUrl((note) => buildCreateUrl(info, rels, "song", note), info, "1.0.0");
+    expect(r.oversized).toBe(true);
+    expect(r.dropped).toEqual(["artists", "titles", "credits"]);
+    expect("url" in r).toBe(false);
+    if (r.oversized) expect(r.length).toBeGreaterThan(MAX_URL);
   });
 });

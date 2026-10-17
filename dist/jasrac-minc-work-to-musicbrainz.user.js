@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         JASRAC / MINC work to MusicBrainz
 // @namespace    https://github.com/ibmibmibm/userscripts
-// @version      1.1.0
+// @version      1.1.1
 // @description  Create or update a MusicBrainz work from a J-WID (JASRAC) or MINC (音楽権利情報検索ナビ) work detail page, with ISWC, codes, credits, and edit note prefilled
 // @author       Shen-Ta Hsieh
 // @downloadURL  https://github.com/ibmibmibm/userscripts/raw/main/dist/jasrac-minc-work-to-musicbrainz.user.js
@@ -22,7 +22,28 @@
       this.name = "MbNotFound";
     }
   };
+  var MB_REQUEST_SPACING_MS = 1e3;
   var defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  function createScheduler(opts = {}) {
+    const spacing = opts.spacing ?? MB_REQUEST_SPACING_MS;
+    const now = opts.now ?? (() => Date.now());
+    const sleep = opts.sleep ?? defaultSleep;
+    let last = -Infinity;
+    let queue = Promise.resolve();
+    return {
+      wait() {
+        const turn = queue.then(async () => {
+          const delay = last + spacing - now();
+          if (delay > 0) await sleep(delay);
+          last = now();
+        });
+        queue = turn.catch(() => {
+        });
+        return turn;
+      }
+    };
+  }
+  var shared = createScheduler();
   function str(v) {
     return typeof v === "string" && v.length > 0 ? v : null;
   }
@@ -32,7 +53,9 @@
   async function request(path, opts) {
     const fetchFn = opts.fetchFn ?? fetch;
     const sleep = opts.sleep ?? defaultSleep;
+    const scheduler = opts.scheduler ?? shared;
     for (let attempt = 0; ; attempt++) {
+      await scheduler.wait();
       const res = await fetchFn(WS + path, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15e3) });
       if (res.status === 503 && attempt < 2) {
         await sleep(2e3);
@@ -72,7 +95,8 @@
       targetType: r.artist ? "artist" : "label",
       name: str(target.name) ?? "",
       sortName: str(target["sort-name"]) ?? "",
-      attributes: arr(r.attributes).map(String)
+      attributes: arr(r.attributes).map(String),
+      attributeIds: Object.values(r["attribute-ids"] ?? {}).map(String)
     };
   }
   function toMbWork(json) {
@@ -351,6 +375,12 @@
     additional: "0a5341f8-3b1d-4f99-a0c6-26b7f4e42c7f",
     sub: "4521ce8e-3d24-4b64-9805-59df6f3a4740"
   };
+  var ATTR_BY_NAME = { additional: ATTR.additional, sub: ATTR.sub };
+  var KNOWN_ATTRS = Object.values(ATTR);
+  function attributeKeys(attributes) {
+    const keys = attributes.map((a) => ATTR_BY_NAME[a.toLowerCase()] ?? a.toLowerCase()).filter((a) => KNOWN_ATTRS.includes(a));
+    return [...new Set(keys)].sort();
+  }
   var WORK_ATTR = { jasrac: 3, nextone: 33 };
   var WORK_TYPE_SONG = 17;
   var LANG_NO_LYRICS = 486;
@@ -367,6 +397,19 @@
     出版社: PUBLISHER,
     サブ出版: { linkType: LINK.publishing, targetType: "label", attributes: [ATTR.sub], label: "sub-publisher" }
   };
+  var BASE_LABEL = {
+    [LINK.lyricist]: "lyricist",
+    [LINK.translator]: "translator",
+    [LINK.composer]: "composer",
+    [LINK.writer]: "writer",
+    [LINK.arranger]: "arranger",
+    [LINK.publishing]: "publisher"
+  };
+  function relLabel(linkType, attributes) {
+    const keys = attributeKeys(attributes);
+    const base = BASE_LABEL[linkType] ?? linkType;
+    return `${keys.includes(ATTR.additional) ? "additional " : ""}${keys.includes(ATTR.sub) ? "sub-" : ""}${base}`;
+  }
   function sameSet(a, b) {
     return a.length === b.length && a.every((x) => b.includes(x));
   }
@@ -418,20 +461,35 @@
   function hasAttribute(mb, type, value) {
     return value !== null && mb.attributes.some((a) => a.type === type && a.value === value);
   }
-  function hasRelation(mb, seed) {
+  function sameTarget(r, seed) {
     const want = seed.target.toLowerCase();
-    return mb.relations.some(
-      (r) => r.linkTypeId === seed.linkType && [targetName(r.name), targetName(r.sortName)].some((n) => n.toLowerCase() === want)
-    );
+    return r.linkTypeId === seed.linkType && [targetName(r.name), targetName(r.sortName)].some((n) => n.toLowerCase() === want);
+  }
+  function relAttributes(r) {
+    return attributeKeys([...r.attributes, ...r.attributeIds]).join(" ");
+  }
+  function compareRels(mb, seeds) {
+    const rels = [];
+    const mismatches = [];
+    for (const seed of seeds) {
+      const same = mb.relations.filter((r) => sameTarget(r, seed));
+      const want = attributeKeys(seed.attributes).join(" ");
+      if (same.some((r) => relAttributes(r) === want)) continue;
+      if (same.length > 0) mismatches.push({ seed, existing: same });
+      else rels.push(seed);
+    }
+    return { rels, mismatches };
   }
   function diffWork(info, seeds, kind, mb) {
+    const { rels, mismatches } = compareRels(mb, seeds);
     return {
       iswc: info.iswc !== null && !mb.iswcs.includes(info.iswc) ? info.iswc : null,
       jasracCode: info.jasracCode !== null && !hasAttribute(mb, "JASRAC ID", info.jasracCode) ? info.jasracCode : null,
       nextoneCode: info.nextoneCode !== null && !hasAttribute(mb, "NexTone ID", info.nextoneCode) ? info.nextoneCode : null,
       typeId: kind === "song" && mb.type === null ? WORK_TYPE_SONG : null,
       languageId: kind === "instrumental" && mb.languages.length === 0 ? LANG_NO_LYRICS : null,
-      rels: seeds.filter((s) => !hasRelation(mb, s)),
+      rels,
+      mismatches,
       iswcIndex: mb.iswcs.length,
       attributeIndex: mb.attributes.length
     };
@@ -524,7 +582,8 @@
       dropped.push(block2);
       url = build(buildEditNote(info, version, new Set(dropped)));
     }
-    return { url, dropped };
+    if (url.length > MAX_URL) return { oversized: true, length: url.length, dropped };
+    return { oversized: false, url, dropped };
   }
 
   // scripts/jasrac-minc-work-to-musicbrainz/src/ui.ts
@@ -618,21 +677,32 @@
       if (!d || !state.work) return;
       update.textContent = `Update "${state.work.title}"`;
       if (isEmpty(d)) {
-        diffBox.textContent = "Nothing to add";
-        return;
+        diffBox.appendChild(el(doc, "div", "", "Nothing to add"));
+      } else {
+        const lines = [];
+        if (d.iswc) lines.push(`ISWC ${d.iswc}`);
+        if (d.jasracCode) lines.push(`JASRAC ID ${d.jasracCode}`);
+        if (d.nextoneCode) lines.push(`NexTone ID ${d.nextoneCode}`);
+        if (d.typeId !== null) lines.push("type Song");
+        if (d.languageId !== null) lines.push("language [No lyrics]");
+        for (const r of d.rels) lines.push(`${r.label}: ${r.target}`);
+        diffBox.appendChild(el(doc, "div", "", "Will add:"));
+        const ul = el(doc, "ul");
+        for (const l of lines) ul.appendChild(el(doc, "li", "", l));
+        diffBox.appendChild(ul);
+        update.disabled = false;
       }
-      const lines = [];
-      if (d.iswc) lines.push(`ISWC ${d.iswc}`);
-      if (d.jasracCode) lines.push(`JASRAC ID ${d.jasracCode}`);
-      if (d.nextoneCode) lines.push(`NexTone ID ${d.nextoneCode}`);
-      if (d.typeId !== null) lines.push("type Song");
-      if (d.languageId !== null) lines.push("language [No lyrics]");
-      for (const r of d.rels) lines.push(`${r.label}: ${r.target}`);
-      diffBox.appendChild(el(doc, "div", "", "Will add:"));
-      const ul = el(doc, "ul");
-      for (const l of lines) ul.appendChild(el(doc, "li", "", l));
-      diffBox.appendChild(ul);
-      update.disabled = false;
+      if (d.mismatches.length > 0) {
+        const box = el(doc, "div", "mismatch");
+        box.appendChild(el(doc, "div", "", "Not added, MusicBrainz has these with other attributes (check by hand):"));
+        const ul = el(doc, "ul");
+        for (const m of d.mismatches) {
+          const has = [...new Set(m.existing.map((r) => relLabel(r.linkTypeId, [...r.attributes, ...r.attributeIds])))].join(", ");
+          ul.appendChild(el(doc, "li", "", `${m.seed.label}: ${m.seed.target} (MusicBrainz has ${has})`));
+        }
+        box.appendChild(ul);
+        diffBox.appendChild(box);
+      }
     };
     const renderPicker = () => {
       picker.textContent = "";
@@ -743,7 +813,12 @@
     search2.addEventListener("click", () => startSearch("title"));
     const openUrl = (build) => {
       notice.textContent = "";
-      const { url, dropped } = fitUrl(build, info, deps.version);
+      const fit = fitUrl(build, info, deps.version);
+      if (fit.oversized) {
+        notice.textContent = `Not opened: the MusicBrainz URL would be ${fit.length} characters, over the ${MAX_URL} limit, even with a short edit note. Too many relationships to seed in one URL; add some of them by hand on MusicBrainz.`;
+        return;
+      }
+      const { url, dropped } = fit;
       if (dropped.length > 0) notice.textContent = `Edit note shortened: ${dropped.join(", ")}`;
       const win = deps.open(url);
       if (win === null) {
@@ -774,7 +849,7 @@
   }
 
   // scripts/jasrac-minc-work-to-musicbrainz/src/main.ts
-  var VERSION = true ? "1.1.0" : "dev";
+  var VERSION = true ? "1.1.1" : "dev";
   function siteOf(hostname) {
     if (hostname === "www2.jasrac.or.jp") return "jwid";
     if (hostname === "www.minc.or.jp") return "minc";

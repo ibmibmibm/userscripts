@@ -1,7 +1,7 @@
 import { diffWork, isEmpty } from "../src/diff";
-import { LINK, mapCredits, workKind } from "../src/mapping";
+import { ATTR, LINK, mapCredits, workKind } from "../src/mapping";
 import { toMbWork } from "../src/musicbrainz";
-import type { MbWork, WorkInfo } from "../src/types";
+import type { Credit, MbRelation, MbWork, WorkInfo } from "../src/types";
 import { mbJson } from "./helpers";
 
 const lemon = (): MbWork => toMbWork(mbJson("mb-work-lookup"));
@@ -86,5 +86,79 @@ describe("diffWork", () => {
     const i = info({ nextoneCode: null, credits: [] });
     const d = diffWork(i, [], "song", lemon());
     expect(isEmpty(d)).toBe(true);
+  });
+
+  describe("relationship attributes", () => {
+    const credit = (role: string, name: string): Credit => ({ source: "JASRAC", name, role, trust: null, society: null, note: null });
+    const rel = (linkTypeId: string, name: string, attributes: string[] = [], attributeIds: string[] = []): MbRelation => ({
+      linkTypeId,
+      targetType: linkTypeId === LINK.publishing ? "label" : "artist",
+      name,
+      sortName: name,
+      attributes,
+      attributeIds,
+    });
+    const work = (...relations: MbRelation[]): MbWork => ({ ...lemon(), relations });
+    const diffOf = (credits: Credit[], mb: MbWork) => {
+      const i = info({ credits });
+      return diffWork(i, mapCredits(i.credits).rels, "song", mb);
+    };
+
+    it("treats an additional lyricist as a mismatch against a plain lyricist", () => {
+      const d = diffOf([credit("補詞", "作家")], work(rel(LINK.lyricist, "作家")));
+      expect(d.rels).toEqual([]);
+      expect(d.mismatches.map((m) => [m.seed.label, m.seed.target])).toEqual([["additional lyricist", "作家"]]);
+      expect(d.mismatches[0].existing[0].attributes).toEqual([]);
+    });
+
+    it("treats a plain lyricist as a mismatch against an additional lyricist", () => {
+      const d = diffOf([credit("作詞", "作家")], work(rel(LINK.lyricist, "作家", ["additional"])));
+      expect(d.rels).toEqual([]);
+      expect(d.mismatches.map((m) => m.seed.label)).toEqual(["lyricist"]);
+    });
+
+    it("treats a plain composer as a mismatch against an additional composer", () => {
+      const d = diffOf([credit("作曲", "作家")], work(rel(LINK.composer, "作家", [], [ATTR.additional])));
+      expect(d.mismatches.map((m) => m.seed.label)).toEqual(["composer"]);
+    });
+
+    it("treats a sub-publisher as a mismatch against a plain publisher", () => {
+      const d = diffOf([credit("サブ出版", "日音")], work(rel(LINK.publishing, "日音")));
+      expect(d.rels).toEqual([]);
+      expect(d.mismatches.map((m) => [m.seed.label, m.seed.target])).toEqual([["sub-publisher", "日音"]]);
+    });
+
+    it("treats a plain publisher as a mismatch against a sub-publisher", () => {
+      const d = diffOf([credit("出版者", "日音")], work(rel(LINK.publishing, "日音", ["sub"])));
+      expect(d.rels).toEqual([]);
+      expect(d.mismatches.map((m) => m.seed.label)).toEqual(["publisher"]);
+    });
+
+    it("matches attributes given by name or by id, and ignores other attributes", () => {
+      const byName = diffOf([credit("補詞", "作家"), credit("サブ出版", "日音")], work(rel(LINK.lyricist, "作家", ["additional"]), rel(LINK.publishing, "日音", ["sub"])));
+      expect(byName.rels).toEqual([]);
+      expect(byName.mismatches).toEqual([]);
+      const byId = diffOf(
+        [credit("補詞", "作家"), credit("サブ出版", "日音")],
+        work(rel(LINK.lyricist, "作家", [], [ATTR.additional]), rel(LINK.publishing, "日音", [], [ATTR.sub])),
+      );
+      expect(byId.mismatches).toEqual([]);
+      const other = diffOf([credit("作詞", "作家")], work(rel(LINK.lyricist, "作家", ["translated"])));
+      expect(other.mismatches).toEqual([]);
+      expect(other.rels).toEqual([]);
+    });
+
+    it("counts a seed as present when one of several same-name relations has its attributes", () => {
+      const d = diffOf([credit("作詞", "作家"), credit("補詞", "作家")], work(rel(LINK.lyricist, "作家")));
+      expect(d.rels).toEqual([]);
+      expect(d.mismatches.map((m) => m.seed.label)).toEqual(["additional lyricist"]);
+    });
+
+    it("keeps a mismatch out of the relationships to add and out of isEmpty", () => {
+      const i = info({ nextoneCode: null, credits: [credit("補詞", "米津　玄師")] });
+      const d = diffWork(i, mapCredits(i.credits).rels, "song", lemon());
+      expect(d.mismatches.length).toBe(1);
+      expect(isEmpty(d)).toBe(true);
+    });
   });
 });

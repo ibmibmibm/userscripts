@@ -1,4 +1,4 @@
-import { ATTR, LINK, mapCredits, workKind } from "../src/mapping";
+import { ATTR, attributeKeys, LINK, mapCredits, relLabel, workKind } from "../src/mapping";
 import type { Credit } from "../src/types";
 
 const c = (role: string, name: string, source: "JASRAC" | "NexTone" = "JASRAC"): Credit => ({
@@ -93,5 +93,23 @@ describe("workKind", () => {
     expect(workKind([c("不明", "A"), c("作曲", "B")])).toBe("unknown");
     expect(workKind([c("出版者", "P")])).toBe("unknown");
     expect(workKind([])).toBe("unknown");
+  });
+});
+
+describe("attributeKeys", () => {
+  it("maps web service names and UUIDs to the same sorted UUIDs and drops other attributes", () => {
+    expect(attributeKeys(["additional"])).toEqual([ATTR.additional]);
+    expect(attributeKeys([ATTR.additional, "Additional"])).toEqual([ATTR.additional]);
+    expect(attributeKeys(["sub", ATTR.additional])).toEqual([ATTR.additional, ATTR.sub].sort());
+    expect(attributeKeys(["translated", "co"])).toEqual([]);
+  });
+});
+
+describe("relLabel", () => {
+  it("names a link type with its attributes", () => {
+    expect(relLabel(LINK.lyricist, [])).toBe("lyricist");
+    expect(relLabel(LINK.lyricist, ["additional"])).toBe("additional lyricist");
+    expect(relLabel(LINK.composer, [ATTR.additional])).toBe("additional composer");
+    expect(relLabel(LINK.publishing, ["sub"])).toBe("sub-publisher");
   });
 });

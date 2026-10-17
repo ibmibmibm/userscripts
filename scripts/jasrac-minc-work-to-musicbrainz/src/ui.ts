@@ -1,8 +1,8 @@
 import { diffWork, isEmpty, type WorkDiff } from "./diff";
-import { mapCredits, workKind, type SeedRel, type SkippedCredit, type WorkKind } from "./mapping";
+import { mapCredits, relLabel, workKind, type SeedRel, type SkippedCredit, type WorkKind } from "./mapping";
 import { MbNotFound, parseWorkRef } from "./musicbrainz";
 import { displayTitle } from "./normalize";
-import { buildCreateUrl, buildEditUrl, fitUrl } from "./seed";
+import { buildCreateUrl, buildEditUrl, fitUrl, MAX_URL } from "./seed";
 import type { MbWork, WorkHit, WorkInfo } from "./types";
 
 export const MARKER = "jasrac-minc-mb";
@@ -136,21 +136,33 @@ export function enhancePage(doc: Document, info: WorkInfo, deps: UiDeps): HTMLEl
     if (!d || !state.work) return;
     update.textContent = `Update "${state.work.title}"`;
     if (isEmpty(d)) {
-      diffBox.textContent = "Nothing to add";
-      return;
+      diffBox.appendChild(el(doc, "div", "", "Nothing to add"));
+    } else {
+      const lines: string[] = [];
+      if (d.iswc) lines.push(`ISWC ${d.iswc}`);
+      if (d.jasracCode) lines.push(`JASRAC ID ${d.jasracCode}`);
+      if (d.nextoneCode) lines.push(`NexTone ID ${d.nextoneCode}`);
+      if (d.typeId !== null) lines.push("type Song");
+      if (d.languageId !== null) lines.push("language [No lyrics]");
+      for (const r of d.rels) lines.push(`${r.label}: ${r.target}`);
+      diffBox.appendChild(el(doc, "div", "", "Will add:"));
+      const ul = el(doc, "ul");
+      for (const l of lines) ul.appendChild(el(doc, "li", "", l));
+      diffBox.appendChild(ul);
+      update.disabled = false;
     }
-    const lines: string[] = [];
-    if (d.iswc) lines.push(`ISWC ${d.iswc}`);
-    if (d.jasracCode) lines.push(`JASRAC ID ${d.jasracCode}`);
-    if (d.nextoneCode) lines.push(`NexTone ID ${d.nextoneCode}`);
-    if (d.typeId !== null) lines.push("type Song");
-    if (d.languageId !== null) lines.push("language [No lyrics]");
-    for (const r of d.rels) lines.push(`${r.label}: ${r.target}`);
-    diffBox.appendChild(el(doc, "div", "", "Will add:"));
-    const ul = el(doc, "ul");
-    for (const l of lines) ul.appendChild(el(doc, "li", "", l));
-    diffBox.appendChild(ul);
-    update.disabled = false;
+    if (d.mismatches.length > 0) {
+      // Same type and name, other attributes: left for the user to decide, never seeded as a duplicate.
+      const box = el(doc, "div", "mismatch");
+      box.appendChild(el(doc, "div", "", "Not added, MusicBrainz has these with other attributes (check by hand):"));
+      const ul = el(doc, "ul");
+      for (const m of d.mismatches) {
+        const has = [...new Set(m.existing.map((r) => relLabel(r.linkTypeId, [...r.attributes, ...r.attributeIds])))].join(", ");
+        ul.appendChild(el(doc, "li", "", `${m.seed.label}: ${m.seed.target} (MusicBrainz has ${has})`));
+      }
+      box.appendChild(ul);
+      diffBox.appendChild(box);
+    }
   };
 
   const renderPicker = () => {
@@ -268,7 +280,14 @@ export function enhancePage(doc: Document, info: WorkInfo, deps: UiDeps): HTMLEl
 
   const openUrl = (build: (note: string) => string) => {
     notice.textContent = "";
-    const { url, dropped } = fitUrl(build, info, deps.version);
+    const fit = fitUrl(build, info, deps.version);
+    if (fit.oversized) {
+      notice.textContent =
+        `Not opened: the MusicBrainz URL would be ${fit.length} characters, over the ${MAX_URL} limit, ` +
+        "even with a short edit note. Too many relationships to seed in one URL; add some of them by hand on MusicBrainz.";
+      return;
+    }
+    const { url, dropped } = fit;
     if (dropped.length > 0) notice.textContent = `Edit note shortened: ${dropped.join(", ")}`;
     const win = deps.open(url);
     if (win === null) {
