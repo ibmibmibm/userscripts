@@ -77,6 +77,14 @@ describe("addLink", () => {
     await expect(addLink(emptyDocument(), NEW, async () => {})).resolves.toBe(false);
   });
 
+  it("resolves false when two empty inputs were there before and the editor ignores both events", async () => {
+    const doc = editDocument();
+    const input = doc.querySelector<HTMLInputElement>("#external-links-editor input[type=url]")!;
+    input.closest("tbody")!.appendChild(input.closest("tr")!.cloneNode(true));
+    expect(doc.querySelectorAll("#external-links-editor input[type=url]").length).toBe(2);
+    await expect(addLink(doc, NEW, async () => {})).resolves.toBe(false);
+  });
+
   it("works on the create page fixture", async () => {
     const doc = createDocument();
     committingEditor(doc);

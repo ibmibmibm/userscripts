@@ -15,8 +15,11 @@ Musixmatch gets a plain search link because its search needs a login.
 ## Use
 
 1. Open a work edit page. The title comes from the name field. On an edit page the lyricist and composer come from the
-   work's relationships and the artist from the work's recordings, through the MusicBrainz web service. If that lookup
-   fails (the web service answers HTTP 503 when it is busy), click "Retry lookup".
+   work's relationships and the artist from the work's recordings, through the MusicBrainz web service. The script
+   reads at most the first 500 recordings. For a work with more, the artist found there still ranks the results but goes
+   to no site until you change the field, because a singer of a later recording would not match it. The script starts
+   its web service requests at least one second apart. If the lookup fails (the web service answers HTTP 503 when it
+   is busy), click "Retry lookup".
 2. Change any field and click "Search lyrics". Every site is searched by title. UtaTen and 歌詞ナビ also receive the
    artist, lyricist, and composer, and J-Lyric and プチリリ also receive the artist. A field that holds several names
    separated by " / " (a work with three artist credits, for example) goes to no site, because the sites join the words

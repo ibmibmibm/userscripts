@@ -41,10 +41,14 @@ const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
  * the focusout event is part of typing a link: without it the row stays a half typed input. The
  * editor can clean the URL into another form, so the wait accepts a new link as well as an input
  * that still holds the URL.
+ *
+ * The URL in the input is our own write, so it proves nothing alone. Success also needs a change
+ * only the editor makes: a new link, or a new empty input it adds after the typed row.
  */
 export async function addLink(doc: Document, url: string, sleep: (ms: number) => Promise<void> = defaultSleep): Promise<boolean> {
   const win = doc.defaultView;
-  const input = urlInputs(doc).find((i) => i.value === "");
+  const before = new Set(urlInputs(doc));
+  const input = Array.from(before).find((i) => i.value === "");
   if (!win || !input) return false;
   const setter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value")?.set;
   if (!setter) return false;
@@ -54,8 +58,10 @@ export async function addLink(doc: Document, url: string, sleep: (ms: number) =>
   input.dispatchEvent(new win.Event("focusout", { bubbles: true }));
   for (let i = 0; i < 10; i++) {
     const inputs = urlInputs(doc);
-    const taken = linkAnchors(doc).length > links || inputs.some((x) => x.value === url);
-    if (taken && inputs.some((x) => x.value === "")) return true;
+    const committed = linkAnchors(doc).length > links;
+    const newRow = inputs.some((x) => x.value === "" && !before.has(x));
+    const taken = committed || inputs.some((x) => x.value === url);
+    if ((committed || newRow) && taken && inputs.some((x) => x.value === "")) return true;
     await sleep(100);
   }
   return false;

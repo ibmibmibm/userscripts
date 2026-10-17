@@ -1,4 +1,14 @@
-import { artistFromRecordings, fetchJson, lookupWorkPeople, mbidFromUrl, peopleFromWork } from "../src/musicbrainz";
+import {
+  artistFromRecordings,
+  fetchJson,
+  lookupWorkPeople,
+  MAX_RECORDING_PAGES,
+  MB_REQUEST_GAP_MS,
+  mbidFromUrl,
+  peopleFromWork,
+  requestScheduler,
+  type Schedule,
+} from "../src/musicbrainz";
 import { mbJson } from "./helpers";
 
 const MBID = "d2364f4b-3c9a-4698-af3e-0ec10eb52cf8";
@@ -57,10 +67,50 @@ describe("lookupWorkPeople", () => {
     await expect(lookupWorkPeople(MBID, fake)).resolves.toEqual({ artist: "結城アイラ", lyricist: "畑亜貴", composer: "伊藤真澄" });
     expect(urls).toEqual([
       `https://musicbrainz.org/ws/2/work/${MBID}?inc=artist-rels&fmt=json`,
-      `https://musicbrainz.org/ws/2/recording?work=${MBID}&inc=artist-credits&fmt=json&limit=100`,
+      `https://musicbrainz.org/ws/2/recording?work=${MBID}&inc=artist-credits&fmt=json&limit=100&offset=0`,
     ]);
   });
+
+  /** Recordings pages of `total` recordings; `artistAt` gives the credit of the recording at an index. */
+  function pagedFake(total: number, artistAt: (i: number) => string) {
+    const offsets: number[] = [];
+    const fake = async (url: string) => {
+      if (url.includes("/work/")) return mbJson("mb-work-artist-rels");
+      const offset = Number(new URL(url).searchParams.get("offset"));
+      offsets.push(offset);
+      const recordings = [];
+      for (let i = offset; i < Math.min(total, offset + 100); i++) recordings.push({ "artist-credit": [{ name: artistAt(i), joinphrase: "" }] });
+      return { "recording-count": total, "recording-offset": offset, recordings };
+    };
+    return { fake, offsets };
+  }
+
+  it("follows the recordings pages and joins names repeated across pages once", async () => {
+    const { fake, offsets } = pagedFake(250, (i) => (i % 2 ? "A" : "B"));
+    const people = await lookupWorkPeople(MBID, fake);
+    expect(offsets).toEqual([0, 100, 200]);
+    expect(people.artist).toBe("B / A");
+    expect(people.artistSampled).toBeUndefined();
+  });
+
+  it("finds an artist that only the second page holds", async () => {
+    const { fake, offsets } = pagedFake(101, (i) => (i < 100 ? "A" : "C"));
+    const people = await lookupWorkPeople(MBID, fake);
+    expect(offsets).toEqual([0, 100]);
+    expect(people.artist).toBe("A / C");
+    expect(people.artistSampled).toBeUndefined();
+  });
+
+  it("stops at the page cap and marks the artist as a sample", async () => {
+    const { fake, offsets } = pagedFake(MAX_RECORDING_PAGES * 100 + 1, () => "A");
+    const people = await lookupWorkPeople(MBID, fake);
+    expect(offsets).toEqual(Array.from({ length: MAX_RECORDING_PAGES }, (_, i) => i * 100));
+    expect(people).toEqual({ artist: "A", lyricist: "畑亜貴", composer: "伊藤真澄", artistSampled: true });
+  });
 });
+
+const now = () => Date.now();
+const direct: Schedule = (request) => request();
 
 describe("fetchJson", () => {
   it("sends Accept json, retries once on 503, and throws on other errors", async () => {
@@ -72,10 +122,74 @@ describe("fetchJson", () => {
       status = 200;
       return { ok: s === 200, status: s, json: async () => ({ ok: true }) } as Response;
     }) as unknown as typeof fetch;
-    await expect(fetchJson("https://musicbrainz.org/ws/2/x", { fetchFn, sleep: async () => {} })).resolves.toEqual({ ok: true });
+    await expect(fetchJson("https://musicbrainz.org/ws/2/x", { schedule: direct, fetchFn, sleep: async () => {} })).resolves.toEqual({ ok: true });
     expect(calls.length).toBe(2);
     expect((calls[0].headers as Record<string, string>).Accept).toBe("application/json");
     const bad = (async () => ({ ok: false, status: 500, json: async () => ({}) }) as Response) as unknown as typeof fetch;
-    await expect(fetchJson("https://musicbrainz.org/ws/2/x", { fetchFn: bad })).rejects.toThrow("HTTP 500");
+    await expect(fetchJson("https://musicbrainz.org/ws/2/x", { schedule: direct, fetchFn: bad })).rejects.toThrow("HTTP 500");
+  });
+});
+
+describe("requestScheduler", () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }));
+  afterEach(() => vi.useRealTimers());
+
+  /** A fetch that records when each request starts; the URLs in `busy` answer 503 once. */
+  function timedFetch(busy: string[] = []) {
+    const t0 = now();
+    const starts: string[] = [];
+    const fetchFn = (async (url: string) => {
+      starts.push(`${url}@${now() - t0}`);
+      const s = busy.includes(url) ? 503 : 200;
+      busy = busy.filter((u) => u !== url);
+      return { ok: s === 200, status: s, json: async () => ({ url }) } as Response;
+    }) as unknown as typeof fetch;
+    return { fetchFn, starts };
+  }
+
+  it("starts requests at least one second apart, also when they come at once", async () => {
+    const schedule = requestScheduler();
+    const { fetchFn, starts } = timedFetch();
+    const all = Promise.all(["a", "b", "c"].map((u) => fetchJson(u, { schedule, fetchFn })));
+    await vi.advanceTimersByTimeAsync(5000);
+    await expect(all).resolves.toEqual([{ url: "a" }, { url: "b" }, { url: "c" }]);
+    expect(starts).toEqual(["a@0", "b@1000", "c@2000"]);
+    expect(MB_REQUEST_GAP_MS).toBe(1000);
+  });
+
+  it("does not wait once the gap has passed", async () => {
+    const schedule = requestScheduler();
+    const { fetchFn, starts } = timedFetch();
+    await fetchJson("a", { schedule, fetchFn });
+    await vi.advanceTimersByTimeAsync(3000);
+    const b = fetchJson("b", { schedule, fetchFn });
+    await vi.advanceTimersByTimeAsync(0);
+    await b;
+    expect(starts).toEqual(["a@0", "b@3000"]);
+  });
+
+  it("gives a retry a turn of its own after the retry delay", async () => {
+    const schedule = requestScheduler();
+    const { fetchFn, starts } = timedFetch(["a"]);
+    const all = Promise.all(["a", "b", "c"].map((u) => fetchJson(u, { schedule, fetchFn })));
+    await vi.advanceTimersByTimeAsync(10000);
+    await expect(all).resolves.toEqual([{ url: "a" }, { url: "b" }, { url: "c" }]);
+    // The retry of a waits two seconds, then for the turn after c.
+    expect(starts).toEqual(["a@0", "b@1000", "c@2000", "a@3000"]);
+  });
+
+  it("spaces the lookup's work and recordings requests", async () => {
+    const schedule = requestScheduler();
+    const t0 = now();
+    const starts: number[] = [];
+    const fetchFn = (async (url: string) => {
+      starts.push(now() - t0);
+      const json = url.includes("/work/") ? mbJson("mb-work-artist-rels") : mbJson("mb-recordings-by-work");
+      return { ok: true, status: 200, json: async () => json } as Response;
+    }) as unknown as typeof fetch;
+    const people = lookupWorkPeople(MBID, (url) => fetchJson(url, { schedule, fetchFn }));
+    await vi.advanceTimersByTimeAsync(5000);
+    await expect(people).resolves.toEqual({ artist: "結城アイラ", lyricist: "畑亜貴", composer: "伊藤真澄" });
+    expect(starts).toEqual([0, 1000]);
   });
 });

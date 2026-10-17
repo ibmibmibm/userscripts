@@ -38,6 +38,8 @@ export interface WorkPeople {
   artist: string;
   lyricist: string;
   composer: string;
+  /** True when the artist comes from only some of the work's recordings. */
+  artistSampled?: boolean;
 }
 
 export interface PageInfo {

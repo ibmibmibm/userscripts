@@ -132,8 +132,18 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
     lyricist: inputs.lyricist.value.trim(),
     composer: inputs.composer.value.trim(),
   });
+  /**
+   * An artist read from only some of the recordings may miss the singer a site lists, so while the
+   * field still holds that prefilled value it ranks the results but goes to no site.
+   */
+  let sampledArtist: string | null = null;
+  const siteQuery = (q: Query): Query => {
+    const out = searchQuery(q);
+    if (sampledArtist !== null && q.artist === sampledArtist) out.artist = "";
+    return out;
+  };
   const updateMusixmatch = () => {
-    const q = searchQuery(query());
+    const q = siteQuery(query());
     musixmatch.href = `${MUSIXMATCH_SEARCH}?query=${encodeURIComponent([q.title, q.artist].filter(Boolean).join(" "))}`;
   };
   inputs.title.addEventListener("input", updateMusixmatch);
@@ -207,7 +217,7 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
     view.status.textContent = "Searching…";
     view.rows.replaceChildren();
     try {
-      const text = await deps.fetchText(view.site.buildUrl(searchQuery(q)), view.site.charset, view.site.emptyStatus);
+      const text = await deps.fetchText(view.site.buildUrl(siteQuery(q)), view.site.charset, view.site.emptyStatus);
       if (seq !== view.seq) return;
       const parsed = new (doc.defaultView as Window & typeof globalThis).DOMParser().parseFromString(text, "text/html");
       const rows = view.site.parse(parsed, view.site.origin);
@@ -243,7 +253,10 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
     try {
       const people = await deps.lookupPeople(mbid);
       for (const f of ["artist", "lyricist", "composer"] as const) {
-        if (!inputs[f].value) inputs[f].value = people[f];
+        if (!inputs[f].value) {
+          inputs[f].value = people[f];
+          if (f === "artist" && people.artistSampled) sampledArtist = people.artist.trim();
+        }
       }
       status.textContent = "";
       updateMusixmatch();

@@ -33,4 +33,11 @@ describe("rankRows", () => {
     ];
     expect(rankRows(q, rows).map((s) => `${s.row.url}:${s.score}`)).toEqual(["c:2", "b:1", "d:1", "a:0"]);
   });
+
+  it("keeps the site order of many rows with equal scores", () => {
+    const rows = Array.from({ length: 30 }, (_, i) => row({ url: String(i), title: i % 3 ? "Lemon" : "x" }));
+    const ranked = rankRows(q, rows).map((s) => Number(s.row.url));
+    const expected = [...rows.keys()].filter((i) => i % 3).concat([...rows.keys()].filter((i) => !(i % 3)));
+    expect(ranked).toEqual(expected);
+  });
 });

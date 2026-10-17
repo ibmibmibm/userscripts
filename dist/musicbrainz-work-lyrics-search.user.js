@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MusicBrainz work lyrics search
 // @namespace    https://github.com/ibmibmibm/userscripts
-// @version      1.0.5
+// @version      1.0.6
 // @description  Search Japanese lyrics sites from a MusicBrainz work edit page and add the lyrics page to the external links
 // @author       Shen-Ta Hsieh
 // @downloadURL  https://github.com/ibmibmibm/userscripts/raw/main/dist/musicbrainz-work-lyrics-search.user.js
@@ -70,7 +70,8 @@
   var defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
   async function addLink(doc, url, sleep = defaultSleep) {
     const win = doc.defaultView;
-    const input = urlInputs(doc).find((i) => i.value === "");
+    const before = new Set(urlInputs(doc));
+    const input = Array.from(before).find((i) => i.value === "");
     if (!win || !input) return false;
     const setter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value")?.set;
     if (!setter) return false;
@@ -80,8 +81,10 @@
     input.dispatchEvent(new win.Event("focusout", { bubbles: true }));
     for (let i = 0; i < 10; i++) {
       const inputs = urlInputs(doc);
-      const taken = linkAnchors(doc).length > links || inputs.some((x) => x.value === url);
-      if (taken && inputs.some((x) => x.value === "")) return true;
+      const committed = linkAnchors(doc).length > links;
+      const newRow = inputs.some((x) => x.value === "" && !before.has(x));
+      const taken = committed || inputs.some((x) => x.value === url);
+      if ((committed || newRow) && taken && inputs.some((x) => x.value === "")) return true;
       await sleep(100);
     }
     return false;
@@ -107,12 +110,23 @@
     const m = EDIT_PATH.exec(path);
     return m ? m[1].toLowerCase() : null;
   }
+  var MB_REQUEST_GAP_MS = 1e3;
   var defaultSleep2 = (ms) => new Promise((r) => setTimeout(r, ms));
-  async function fetchJson(url, opts = {}) {
+  function requestScheduler(gap = MB_REQUEST_GAP_MS, now = () => Date.now(), sleep = defaultSleep2) {
+    let nextStart = -Infinity;
+    return async (request) => {
+      const start2 = Math.max(now(), nextStart);
+      nextStart = start2 + gap;
+      const wait = start2 - now();
+      if (wait > 0) await sleep(wait);
+      return request();
+    };
+  }
+  async function fetchJson(url, opts) {
     const fetchFn = opts.fetchFn ?? fetch;
     const sleep = opts.sleep ?? defaultSleep2;
     for (let attempt = 0; ; attempt++) {
-      const res = await fetchFn(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15e3) });
+      const res = await opts.schedule(() => fetchFn(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15e3) }));
       if (res.status === 503 && attempt < 1) {
         await sleep(2e3);
         continue;
@@ -134,10 +148,24 @@
     const phrases = recordings.map((rec) => arr(rec["artist-credit"]).map((c) => str(c.name) + str(c.joinphrase)).join(""));
     return unique(phrases).join(" / ");
   }
+  var RECORDINGS_PAGE_SIZE = 100;
+  var MAX_RECORDING_PAGES = 5;
   async function lookupWorkPeople(mbid, fetchJsonFn) {
     const work = await fetchJsonFn(`${WS}work/${mbid}?inc=artist-rels&fmt=json`);
-    const recordings = await fetchJsonFn(`${WS}recording?work=${mbid}&inc=artist-credits&fmt=json&limit=100`);
-    return { artist: artistFromRecordings(recordings), ...peopleFromWork(work) };
+    const recordings = [];
+    let total = 0;
+    for (let page = 0; page < MAX_RECORDING_PAGES; page++) {
+      const offset = page * RECORDINGS_PAGE_SIZE;
+      const json = await fetchJsonFn(`${WS}recording?work=${mbid}&inc=artist-credits&fmt=json&limit=${RECORDINGS_PAGE_SIZE}&offset=${offset}`);
+      const got = arr(json?.recordings);
+      recordings.push(...got);
+      const count = json?.["recording-count"];
+      total = typeof count === "number" ? count : recordings.length;
+      if (got.length === 0 || recordings.length >= total) break;
+    }
+    const people = { artist: artistFromRecordings({ recordings }), ...peopleFromWork(work) };
+    if (recordings.length < total) people.artistSampled = true;
+    return people;
   }
 
   // scripts/musicbrainz-work-lyrics-search/src/sites/util.ts
@@ -449,7 +477,7 @@
     return { row: row2, score: matched.length, matched };
   }
   function rankRows(query, rows) {
-    return rows.map((row2, index) => ({ scored: scoreRow(query, row2), index })).sort((a, b) => b.scored.score - a.scored.score || a.index - b.index).map((x) => x.scored);
+    return rows.map((row2) => scoreRow(query, row2)).sort((a, b) => b.score - a.score);
   }
 
   // scripts/musicbrainz-work-lyrics-search/src/ui.ts
@@ -548,8 +576,14 @@ fieldset.${MARKER} .${MARKER}-rows {
       lyricist: inputs.lyricist.value.trim(),
       composer: inputs.composer.value.trim()
     });
+    let sampledArtist = null;
+    const siteQuery = (q) => {
+      const out = searchQuery(q);
+      if (sampledArtist !== null && q.artist === sampledArtist) out.artist = "";
+      return out;
+    };
     const updateMusixmatch = () => {
-      const q = searchQuery(query());
+      const q = siteQuery(query());
       musixmatch.href = `${MUSIXMATCH_SEARCH}?query=${encodeURIComponent([q.title, q.artist].filter(Boolean).join(" "))}`;
     };
     inputs.title.addEventListener("input", updateMusixmatch);
@@ -620,7 +654,7 @@ fieldset.${MARKER} .${MARKER}-rows {
       view.status.textContent = "Searching…";
       view.rows.replaceChildren();
       try {
-        const text2 = await deps.fetchText(view.site.buildUrl(searchQuery(q)), view.site.charset, view.site.emptyStatus);
+        const text2 = await deps.fetchText(view.site.buildUrl(siteQuery(q)), view.site.charset, view.site.emptyStatus);
         if (seq !== view.seq) return;
         const parsed = new doc.defaultView.DOMParser().parseFromString(text2, "text/html");
         const rows = view.site.parse(parsed, view.site.origin);
@@ -653,7 +687,10 @@ fieldset.${MARKER} .${MARKER}-rows {
       try {
         const people = await deps.lookupPeople(mbid);
         for (const f of ["artist", "lyricist", "composer"]) {
-          if (!inputs[f].value) inputs[f].value = people[f];
+          if (!inputs[f].value) {
+            inputs[f].value = people[f];
+            if (f === "artist" && people.artistSampled) sampledArtist = people.artist.trim();
+          }
         }
         status.textContent = "";
         updateMusixmatch();
@@ -672,7 +709,7 @@ fieldset.${MARKER} .${MARKER}-rows {
   }
 
   // scripts/musicbrainz-work-lyrics-search/src/main.ts
-  var VERSION = true ? "1.0.5" : "dev";
+  var VERSION = true ? "1.0.6" : "dev";
   var NAME_INPUT = "#id-edit-work\\.name";
   function pageInfo(doc, href) {
     let path;
@@ -694,15 +731,18 @@ fieldset.${MARKER} .${MARKER}-rows {
     return enhancePage(doc, info, deps) ? "added" : "none";
   }
   function start() {
+    const schedule = requestScheduler();
     const deps = {
       version: VERSION,
       sites: SITES,
       fetchText: (url, charset, emptyStatus) => gmFetchText(url, charset, GM_xmlhttpRequest, emptyStatus),
-      lookupPeople: (mbid) => lookupWorkPeople(mbid, (url) => fetchJson(url)),
+      lookupPeople: (mbid) => lookupWorkPeople(mbid, (url) => fetchJson(url, { schedule })),
       hasLink: (url) => hasLink(document, url),
       addLink: (url) => addLink(document, url)
     };
-    setInterval(() => enhance(document, deps), 1e3);
+    const timer = setInterval(() => {
+      if (enhance(document, deps) !== "none") clearInterval(timer);
+    }, 1e3);
   }
   if (typeof window !== "undefined" && typeof document !== "undefined" && /(^|\.)musicbrainz\.org$/.test(window.location.hostname)) {
     start();

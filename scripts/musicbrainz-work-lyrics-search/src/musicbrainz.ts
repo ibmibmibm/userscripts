@@ -28,19 +28,43 @@ export function mbidFromUrl(href: string): string | null {
 
 export type FetchJson = (url: string) => Promise<unknown>;
 
+/** Runs a request when its turn comes. */
+export type Schedule = <T>(request: () => Promise<T>) => Promise<T>;
+
+/** The web service allows an average of one request per second per IP address. */
+export const MB_REQUEST_GAP_MS = 1000;
+
+const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * Starts requests at least `gap` ms apart, in the order they come. Make one per script instance and
+ * send every web service request through it. It cannot see the requests of other tabs or programs,
+ * so it cannot hold the per-IP limit across them.
+ */
+export function requestScheduler(gap = MB_REQUEST_GAP_MS, now: () => number = () => Date.now(), sleep = defaultSleep): Schedule {
+  let nextStart = -Infinity;
+  return async (request) => {
+    const start = Math.max(now(), nextStart);
+    nextStart = start + gap;
+    const wait = start - now();
+    if (wait > 0) await sleep(wait);
+    return request();
+  };
+}
+
 export interface FetchOptions {
+  /** Every attempt, the retry too, waits for its turn here. */
+  schedule: Schedule;
   fetchFn?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
 }
 
-const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-
 /** GET JSON from the web service; retries once after two seconds on 503. */
-export async function fetchJson(url: string, opts: FetchOptions = {}): Promise<unknown> {
+export async function fetchJson(url: string, opts: FetchOptions): Promise<unknown> {
   const fetchFn = opts.fetchFn ?? fetch;
   const sleep = opts.sleep ?? defaultSleep;
   for (let attempt = 0; ; attempt++) {
-    const res = await fetchFn(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15000) });
+    const res = await opts.schedule(() => fetchFn(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15000) }));
     if (res.status === 503 && attempt < 1) {
       await sleep(2000);
       continue;
@@ -68,8 +92,29 @@ export function artistFromRecordings(json: unknown): string {
   return unique(phrases).join(" / ");
 }
 
+/** Recordings per page, the most the web service gives. */
+const RECORDINGS_PAGE_SIZE = 100;
+/** Pages of recordings to read at most, so a work with thousands of recordings stays a few seconds. */
+export const MAX_RECORDING_PAGES = 5;
+
+/**
+ * The work's people. The artist comes from up to MAX_RECORDING_PAGES pages of recordings; when the
+ * work has more recordings, artistSampled is true.
+ */
 export async function lookupWorkPeople(mbid: string, fetchJsonFn: FetchJson): Promise<WorkPeople> {
   const work = await fetchJsonFn(`${WS}work/${mbid}?inc=artist-rels&fmt=json`);
-  const recordings = await fetchJsonFn(`${WS}recording?work=${mbid}&inc=artist-credits&fmt=json&limit=100`);
-  return { artist: artistFromRecordings(recordings), ...peopleFromWork(work) };
+  const recordings: Json[] = [];
+  let total = 0;
+  for (let page = 0; page < MAX_RECORDING_PAGES; page++) {
+    const offset = page * RECORDINGS_PAGE_SIZE;
+    const json = (await fetchJsonFn(`${WS}recording?work=${mbid}&inc=artist-credits&fmt=json&limit=${RECORDINGS_PAGE_SIZE}&offset=${offset}`)) as Json;
+    const got = arr(json?.recordings);
+    recordings.push(...got);
+    const count = json?.["recording-count"];
+    total = typeof count === "number" ? count : recordings.length;
+    if (got.length === 0 || recordings.length >= total) break;
+  }
+  const people: WorkPeople = { artist: artistFromRecordings({ recordings }), ...peopleFromWork(work) };
+  if (recordings.length < total) people.artistSampled = true;
+  return people;
 }

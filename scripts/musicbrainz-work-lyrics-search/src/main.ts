@@ -1,6 +1,6 @@
 import { gmFetchText, type GmDetails } from "./fetch";
 import { addLink, hasLink } from "./links";
-import { fetchJson, lookupWorkPeople, mbidFromUrl } from "./musicbrainz";
+import { fetchJson, lookupWorkPeople, mbidFromUrl, requestScheduler } from "./musicbrainz";
 import { SITES } from "./sites";
 import type { PageInfo } from "./types";
 import { enhancePage, MARKER, type UiDeps } from "./ui";
@@ -35,16 +35,20 @@ export function enhance(doc: Document, deps: UiDeps): "added" | "present" | "non
 }
 
 function start(): void {
+  const schedule = requestScheduler();
   const deps: UiDeps = {
     version: VERSION,
     sites: SITES,
     fetchText: (url, charset, emptyStatus) => gmFetchText(url, charset, GM_xmlhttpRequest, emptyStatus),
-    lookupPeople: (mbid) => lookupWorkPeople(mbid, (url) => fetchJson(url)),
+    lookupPeople: (mbid) => lookupWorkPeople(mbid, (url) => fetchJson(url, { schedule })),
     hasLink: (url) => hasLink(document, url),
     addLink: (url) => addLink(document, url),
   };
-  // The external links editor mounts after the page loads; poll until it is there.
-  setInterval(() => enhance(document, deps), 1000);
+  // The external links editor mounts after the page loads; poll until it is there. The panel sits
+  // outside the editor and finds the editor again on every Add, so polling stops once it is in.
+  const timer = setInterval(() => {
+    if (enhance(document, deps) !== "none") clearInterval(timer);
+  }, 1000);
 }
 
 if (typeof window !== "undefined" && typeof document !== "undefined" && /(^|\.)musicbrainz\.org$/.test(window.location.hostname)) {

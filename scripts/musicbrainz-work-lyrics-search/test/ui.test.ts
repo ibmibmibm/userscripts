@@ -160,6 +160,24 @@ describe("enhancePage", () => {
     expect(qa(panel, "hit").map((b) => b.textContent)).toEqual(["Lemon", "米津玄師", "aespa", "Lemon"]);
   });
 
+  it("ranks with a sampled single artist but sends it to no site until the user changes it", async () => {
+    const doc = editDocument();
+    const { d, fetched } = deps({ lookupPeople: async () => ({ artist: "米津玄師", lyricist: "", composer: "", artistSampled: true }) });
+    const panel = enhancePage(doc, editInfo, d)!;
+    await settle();
+    expect(q<HTMLInputElement>(panel, "artist").value).toBe("米津玄師");
+    expect(q<HTMLAnchorElement>(panel, "musixmatch").href).toBe("https://www.musixmatch.com/search?query=Lemon");
+    q<HTMLButtonElement>(panel, "search").click();
+    await settle();
+    expect(fetched[0]).toBe("https://a.invalid/s?t=Lemon&ar=");
+    const rows = qa(panel.querySelector(`.${MARKER}-site[data-site="a"]`)!, "row");
+    expect(qa(rows[0], "hit").map((h) => h.textContent)).toEqual(["Lemon", "米津玄師"]);
+    q<HTMLInputElement>(panel, "artist").value = "島津亜矢";
+    q<HTMLButtonElement>(panel, "search").click();
+    await settle();
+    expect(fetched[2]).toBe("https://a.invalid/s?t=Lemon&ar=%E5%B3%B6%E6%B4%A5%E4%BA%9C%E7%9F%A2");
+  });
+
   it("searches every site with the current fields, ranks rows, and marks matched fields", async () => {
     const doc = editDocument();
     const { d, fetched } = deps();
