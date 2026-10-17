@@ -18,7 +18,7 @@ function setup(init: Partial<Settings> = {}) {
   panel.ensureButton();
   const el = player.querySelector<HTMLElement>(`.${MARKER}-panel`)!;
   const button = player.querySelector<HTMLButtonElement>(`.${MARKER}-button`)!;
-  const rowOf = (label: string) => Array.from(el.querySelectorAll<HTMLElement>(`.${MARKER}-row`)).find((r) => r.querySelector("span")!.textContent === label)!;
+  const rowOf = (label: string) => Array.from(el.querySelectorAll<HTMLElement>(`.${MARKER}-row`)).find((r) => r.querySelector("label")!.textContent === label)!;
   const fire = (target: Element, type: string) => target.dispatchEvent(new window.Event(type, { bubbles: true }));
   const select = (label: string) => rowOf(label).querySelector("select")!;
   const field = (label: string) => rowOf(label).querySelector<HTMLInputElement>("input")!;
@@ -132,6 +132,28 @@ describe("configuration panel", () => {
     expect(panel.open).toBe(true);
     player.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true }));
     expect(panel.open).toBe(false);
+  });
+
+  it("gives every control its own label, and wraps no row in one label", () => {
+    const { doc, el, rowOf } = setup();
+    expect(el.querySelectorAll(`label.${MARKER}-row`)).toHaveLength(0);
+    const named = (label: string, control: Element) => {
+      const tag = rowOf(label).querySelector("label")!;
+      expect(tag.htmlFor).toBe(control.id);
+      expect(doc.querySelectorAll(`#${control.id}`)).toHaveLength(1);
+      expect(tag.control).toBe(control);
+    };
+    named("Translation", rowOf("Translation").querySelector("input")!);
+    named("Original line", rowOf("Original line").querySelector("input")!);
+    named("Language", rowOf("Language").querySelector("select")!);
+    named("Font", rowOf("Font").querySelector("select")!);
+    const size = rowOf("Text size").querySelector<HTMLInputElement>("input")!;
+    named("Text size", size);
+    expect(rowOf("Language").querySelector("input")!.getAttribute("aria-label")).toBe("Other language code");
+    expect(rowOf("Font").querySelector("input")!.getAttribute("aria-label")).toBe("Other font name");
+    const output = rowOf("Text size").querySelector("output")!;
+    expect(output.closest("label")).toBeNull();
+    expect(output.htmlFor.value).toBe(size.id);
   });
 
   it("removes the panel and the button", () => {

@@ -49,49 +49,59 @@ export function batches(lines: string[]): { start: number; lines: string[] }[] {
   return out;
 }
 
-/** Run a request, and run it again once when it fails. */
-async function withRetry<T>(call: () => Promise<T>): Promise<T> {
+/** Run a request, and run it again once when it fails, unless the job is cancelled by then. */
+async function withRetry<T>(call: () => Promise<T>, cancelled: () => boolean): Promise<T> {
   try {
     return await call();
-  } catch {
+  } catch (e) {
+    if (cancelled()) throw e;
     return await call();
   }
 }
 
 /**
  * Translate one batch. If the answer has a different number of lines, translate each half of the
- * batch again, down to single lines, so that one bad line costs few extra requests. Lines whose
- * request fails twice keep their original text.
+ * batch again, down to single lines, so that one bad line costs few extra requests. A line is null
+ * when its request fails twice, or when cancelled() turns true before its request. No request
+ * starts after cancelled() turns true.
  */
-export async function translateBatch(lines: string[], target: string, translator: Translator): Promise<string[]> {
+export async function translateBatch(
+  lines: string[],
+  target: string,
+  translator: Translator,
+  cancelled: () => boolean = () => false,
+): Promise<(string | null)[]> {
+  const failed = () => lines.map(() => null);
+  if (cancelled()) return failed();
   let result: string[];
   try {
-    result = await withRetry(() => translator.translate(lines, target));
+    result = await withRetry(() => translator.translate(lines, target), cancelled);
   } catch {
-    return lines.slice();
+    return failed();
   }
   if (result.length === lines.length) return result.map((t) => t.trim());
   if (lines.length === 1) return [result.join(" ").trim()];
   const half = Math.ceil(lines.length / 2);
-  const head = await translateBatch(lines.slice(0, half), target, translator);
-  const tail = await translateBatch(lines.slice(half), target, translator);
+  const head = await translateBatch(lines.slice(0, half), target, translator, cancelled);
+  const tail = await translateBatch(lines.slice(half), target, translator, cancelled);
   return [...head, ...tail];
 }
 
 /**
  * Translate every line in batches, in order. onBatch receives the first index and the translated
- * lines of each batch as it arrives. Stops early when cancelled() turns true.
+ * lines of each batch as it arrives; a failed line is null. Stops early, also inside a batch, when
+ * cancelled() turns true.
  */
 export async function translateAll(
   lines: string[],
   target: string,
   translator: Translator,
-  onBatch: (start: number, translated: string[]) => void,
+  onBatch: (start: number, translated: (string | null)[]) => void,
   cancelled: () => boolean = () => false,
 ): Promise<void> {
   for (const batch of batches(lines)) {
     if (cancelled()) return;
-    const translated = await translateBatch(batch.lines, target, translator);
+    const translated = await translateBatch(batch.lines, target, translator, cancelled);
     if (cancelled()) return;
     onBatch(batch.start, translated);
   }

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube timed translation
 // @namespace    https://github.com/ibmibmibm/userscripts
-// @version      1.1.0
+// @version      1.1.1
 // @description  Show translated YouTube subtitles one sentence at a time, at the moment the words are spoken
 // @author       Shen-Ta Hsieh
 // @downloadURL  https://github.com/ibmibmibm/userscripts/raw/main/dist/youtube-timed-translation.user.js
@@ -16,6 +16,30 @@
 // ==/UserScript==
 "use strict";
 (() => {
+  // scripts/youtube-timed-translation/src/cache.ts
+  var LruCache = class {
+    constructor(limit) {
+      this.limit = limit;
+      this.map = /* @__PURE__ */ new Map();
+    }
+    get size() {
+      return this.map.size;
+    }
+    /** The value for key, which then counts as the most recently used. */
+    get(key) {
+      const value = this.map.get(key);
+      if (value === void 0) return void 0;
+      this.map.delete(key);
+      this.map.set(key, value);
+      return value;
+    }
+    set(key, value) {
+      this.map.delete(key);
+      this.map.set(key, value);
+      while (this.map.size > this.limit) this.map.delete(this.map.keys().next().value);
+    }
+  };
+
   // scripts/youtube-timed-translation/src/captions.ts
   var TIMEDTEXT_PATH = "/api/timedtext";
   function videoIdFromUrl(href) {
@@ -349,7 +373,7 @@
   gap: 8px;
   margin: 8px 0;
 }
-.${MARKER}-row > span {
+.${MARKER}-row > label {
   flex: 0 0 96px;
 }
 .${MARKER}-row select,
@@ -390,8 +414,9 @@
 }
 `;
   var ICON = "M12.87 15.07l-2.54-2.51.03-.03c1.74-1.94 2.98-4.17 3.71-6.53H17V4h-7V2H8v2H1v1.99h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11.76-2.04zM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2l-4.5-12zm-2.62 7l1.62-4.33L19.12 17h-3.24z";
-  function choice(doc, items, value, commit) {
+  function choice(doc, id, otherName, items, value, commit) {
     const select = doc.createElement("select");
+    select.id = id;
     for (const [v, label] of [...items, [OTHER, "Other…"]]) {
       const option = doc.createElement("option");
       option.value = v;
@@ -400,6 +425,8 @@
     }
     const field = doc.createElement("input");
     field.type = "text";
+    field.id = `${id}-other`;
+    field.setAttribute("aria-label", otherName);
     const commitField = () => field.setAttribute("aria-invalid", String(!commit(field.value)));
     const set = (v) => {
       const known = items.some(([item]) => item === v);
@@ -423,16 +450,18 @@
     return { elements: [select, field], set };
   }
   function row(doc, label, ...controls) {
-    const el = doc.createElement("label");
+    const el = doc.createElement("div");
     el.className = `${MARKER}-row`;
-    const text = doc.createElement("span");
+    const text = doc.createElement("label");
+    text.htmlFor = controls[0].id;
     text.textContent = label;
     el.append(text, ...controls);
     return el;
   }
-  function checkbox(doc, checked, commit) {
+  function checkbox(doc, id, checked, commit) {
     const box = doc.createElement("input");
     box.type = "checkbox";
+    box.id = id;
     box.checked = checked;
     box.addEventListener("change", () => commit(box.checked));
     return box;
@@ -475,21 +504,23 @@
     });
     const heading = doc.createElement("h2");
     heading.textContent = "Timed translation";
-    const language = choice(doc, LANGUAGES, settings.target, (v) => {
+    const language = choice(doc, `${MARKER}-language`, "Other language code", LANGUAGES, settings.target, (v) => {
       const target = normalizeTarget(v);
       if (target) onChange({ target });
       return target !== null;
     });
-    const font = choice(doc, FONTS, settings.fontFamily, (v) => {
+    const font = choice(doc, `${MARKER}-font`, "Other font name", FONTS, settings.fontFamily, (v) => {
       onChange({ fontFamily: normalizeFont(v) });
       return true;
     });
     const scale = doc.createElement("input");
     scale.type = "range";
+    scale.id = `${MARKER}-size`;
     scale.min = String(MIN_SCALE);
     scale.max = String(MAX_SCALE);
     scale.step = "0.1";
     const scaleText = doc.createElement("output");
+    scaleText.htmlFor.add(scale.id);
     const showScale = (value) => {
       scale.value = String(value);
       scaleText.textContent = percent(value);
@@ -511,8 +542,8 @@
     });
     panel.append(
       heading,
-      row(doc, "Translation", checkbox(doc, settings.enabled, (enabled) => onChange({ enabled }))),
-      row(doc, "Original line", checkbox(doc, settings.showOriginal, (showOriginal) => onChange({ showOriginal }))),
+      row(doc, "Translation", checkbox(doc, `${MARKER}-enabled`, settings.enabled, (enabled) => onChange({ enabled }))),
+      row(doc, "Original line", checkbox(doc, `${MARKER}-show-original`, settings.showOriginal, (showOriginal) => onChange({ showOriginal }))),
       row(doc, "Language", ...language.elements),
       row(doc, "Font", ...font.elements),
       row(doc, "Text size", scale, scaleText),
@@ -631,31 +662,34 @@
     if (current.length > 0) out.push({ start: start2, lines: current });
     return out;
   }
-  async function withRetry(call) {
+  async function withRetry(call, cancelled) {
     try {
       return await call();
-    } catch {
+    } catch (e) {
+      if (cancelled()) throw e;
       return await call();
     }
   }
-  async function translateBatch(lines, target, translator) {
+  async function translateBatch(lines, target, translator, cancelled = () => false) {
+    const failed = () => lines.map(() => null);
+    if (cancelled()) return failed();
     let result;
     try {
-      result = await withRetry(() => translator.translate(lines, target));
+      result = await withRetry(() => translator.translate(lines, target), cancelled);
     } catch {
-      return lines.slice();
+      return failed();
     }
     if (result.length === lines.length) return result.map((t) => t.trim());
     if (lines.length === 1) return [result.join(" ").trim()];
     const half = Math.ceil(lines.length / 2);
-    const head = await translateBatch(lines.slice(0, half), target, translator);
-    const tail = await translateBatch(lines.slice(half), target, translator);
+    const head = await translateBatch(lines.slice(0, half), target, translator, cancelled);
+    const tail = await translateBatch(lines.slice(half), target, translator, cancelled);
     return [...head, ...tail];
   }
   async function translateAll(lines, target, translator, onBatch, cancelled = () => false) {
     for (const batch of batches(lines)) {
       if (cancelled()) return;
-      const translated = await translateBatch(batch.lines, target, translator);
+      const translated = await translateBatch(batch.lines, target, translator, cancelled);
       if (cancelled()) return;
       onBatch(batch.start, translated);
     }
@@ -663,6 +697,7 @@
 
   // scripts/youtube-timed-translation/src/main.ts
   var CAPTION_WAIT_MS = 3e3;
+  var CACHE_ENTRIES = 20;
   var TimedTranslation = class {
     constructor(doc, settings, translator, save) {
       this.doc = doc;
@@ -680,8 +715,13 @@
       this.overlay = null;
       this.panel = null;
       this.player = null;
-      /** Translations for each video, track, and target language, for the life of the page. */
-      this.cache = /* @__PURE__ */ new Map();
+      /** The video element of the current player, kept while it stays in the page. */
+      this.video = null;
+      /**
+       * The successful translations for the recently used videos, tracks, and target languages. A
+       * failed line has no entry, so that the next translation of the track tries it again.
+       */
+      this.cache = new LruCache(CACHE_ENTRIES);
     }
     start() {
       observeCaptionRequests((url) => this.onCaptionRequest(url));
@@ -699,12 +739,12 @@
     }
     /** Apply and save a change from the configuration panel. */
     change(patch) {
-      const previousTarget = this.settings.target;
       Object.assign(this.settings, patch);
       this.save(this.settings);
       if (!("enabled" in patch) && !("target" in patch)) return;
       if (!this.settings.enabled) {
-        this.overlay?.setActive(false);
+        this.translateToken += 1;
+        this.updateActive();
         return;
       }
       if (!this.track) {
@@ -712,9 +752,12 @@
         else this.waitForCaptions();
         return;
       }
-      if (this.track.sentences.length === 0) return;
-      this.overlay?.setActive(true);
-      if (this.settings.target !== previousTarget) this.translate(this.track);
+      this.updateActive();
+      if (this.track.sentences.length > 0 && this.track.target !== this.settings.target) this.translate(this.track);
+    }
+    /** Hide YouTube's caption box only while the script has sentences to show. */
+    updateActive() {
+      this.overlay?.setActive(this.settings.enabled && this.track !== null && this.track.sentences.length > 0);
     }
     onNavigate() {
       const id = videoIdFromUrl(this.doc.location.href);
@@ -724,7 +767,7 @@
       this.lastTrackUrl = null;
       this.loadToken += 1;
       this.translateToken += 1;
-      this.overlay?.setActive(false);
+      this.updateActive();
       if (id && this.settings.enabled) this.waitForCaptions();
     }
     /** If the player loads no captions by itself, press its CC button so that it does. */
@@ -747,9 +790,10 @@
     loadTrack(url) {
       const key = trackKey(url);
       if (this.track?.key === key) return;
-      const track = { key, sentences: [] };
+      const track = { key, sentences: [], target: null };
       this.track = track;
       this.translateToken += 1;
+      this.updateActive();
       void this.load(url, track, ++this.loadToken);
     }
     async load(url, track, token) {
@@ -762,38 +806,50 @@
       } catch (e) {
         console.warn("[youtube-timed-translation] caption track failed:", e);
         if (this.track === track) this.track = null;
+        this.updateActive();
         return;
       }
-      if (track.sentences.length === 0) return;
-      this.overlay?.setActive(this.settings.enabled);
-      this.translate(track);
+      this.updateActive();
+      if (track.sentences.length > 0 && this.settings.enabled) this.translate(track);
     }
+    /** Show the cached translations of the track, and translate the lines that have none. */
     translate(track) {
       const token = ++this.translateToken;
       const target = this.settings.target;
       const cacheKey = `${track.key}|${target}`;
-      for (const s of track.sentences) s.translation = void 0;
-      const cached = this.cache.get(cacheKey);
-      if (cached) {
-        cached.forEach((t, i) => track.sentences[i].translation = t);
+      const saved = this.cache.get(cacheKey) ?? [];
+      track.target = null;
+      const missing = [];
+      track.sentences.forEach((s, i) => {
+        s.translation = saved[i];
+        if (saved[i] === void 0) missing.push(i);
+      });
+      if (missing.length === 0) {
+        track.target = target;
         return;
       }
-      const result = [];
-      let done = 0;
+      let failed = false;
+      const cancelled = () => token !== this.translateToken;
       void translateAll(
-        track.sentences.map((s) => s.text),
+        missing.map((i) => track.sentences[i].text),
         target,
         this.translator,
         (start2, lines) => {
-          lines.forEach((t, i) => {
-            track.sentences[start2 + i].translation = t;
-            result[start2 + i] = t;
+          lines.forEach((t, j) => {
+            if (t === null) {
+              failed = true;
+              return;
+            }
+            const i = missing[start2 + j];
+            track.sentences[i].translation = t;
+            saved[i] = t;
           });
-          done += lines.length;
-          if (done === track.sentences.length) this.cache.set(cacheKey, result);
+          if (lines.some((t) => t !== null)) this.cache.set(cacheKey, saved);
         },
-        () => token !== this.translateToken
-      );
+        cancelled
+      ).then(() => {
+        if (!cancelled() && !failed) track.target = target;
+      });
     }
     tick() {
       this.syncPlayer();
@@ -808,20 +864,23 @@
         this.overlay = null;
         this.panel = null;
         this.player = player;
+        this.video = null;
         if (player) {
           this.overlay = mountOverlay(this.doc, player);
           this.panel = mountPanel(this.doc, player, this.settings, (patch) => this.change(patch));
-          this.overlay.setActive(this.settings.enabled && this.track !== null && this.track.sentences.length > 0);
+          this.updateActive();
         }
       }
       this.panel?.ensureButton();
     }
-    /** Show the sentence at the current video time. */
+    /** Show the sentence at the current video time. With nothing to show, it reads no sizes. */
     render(player, overlay) {
       overlay.setFont(this.settings.fontFamily, this.settings.fontScale);
-      const video = player.querySelector("video.html5-main-video");
       const track = this.track;
-      if (!this.settings.enabled || !track || !video || player.classList.contains("ad-showing")) {
+      const usable = this.settings.enabled && track !== null && track.sentences.length > 0 && !player.classList.contains("ad-showing");
+      if (usable && !this.video?.isConnected) this.video = player.querySelector("video.html5-main-video");
+      const video = this.video;
+      if (!usable || !track || !video) {
         overlay.show(null, "");
         return;
       }

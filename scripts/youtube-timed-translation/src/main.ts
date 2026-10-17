@@ -1,3 +1,4 @@
+import { LruCache } from "./cache";
 import { observeCaptionRequests, originalTrackUrl, trackKey, videoIdFromUrl } from "./captions";
 import { gmPostForm, type GmDetails } from "./fetch";
 import { parseWords, type Json3 } from "./json3";
@@ -14,10 +15,14 @@ declare function GM_registerMenuCommand(label: string, onClick: () => void): unk
 
 /** Without a caption request this long after a video opens, the script turns on the player's captions. */
 const CAPTION_WAIT_MS = 3000;
+/** The translation cache keeps this many video, track, and target language entries. */
+export const CACHE_ENTRIES = 20;
 
 interface Track {
   key: string;
   sentences: Sentence[];
+  /** The target language of a finished translation with no failed line, or null. */
+  target: string | null;
 }
 
 export class TimedTranslation {
@@ -32,9 +37,14 @@ export class TimedTranslation {
   private overlay: Overlay | null = null;
   private panel: Panel | null = null;
   private player: HTMLElement | null = null;
+  /** The video element of the current player, kept while it stays in the page. */
+  private video: HTMLVideoElement | null = null;
   private captionTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Translations for each video, track, and target language, for the life of the page. */
-  private readonly cache = new Map<string, string[]>();
+  /**
+   * The successful translations for the recently used videos, tracks, and target languages. A
+   * failed line has no entry, so that the next translation of the track tries it again.
+   */
+  private readonly cache = new LruCache<(string | undefined)[]>(CACHE_ENTRIES);
 
   constructor(
     private readonly doc: Document,
@@ -61,12 +71,13 @@ export class TimedTranslation {
 
   /** Apply and save a change from the configuration panel. */
   change(patch: Partial<Settings>): void {
-    const previousTarget = this.settings.target;
     Object.assign(this.settings, patch);
     this.save(this.settings);
     if (!("enabled" in patch) && !("target" in patch)) return;
     if (!this.settings.enabled) {
-      this.overlay?.setActive(false);
+      // Stop the running translation. Turning the script on starts it again.
+      this.translateToken += 1;
+      this.updateActive();
       return;
     }
     if (!this.track) {
@@ -74,10 +85,14 @@ export class TimedTranslation {
       else this.waitForCaptions();
       return;
     }
+    this.updateActive();
     // A track that is still loading starts its translation when it arrives.
-    if (this.track.sentences.length === 0) return;
-    this.overlay?.setActive(true);
-    if (this.settings.target !== previousTarget) this.translate(this.track);
+    if (this.track.sentences.length > 0 && this.track.target !== this.settings.target) this.translate(this.track);
+  }
+
+  /** Hide YouTube's caption box only while the script has sentences to show. */
+  private updateActive(): void {
+    this.overlay?.setActive(this.settings.enabled && this.track !== null && this.track.sentences.length > 0);
   }
 
   private onNavigate(): void {
@@ -88,7 +103,7 @@ export class TimedTranslation {
     this.lastTrackUrl = null;
     this.loadToken += 1;
     this.translateToken += 1;
-    this.overlay?.setActive(false);
+    this.updateActive();
     if (id && this.settings.enabled) this.waitForCaptions();
   }
 
@@ -114,9 +129,11 @@ export class TimedTranslation {
   private loadTrack(url: string): void {
     const key = trackKey(url);
     if (this.track?.key === key) return;
-    const track: Track = { key, sentences: [] };
+    const track: Track = { key, sentences: [], target: null };
     this.track = track;
     this.translateToken += 1;
+    // YouTube's captions show until the new track has sentences.
+    this.updateActive();
     void this.load(url, track, ++this.loadToken);
   }
 
@@ -130,39 +147,51 @@ export class TimedTranslation {
     } catch (e) {
       console.warn("[youtube-timed-translation] caption track failed:", e);
       if (this.track === track) this.track = null;
+      this.updateActive();
       return;
     }
-    if (track.sentences.length === 0) return;
-    this.overlay?.setActive(this.settings.enabled);
-    this.translate(track);
+    this.updateActive();
+    if (track.sentences.length > 0 && this.settings.enabled) this.translate(track);
   }
 
+  /** Show the cached translations of the track, and translate the lines that have none. */
   private translate(track: Track): void {
     const token = ++this.translateToken;
     const target = this.settings.target;
     const cacheKey = `${track.key}|${target}`;
-    for (const s of track.sentences) s.translation = undefined;
-    const cached = this.cache.get(cacheKey);
-    if (cached) {
-      cached.forEach((t, i) => (track.sentences[i].translation = t));
+    const saved = this.cache.get(cacheKey) ?? [];
+    track.target = null;
+    const missing: number[] = [];
+    track.sentences.forEach((s, i) => {
+      s.translation = saved[i];
+      if (saved[i] === undefined) missing.push(i);
+    });
+    if (missing.length === 0) {
+      track.target = target;
       return;
     }
-    const result: string[] = [];
-    let done = 0;
+    let failed = false;
+    const cancelled = () => token !== this.translateToken;
     void translateAll(
-      track.sentences.map((s) => s.text),
+      missing.map((i) => track.sentences[i].text),
       target,
       this.translator,
       (start, lines) => {
-        lines.forEach((t, i) => {
-          track.sentences[start + i].translation = t;
-          result[start + i] = t;
+        lines.forEach((t, j) => {
+          if (t === null) {
+            failed = true;
+            return;
+          }
+          const i = missing[start + j];
+          track.sentences[i].translation = t;
+          saved[i] = t;
         });
-        done += lines.length;
-        if (done === track.sentences.length) this.cache.set(cacheKey, result);
+        if (lines.some((t) => t !== null)) this.cache.set(cacheKey, saved);
       },
-      () => token !== this.translateToken,
-    );
+      cancelled,
+    ).then(() => {
+      if (!cancelled() && !failed) track.target = target;
+    });
   }
 
   private tick(): void {
@@ -179,21 +208,24 @@ export class TimedTranslation {
       this.overlay = null;
       this.panel = null;
       this.player = player;
+      this.video = null;
       if (player) {
         this.overlay = mountOverlay(this.doc, player);
         this.panel = mountPanel(this.doc, player, this.settings, (patch) => this.change(patch));
-        this.overlay.setActive(this.settings.enabled && this.track !== null && this.track.sentences.length > 0);
+        this.updateActive();
       }
     }
     this.panel?.ensureButton();
   }
 
-  /** Show the sentence at the current video time. */
+  /** Show the sentence at the current video time. With nothing to show, it reads no sizes. */
   private render(player: HTMLElement, overlay: Overlay): void {
     overlay.setFont(this.settings.fontFamily, this.settings.fontScale);
-    const video = player.querySelector<HTMLVideoElement>("video.html5-main-video");
     const track = this.track;
-    if (!this.settings.enabled || !track || !video || player.classList.contains("ad-showing")) {
+    const usable = this.settings.enabled && track !== null && track.sentences.length > 0 && !player.classList.contains("ad-showing");
+    if (usable && !this.video?.isConnected) this.video = player.querySelector<HTMLVideoElement>("video.html5-main-video");
+    const video = this.video;
+    if (!usable || !track || !video) {
       overlay.show(null, "");
       return;
     }

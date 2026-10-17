@@ -48,8 +48,9 @@ timing, so each caption event counts as one word.
 
 The sentences go to the free Google Translate endpoint in batches of up to 100 lines, one sentence for each line. If
 an answer has a different number of lines, each sentence of that batch is translated alone. A failed request is tried
-again once, then the original text stays. The translations stay in memory for each video, track, and target language
-until the page reloads. The translation step sits behind the `Translator` interface in `src/translate.ts`, so another
+again once, then the original text stays until the next translation of the track, for example after a language change
+or after the script is turned off and on again. The successful translations stay in memory for the 20 most recently
+used combinations of video, track, and target language. The translation step sits behind the `Translator` interface in `src/translate.ts`, so another
 translator (Gemini, for example) can replace it.
 
 The page enforces Trusted Types, so the script builds its box with `createElement` and `textContent`.

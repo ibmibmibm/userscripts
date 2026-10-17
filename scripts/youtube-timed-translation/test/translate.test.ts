@@ -71,13 +71,39 @@ describe("translateBatch", () => {
     expect(t.calls).toEqual([["a", "b", "c", "d"], ["a", "b"], ["c", "d"], ["c"], ["d"]]);
   });
 
-  it("tries a failed batch once more, then keeps the original text", async () => {
+  it("tries a failed batch once more, then marks its lines as failed", async () => {
     let n = 0;
     const flaky = fake((lines) => (n++ === 0 ? new Error("HTTP 429") : lines.map((l) => l.toUpperCase())));
     await expect(translateBatch(["a"], "ja", flaky)).resolves.toEqual(["A"]);
     const down = fake(() => new Error("Request failed"));
-    await expect(translateBatch(["a", "b"], "ja", down)).resolves.toEqual(["a", "b"]);
+    await expect(translateBatch(["a", "b"], "ja", down)).resolves.toEqual([null, null]);
     expect(down.calls.length).toBe(2);
+  });
+
+  it("marks only the lines of a failed half as failed", async () => {
+    const t = fake((lines) => (lines.length > 1 ? ["merged"] : lines[0] === "b" ? new Error("HTTP 500") : [`<${lines[0]}>`]));
+    await expect(translateBatch(["a", "b"], "ja", t)).resolves.toEqual(["<a>", null]);
+  });
+
+  it("starts no request for the halves after a cancel during a mismatched answer", async () => {
+    let cancel = false;
+    const t = fake(() => {
+      cancel = true;
+      return ["merged"];
+    });
+    const lines = Array.from({ length: BATCH_LINES }, (_, i) => `${i}`);
+    await expect(translateBatch(lines, "ja", t, () => cancel)).resolves.toEqual(lines.map(() => null));
+    expect(t.calls).toHaveLength(1);
+  });
+
+  it("does not try a failed request again after a cancel", async () => {
+    let cancel = false;
+    const t = fake(() => {
+      cancel = true;
+      return new Error("HTTP 429");
+    });
+    await expect(translateBatch(["a"], "ja", t, () => cancel)).resolves.toEqual([null]);
+    expect(t.calls).toHaveLength(1);
   });
 });
 
@@ -90,5 +116,17 @@ describe("translateAll", () => {
     const none: number[] = [];
     await translateAll(lines, "ja", fake((l) => l), (start) => none.push(start), () => true);
     expect(none).toEqual([]);
+  });
+
+  it("reports no batch and starts no request after a cancel inside a split batch", async () => {
+    let cancel = false;
+    const t = fake((l) => {
+      cancel = true;
+      return l.length > 1 ? ["merged"] : l;
+    });
+    const seen: number[] = [];
+    await translateAll(["a", "b", "c"], "ja", t, (start) => seen.push(start), () => cancel);
+    expect(t.calls).toHaveLength(1);
+    expect(seen).toEqual([]);
   });
 });

@@ -86,7 +86,7 @@ const STYLE = `
   gap: 8px;
   margin: 8px 0;
 }
-.${MARKER}-row > span {
+.${MARKER}-row > label {
   flex: 0 0 96px;
 }
 .${MARKER}-row select,
@@ -150,11 +150,13 @@ interface Choice {
 }
 
 /**
- * A select with fixed choices and an "Other" choice that shows a text field. commit gets the
- * value of the chosen item, or the text of the field, and returns false for a value it refuses.
+ * A select with fixed choices and an "Other" choice that shows a text field. The select gets the
+ * ID id, and the field gets the accessible name otherName. commit gets the value of the chosen
+ * item, or the text of the field, and returns false for a value it refuses.
  */
-function choice(doc: Document, items: [string, string][], value: string, commit: (value: string) => boolean): Choice {
+function choice(doc: Document, id: string, otherName: string, items: [string, string][], value: string, commit: (value: string) => boolean): Choice {
   const select = doc.createElement("select");
+  select.id = id;
   for (const [v, label] of [...items, [OTHER, "Other…"] as [string, string]]) {
     const option = doc.createElement("option");
     option.value = v;
@@ -163,6 +165,8 @@ function choice(doc: Document, items: [string, string][], value: string, commit:
   }
   const field = doc.createElement("input");
   field.type = "text";
+  field.id = `${id}-other`;
+  field.setAttribute("aria-label", otherName);
   const commitField = () => field.setAttribute("aria-invalid", String(!commit(field.value)));
   const set = (v: string) => {
     const known = items.some(([item]) => item === v);
@@ -186,18 +190,24 @@ function choice(doc: Document, items: [string, string][], value: string, commit:
   return { elements: [select, field], set };
 }
 
+/**
+ * A row of the panel. Its label names the first control, which must have an ID. The other
+ * controls name themselves, so the row is a plain container and not one label around them all.
+ */
 function row(doc: Document, label: string, ...controls: HTMLElement[]): HTMLElement {
-  const el = doc.createElement("label");
+  const el = doc.createElement("div");
   el.className = `${MARKER}-row`;
-  const text = doc.createElement("span");
+  const text = doc.createElement("label");
+  text.htmlFor = controls[0].id;
   text.textContent = label;
   el.append(text, ...controls);
   return el;
 }
 
-function checkbox(doc: Document, checked: boolean, commit: (on: boolean) => void): HTMLInputElement {
+function checkbox(doc: Document, id: string, checked: boolean, commit: (on: boolean) => void): HTMLInputElement {
   const box = doc.createElement("input");
   box.type = "checkbox";
+  box.id = id;
   box.checked = checked;
   box.addEventListener("change", () => commit(box.checked));
   return box;
@@ -251,21 +261,23 @@ export function mountPanel(doc: Document, player: HTMLElement, settings: Setting
 
   const heading = doc.createElement("h2");
   heading.textContent = "Timed translation";
-  const language = choice(doc, LANGUAGES, settings.target, (v) => {
+  const language = choice(doc, `${MARKER}-language`, "Other language code", LANGUAGES, settings.target, (v) => {
     const target = normalizeTarget(v);
     if (target) onChange({ target });
     return target !== null;
   });
-  const font = choice(doc, FONTS, settings.fontFamily, (v) => {
+  const font = choice(doc, `${MARKER}-font`, "Other font name", FONTS, settings.fontFamily, (v) => {
     onChange({ fontFamily: normalizeFont(v) });
     return true;
   });
   const scale = doc.createElement("input");
   scale.type = "range";
+  scale.id = `${MARKER}-size`;
   scale.min = String(MIN_SCALE);
   scale.max = String(MAX_SCALE);
   scale.step = "0.1";
   const scaleText = doc.createElement("output");
+  scaleText.htmlFor.add(scale.id);
   const showScale = (value: number) => {
     scale.value = String(value);
     scaleText.textContent = percent(value);
@@ -288,8 +300,8 @@ export function mountPanel(doc: Document, player: HTMLElement, settings: Setting
 
   panel.append(
     heading,
-    row(doc, "Translation", checkbox(doc, settings.enabled, (enabled) => onChange({ enabled }))),
-    row(doc, "Original line", checkbox(doc, settings.showOriginal, (showOriginal) => onChange({ showOriginal }))),
+    row(doc, "Translation", checkbox(doc, `${MARKER}-enabled`, settings.enabled, (enabled) => onChange({ enabled }))),
+    row(doc, "Original line", checkbox(doc, `${MARKER}-show-original`, settings.showOriginal, (showOriginal) => onChange({ showOriginal }))),
     row(doc, "Language", ...language.elements),
     row(doc, "Font", ...font.elements),
     row(doc, "Text size", scale, scaleText),
