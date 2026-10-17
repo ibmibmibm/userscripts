@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MINC ISRC to MusicBrainz
 // @namespace    https://github.com/ibmibmibm/userscripts
-// @version      1.0.0
+// @version      1.0.1
 // @description  Submit ISRCs from MINC (音楽権利情報検索ナビ) CD product details to MusicBrainz through MagicISRC
 // @author       Shen-Ta Hsieh
 // @downloadURL  https://github.com/ibmibmibm/userscripts/raw/main/dist/minc-isrc-to-musicbrainz.user.js
@@ -15,6 +15,21 @@
 (() => {
   // scripts/minc-isrc-to-musicbrainz/src/musicbrainz.ts
   var WS = "https://musicbrainz.org/ws/2/release/";
+  var MB_REQUEST_SPACING_MS = 1e3;
+  function createScheduler(spacingMs = MB_REQUEST_SPACING_MS) {
+    let nextStart = 0;
+    let gate = Promise.resolve();
+    return (task) => {
+      const turn = gate.then(async () => {
+        const wait = nextStart - Date.now();
+        if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+        nextStart = Date.now() + spacingMs;
+      });
+      gate = turn;
+      return turn.then(task);
+    };
+  }
+  var mbScheduler = createScheduler();
   function catnoForQuery(catalogNumber) {
     return catalogNumber.split("/")[0].trim();
   }
@@ -54,17 +69,19 @@
       media
     };
   }
-  async function runQuery(query, fetchFn) {
+  async function runQuery(query, fetchFn, schedule) {
     const url = `${WS}?fmt=json&limit=25&query=${encodeURIComponent(query)}`;
-    const res = await fetchFn(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15e3) });
+    const res = await schedule(
+      () => fetchFn(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15e3) })
+    );
     if (!res.ok) throw new Error(`MusicBrainz responded with HTTP ${res.status}`);
     const body = await res.json();
     const releases = Array.isArray(body.releases) ? body.releases : [];
     return releases.map(toReleaseHit);
   }
-  async function searchReleases(release, fetchFn = fetch) {
+  async function searchReleases(release, fetchFn = fetch, schedule = mbScheduler) {
     for (const query of buildQueries(release)) {
-      let hits = await runQuery(query, fetchFn);
+      let hits = await runQuery(query, fetchFn, schedule);
       if (query.startsWith("barcode:") && release.barcode) {
         hits = hits.filter((h) => h.barcode === release.barcode);
       }
@@ -279,15 +296,19 @@ via MINC ISRC to MusicBrainz v${version}`;
   function mediaSummary(hit) {
     return hit.media.map((m) => `${m.format ?? "?"} ${m.trackCount}`).join(" + ");
   }
+  function productKey(release) {
+    return [release.title, release.catalogNumber, release.barcode ?? ""].join("\n");
+  }
   function enhanceModalBody(body, deps) {
-    if (body.classList.contains(MARKER)) return false;
-    body.classList.add(MARKER);
     const release = parseProductModal(body);
     const detail = body.querySelector(".detail_data");
+    const existing = body.querySelector(".minc-isrc-mb-ui");
+    if (existing && (!release || existing.dataset.product === productKey(release))) return false;
     if (!release || !detail) {
       console.debug("[minc-isrc-mb] no track table in modal");
       return false;
     }
+    existing?.remove();
     const doc = body.ownerDocument;
     const analysis = analyze(release);
     const state = { release, analysis, hit: null, mapping: [] };
@@ -305,8 +326,10 @@ via MINC ISRC to MusicBrainz v${version}`;
     const open = el(doc, "button", "btn btn-success btn-sm minc-isrc-mb-open", "Open MagicISRC");
     open.type = "button";
     open.hidden = true;
+    ui.dataset.product = productKey(release);
     ui.append(submit, status, picker, mappingBox, warnings, open);
     detail.appendChild(ui);
+    body.classList.add(MARKER);
     if (analysis.submittableDiscs.length === 0) {
       submit.disabled = true;
       status.textContent = "No ISRC in this product";
@@ -467,7 +490,7 @@ via MINC ISRC to MusicBrainz v${version}`;
   // scripts/minc-isrc-to-musicbrainz/src/main.ts
   function enhanceOpenModals(doc, deps) {
     let count = 0;
-    const bodies = doc.querySelectorAll(`.modal.in .modal-body:not(.${MARKER})`);
+    const bodies = doc.querySelectorAll(".modal.in .modal-body");
     for (const body of Array.from(bodies)) {
       if (!body.querySelector(".detail_data") || !body.querySelector("table.cd-detail2-track-list")) continue;
       if (enhanceModalBody(body, deps)) count += 1;
@@ -476,7 +499,7 @@ via MINC ISRC to MusicBrainz v${version}`;
   }
   function start() {
     const deps = {
-      version: true ? "1.0.0" : "dev",
+      version: true ? "1.0.1" : "dev",
       search: (release) => searchReleases(release),
       open: (url) => {
         window.open(url, "_blank", "noopener");

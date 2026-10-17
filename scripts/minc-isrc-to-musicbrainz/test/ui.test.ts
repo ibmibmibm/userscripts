@@ -42,6 +42,20 @@ describe("enhanceModalBody", () => {
     body.querySelector(".table_wrapper")!.remove();
     expect(enhanceModalBody(body, deps().d)).toBe(false);
     expect(body.querySelector(".minc-isrc-mb-ui")).toBeNull();
+    expect(body.classList.contains("minc-isrc-mb")).toBe(false);
+  });
+
+  it("replaces the panel when the same body shows another product", () => {
+    const body = loadFixture("single-cd");
+    const { d } = deps();
+    expect(enhanceModalBody(body, d)).toBe(true);
+    const first = body.querySelector(".minc-isrc-mb-ui");
+    const cell = Array.from(body.querySelectorAll(".detail_data .col-sm-3")).find((e) => e.textContent!.startsWith("品番："))!;
+    cell.textContent = "品番：VPCC-99999 ";
+    expect(enhanceModalBody(body, d)).toBe(true);
+    expect(body.querySelectorAll(".minc-isrc-mb-ui").length).toBe(1);
+    expect(body.querySelector(".minc-isrc-mb-ui")).not.toBe(first);
+    expect(enhanceModalBody(body, d)).toBe(false);
   });
 
   it("opens MagicISRC with the single hit", async () => {

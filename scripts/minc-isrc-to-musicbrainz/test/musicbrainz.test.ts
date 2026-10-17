@@ -1,6 +1,17 @@
 import { loadFixture, mbJson as mb } from "./helpers";
 import { parseProductModal } from "../src/parser";
-import { buildQueries, catnoForQuery, toReleaseHit, searchReleases, mbSearchUrl } from "../src/musicbrainz";
+import {
+  buildQueries,
+  catnoForQuery,
+  createScheduler,
+  MB_REQUEST_SPACING_MS,
+  mbSearchUrl,
+  searchReleases,
+  toReleaseHit,
+} from "../src/musicbrainz";
+
+// Starts requests without spacing, for tests that do not check timing.
+const unspaced = createScheduler(0);
 
 function fakeFetch(responses: Record<string, unknown>, status = 200): typeof fetch {
   const calls: string[] = [];
@@ -64,7 +75,7 @@ describe("searchReleases", () => {
   it("returns the barcode hit and stops", async () => {
     const r = parseProductModal(loadFixture("single-cd"))!;
     const f = fakeFetch({ "barcode:4988021823012": mb("barcode-single-cd") });
-    const hits = await searchReleases(r, f);
+    const hits = await searchReleases(r, f, unspaced);
     expect(hits).toHaveLength(1);
     expect(hits[0].title).toBe("YOUTHFUL");
     expect((f as unknown as { calls: string[] }).calls).toHaveLength(1);
@@ -73,7 +84,7 @@ describe("searchReleases", () => {
   it("drops barcode hits whose barcode differs", async () => {
     const r = parseProductModal(loadFixture("single-cd"))!;
     const f = fakeFetch({ "barcode:4988021823012": mb("barcode-none"), 'catno:"VPCC-82301"': mb("catno-rrcx-21017") });
-    const hits = await searchReleases(r, f);
+    const hits = await searchReleases(r, f, unspaced);
     expect(hits).toEqual([]);
     expect((f as unknown as { calls: string[] }).calls).toHaveLength(2);
   });
@@ -81,14 +92,14 @@ describe("searchReleases", () => {
   it("falls back to catalog number and returns several hits", async () => {
     const r = parseProductModal(loadFixture("two-cd-dvd"))!;
     const f = fakeFetch({ "barcode:4988061868516": { releases: [] }, 'catno:"TFCC-86851"': mb("catno-multi") });
-    const hits = await searchReleases(r, f);
+    const hits = await searchReleases(r, f, unspaced);
     expect(hits).toHaveLength(2);
   });
 
   it("rejects on HTTP error", async () => {
     const r = parseProductModal(loadFixture("single-cd"))!;
     const f = fakeFetch({ "barcode:4988021823012": { error: "busy" } }, 503);
-    await expect(searchReleases(r, f)).rejects.toThrow(/503/);
+    await expect(searchReleases(r, f, unspaced)).rejects.toThrow(/503/);
   });
 
   it("sends fmt=json, limit=25, and an Accept header", async () => {
@@ -102,7 +113,7 @@ describe("searchReleases", () => {
       expect(u.searchParams.get("limit")).toBe("25");
       return new Response(JSON.stringify(mb("barcode-single-cd")), { status: 200 });
     }) as unknown as typeof fetch;
-    await searchReleases(r, f);
+    await searchReleases(r, f, unspaced);
     expect((seenInit?.headers as Record<string, string>)["Accept"]).toBe("application/json");
   });
 
@@ -113,8 +124,74 @@ describe("searchReleases", () => {
       seenInit = init;
       return new Response(JSON.stringify(mb("barcode-single-cd")), { status: 200 });
     }) as unknown as typeof fetch;
-    await searchReleases(r, f);
+    await searchReleases(r, f, unspaced);
     expect(seenInit?.signal).toBeInstanceOf(AbortSignal);
+  });
+});
+
+describe("request spacing", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** A fake fetch that records the clock time of each request start. */
+  function timedFetch(responses: Record<string, unknown>, status = 200) {
+    const starts: number[] = [];
+    const f = (async (input: RequestInfo | URL) => {
+      starts.push(Date.now());
+      const q = new URL(String(input)).searchParams.get("query") ?? "";
+      return new Response(JSON.stringify(responses[q] ?? { releases: [] }), { status });
+    }) as unknown as typeof fetch;
+    return { f, starts };
+  }
+
+  it("waits the spacing before the catalog-number fallback", async () => {
+    const r = parseProductModal(loadFixture("two-cd-dvd"))!;
+    const { f, starts } = timedFetch({ 'catno:"TFCC-86851"': mb("catno-multi") });
+    const search = searchReleases(r, f, createScheduler());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(starts).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(MB_REQUEST_SPACING_MS - 1);
+    expect(starts).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(starts).toHaveLength(2);
+    expect(await search).toHaveLength(2);
+    expect(starts[1] - starts[0]).toBeGreaterThanOrEqual(MB_REQUEST_SPACING_MS);
+  });
+
+  it("spaces a retry after a failed search", async () => {
+    const r = parseProductModal(loadFixture("single-cd"))!;
+    const schedule = createScheduler();
+    const failing = timedFetch({}, 503);
+    const first = searchReleases(r, failing.f, schedule);
+    const failed = expect(first).rejects.toThrow(/503/);
+    await vi.advanceTimersByTimeAsync(0);
+    await failed;
+    const ok = timedFetch({ "barcode:4988021823012": mb("barcode-single-cd") });
+    const retry = searchReleases(r, ok.f, schedule);
+    await vi.advanceTimersByTimeAsync(MB_REQUEST_SPACING_MS - 1);
+    expect(ok.starts).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await retry).toHaveLength(1);
+    expect(ok.starts[0] - failing.starts[0]).toBeGreaterThanOrEqual(MB_REQUEST_SPACING_MS);
+  });
+
+  it("spaces searches started at the same time", async () => {
+    const a = parseProductModal(loadFixture("single-cd"))!;
+    const b = parseProductModal(loadFixture("music-list-empty-pos"))!;
+    const { f, starts } = timedFetch({
+      "barcode:4988021823012": mb("barcode-single-cd"),
+      'catno:"RRCX 21017"': mb("catno-rrcx-21017"),
+    });
+    const schedule = createScheduler();
+    const both = Promise.all([searchReleases(a, f, schedule), searchReleases(b, f, schedule)]);
+    await vi.advanceTimersByTimeAsync(MB_REQUEST_SPACING_MS);
+    await both;
+    expect(starts).toHaveLength(2);
+    expect(starts[1] - starts[0]).toBeGreaterThanOrEqual(MB_REQUEST_SPACING_MS);
   });
 });
 

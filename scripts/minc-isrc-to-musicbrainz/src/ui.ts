@@ -36,16 +36,25 @@ interface State {
   mapping: DiscMapping[];
 }
 
-export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
-  if (body.classList.contains(MARKER)) return false;
-  body.classList.add(MARKER);
+/** Identifies the product a panel was built for. */
+function productKey(release: MincRelease): string {
+  return [release.title, release.catalogNumber, release.barcode ?? ""].join("\n");
+}
 
+/**
+ * Adds the panel to a product modal body. It skips a body that already holds a panel for the same product,
+ * so a body whose contents MINC replaces, or that now shows another product, gets a fresh panel.
+ */
+export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
   const release = parseProductModal(body);
   const detail = body.querySelector(".detail_data");
+  const existing = body.querySelector<HTMLElement>(".minc-isrc-mb-ui");
+  if (existing && (!release || existing.dataset.product === productKey(release))) return false;
   if (!release || !detail) {
     console.debug("[minc-isrc-mb] no track table in modal");
     return false;
   }
+  existing?.remove();
   const doc = body.ownerDocument;
   const analysis = analyze(release);
   const state: State = { release, analysis, hit: null, mapping: [] };
@@ -64,8 +73,10 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
   const open = el(doc, "button", "btn btn-success btn-sm minc-isrc-mb-open", "Open MagicISRC");
   open.type = "button";
   open.hidden = true;
+  ui.dataset.product = productKey(release);
   ui.append(submit, status, picker, mappingBox, warnings, open);
   detail.appendChild(ui);
+  body.classList.add(MARKER);
 
   if (analysis.submittableDiscs.length === 0) {
     submit.disabled = true;

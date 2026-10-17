@@ -2,6 +2,33 @@ import type { MbMedium, MbReleaseHit, MincRelease } from "./types";
 
 const WS = "https://musicbrainz.org/ws/2/release/";
 
+/** Minimum time between the starts of two MusicBrainz requests, after its one-request-per-second limit. */
+export const MB_REQUEST_SPACING_MS = 1000;
+
+/** Runs a request task when its turn comes. */
+export type RequestScheduler = <T>(task: () => Promise<T>) => Promise<T>;
+
+/**
+ * Makes a scheduler that starts tasks one at a time, at least `spacingMs` apart.
+ * It only spaces requests of this script instance; it cannot enforce the per-IP limit across tabs or other apps.
+ */
+export function createScheduler(spacingMs: number = MB_REQUEST_SPACING_MS): RequestScheduler {
+  let nextStart = 0;
+  let gate: Promise<void> = Promise.resolve();
+  return <T>(task: () => Promise<T>): Promise<T> => {
+    const turn = gate.then(async () => {
+      const wait = nextStart - Date.now();
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      nextStart = Date.now() + spacingMs;
+    });
+    gate = turn;
+    return turn.then(task);
+  };
+}
+
+/** The one scheduler for every MusicBrainz request of this script instance. */
+export const mbScheduler: RequestScheduler = createScheduler();
+
 export function catnoForQuery(catalogNumber: string): string {
   return catalogNumber.split("/")[0].trim();
 }
@@ -48,18 +75,24 @@ export function toReleaseHit(json: unknown): MbReleaseHit {
   };
 }
 
-async function runQuery(query: string, fetchFn: typeof fetch): Promise<MbReleaseHit[]> {
+async function runQuery(query: string, fetchFn: typeof fetch, schedule: RequestScheduler): Promise<MbReleaseHit[]> {
   const url = `${WS}?fmt=json&limit=25&query=${encodeURIComponent(query)}`;
-  const res = await fetchFn(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15000) });
+  const res = await schedule(() =>
+    fetchFn(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15000) }),
+  );
   if (!res.ok) throw new Error(`MusicBrainz responded with HTTP ${res.status}`);
   const body = (await res.json()) as Json;
   const releases = Array.isArray(body.releases) ? (body.releases as unknown[]) : [];
   return releases.map(toReleaseHit);
 }
 
-export async function searchReleases(release: MincRelease, fetchFn: typeof fetch = fetch): Promise<MbReleaseHit[]> {
+export async function searchReleases(
+  release: MincRelease,
+  fetchFn: typeof fetch = fetch,
+  schedule: RequestScheduler = mbScheduler,
+): Promise<MbReleaseHit[]> {
   for (const query of buildQueries(release)) {
-    let hits = await runQuery(query, fetchFn);
+    let hits = await runQuery(query, fetchFn, schedule);
     if (query.startsWith("barcode:") && release.barcode) {
       hits = hits.filter((h) => h.barcode === release.barcode);
     }
