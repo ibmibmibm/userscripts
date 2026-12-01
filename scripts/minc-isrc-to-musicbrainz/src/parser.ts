@@ -84,6 +84,34 @@ function parseDisc(wrapper: Element, position: number, productTracks: number | n
   return { position, format, kind: discKind(format), tracks };
 }
 
+/** The disc number of a wrapper's "[DiscN]" label, or null when the wrapper has no label. */
+function discLabel(wrapper: Element): number | null {
+  const t = text(wrapper.querySelector(DISC_DATA)).normalize("NFKC");
+  return toInt(matchGroup(t, /\[\s*Disc\s*(\d+)\s*\]/i));
+}
+
+/**
+ * The position of each disc wrapper, in page order. When every wrapper has a "[DiscN]" label, the labels
+ * give the positions, so a wrapper that is gone (for example while MINC reloads it) does not move the
+ * other discs. Without labels, the place on the page gives the positions, but only when the wrappers are
+ * as many as the set count says; else a disc could be gone from any place. `unknown` is true when the
+ * positions are not certain: some wrappers have a label and others do not, two labels are the same, a
+ * label is 0 or higher than the set count, or there are no labels and the count does not match.
+ */
+function discPositions(wrappers: Element[], discCount: number | null): { positions: number[]; unknown: boolean } {
+  const labels = wrappers.map(discLabel);
+  const order = wrappers.map((_, i) => i + 1);
+  if (labels.every((l) => l === null)) {
+    const unknown = discCount === null ? wrappers.length > 1 : discCount !== wrappers.length;
+    return { positions: order, unknown };
+  }
+  if (labels.some((l) => l === null)) return { positions: order, unknown: true };
+  const positions = labels as number[];
+  const unknown =
+    new Set(positions).size !== positions.length || positions.some((p) => p < 1 || (discCount !== null && p > discCount));
+  return { positions: unknown ? order : positions, unknown };
+}
+
 export function parseProductModal(modalBody: Element): MincRelease | null {
   const detail = modalBody.querySelector(DETAIL);
   if (!detail) return null;
@@ -92,21 +120,24 @@ export function parseProductModal(modalBody: Element): MincRelease | null {
   const discCount = toInt(matchGroup(header, /セット数：\s*(\d+)/));
   const trackCount = toInt(matchGroup(header, /収録曲数：\s*(\d+)/));
 
-  // A disc's position is the place of its wrapper. Thus a disc whose track table is gone (for example
-  // while MINC reloads it) does not move the discs after it to a lower position.
   const wrappers = Array.from(modalBody.querySelectorAll(DISC));
+  const { positions, unknown } = discPositions(wrappers, discCount);
   // The product's track count is a disc's count only when the product has that one disc.
   const singleDiscTracks = wrappers.length === 1 && (discCount === null || discCount === 1) ? trackCount : null;
   const discs: MincDisc[] = [];
   const missingDiscs: number[] = [];
   wrappers.forEach((w, i) => {
-    const d = parseDisc(w, i + 1, singleDiscTracks);
+    const d = parseDisc(w, positions[i], singleDiscTracks);
     if (d) discs.push(d);
-    else missingDiscs.push(i + 1);
+    else missingDiscs.push(positions[i]);
   });
   if (discs.length === 0) return null;
+  discs.sort((a, b) => a.position - b.position);
+  missingDiscs.sort((a, b) => a - b);
+  // The positions that the set count, or a higher disc label, expects but that no wrapper shows.
   const unshownDiscs: number[] = [];
-  for (let p = wrappers.length + 1; discCount !== null && p <= discCount; p += 1) unshownDiscs.push(p);
+  const lastPosition = Math.max(discCount ?? 0, ...positions);
+  for (let p = 1; !unknown && p <= lastPosition; p += 1) if (!positions.includes(p)) unshownDiscs.push(p);
 
   const modal = modalBody.closest(MODAL) ?? modalBody.parentElement;
   const title = text(modal?.querySelector(MODAL_TITLE) ?? null);
@@ -124,5 +155,6 @@ export function parseProductModal(modalBody: Element): MincRelease | null {
     discs,
     missingDiscs,
     unshownDiscs,
+    positionsUnknown: unknown,
   };
 }

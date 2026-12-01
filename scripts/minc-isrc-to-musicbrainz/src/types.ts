@@ -27,10 +27,17 @@ export interface MincRelease {
    */
   missingDiscs: number[];
   /**
-   * Positions that the set count expects after the last disc the page shows. Some products count a disc
-   * that MINC does not list, so this gives a warning only.
+   * Positions that the set count (or a higher "[DiscN]" label) expects but that the page does not show,
+   * before, between or after the shown discs. The labels keep the shown discs at their own positions, and
+   * some products count a disc that MINC does not list, so this gives a warning only.
    */
   unshownDiscs: number[];
+  /**
+   * True when the page does not show for certain which disc is which: some discs have no "[DiscN]" label,
+   * two labels are the same, a label is out of range, or there are no labels and the page shows another
+   * number of discs than the set count. ISRCs could then go to the wrong medium, so export must not run.
+   */
+  positionsUnknown: boolean;
 }
 
 export interface MbMedium {

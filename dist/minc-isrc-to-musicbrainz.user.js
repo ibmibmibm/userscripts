@@ -481,6 +481,22 @@ via MINC ISRC to MusicBrainz v${version}`;
     if (countedTracks !== null && countedTracks > 0 && tracks.length < countedTracks) return null;
     return { position, format, kind: discKind(format), tracks };
   }
+  function discLabel(wrapper) {
+    const t = text(wrapper.querySelector(DISC_DATA)).normalize("NFKC");
+    return toInt(matchGroup(t, /\[\s*Disc\s*(\d+)\s*\]/i));
+  }
+  function discPositions(wrappers, discCount) {
+    const labels = wrappers.map(discLabel);
+    const order = wrappers.map((_, i) => i + 1);
+    if (labels.every((l) => l === null)) {
+      const unknown2 = discCount === null ? wrappers.length > 1 : discCount !== wrappers.length;
+      return { positions: order, unknown: unknown2 };
+    }
+    if (labels.some((l) => l === null)) return { positions: order, unknown: true };
+    const positions = labels;
+    const unknown = new Set(positions).size !== positions.length || positions.some((p) => p < 1 || discCount !== null && p > discCount);
+    return { positions: unknown ? order : positions, unknown };
+  }
   function parseProductModal(modalBody) {
     const detail = modalBody.querySelector(DETAIL);
     if (!detail) return null;
@@ -488,17 +504,21 @@ via MINC ISRC to MusicBrainz v${version}`;
     const discCount = toInt(matchGroup(header, /セット数：\s*(\d+)/));
     const trackCount = toInt(matchGroup(header, /収録曲数：\s*(\d+)/));
     const wrappers = Array.from(modalBody.querySelectorAll(DISC));
+    const { positions, unknown } = discPositions(wrappers, discCount);
     const singleDiscTracks = wrappers.length === 1 && (discCount === null || discCount === 1) ? trackCount : null;
     const discs = [];
     const missingDiscs = [];
     wrappers.forEach((w, i) => {
-      const d = parseDisc(w, i + 1, singleDiscTracks);
+      const d = parseDisc(w, positions[i], singleDiscTracks);
       if (d) discs.push(d);
-      else missingDiscs.push(i + 1);
+      else missingDiscs.push(positions[i]);
     });
     if (discs.length === 0) return null;
+    discs.sort((a, b) => a.position - b.position);
+    missingDiscs.sort((a, b) => a - b);
     const unshownDiscs = [];
-    for (let p = wrappers.length + 1; discCount !== null && p <= discCount; p += 1) unshownDiscs.push(p);
+    const lastPosition = Math.max(discCount ?? 0, ...positions);
+    for (let p = 1; !unknown && p <= lastPosition; p += 1) if (!positions.includes(p)) unshownDiscs.push(p);
     const modal = modalBody.closest(MODAL) ?? modalBody.parentElement;
     const title = text(modal?.querySelector(MODAL_TITLE) ?? null);
     const catalogNumber = matchGroup(header, /品番：\s*(.+?)\s*(?:発売日|税抜価格|ジャンル|POS|$)/) ?? "";
@@ -512,7 +532,8 @@ via MINC ISRC to MusicBrainz v${version}`;
       trackCount,
       discs,
       missingDiscs,
-      unshownDiscs
+      unshownDiscs,
+      positionsUnknown: unknown
     };
   }
 
@@ -524,6 +545,7 @@ via MINC ISRC to MusicBrainz v${version}`;
   var bodyPanels = /* @__PURE__ */ new WeakMap();
   var RELOADING = "MINC is reloading the track list, wait for it";
   var RETIRED = "This product view changed; close and open the product again";
+  var POSITIONS_UNKNOWN = "MINC does not show which disc is which, so the ISRCs cannot be sent; wait for the page to load, or close and open the product again";
   function retireStrayPanels(root) {
     for (const e of Array.from(root.querySelectorAll(PANEL))) {
       const panel = panels.get(e);
@@ -587,6 +609,11 @@ via MINC ISRC to MusicBrainz v${version}`;
     panels.set(ui, panel);
     bodyPanels.set(body, panel);
     const isLive = () => !panel.stale && panel.inOwnBody() && body.closest(MODAL)?.matches(MODAL_OPEN) === true;
+    if (release.positionsUnknown) {
+      submit.disabled = true;
+      status.textContent = POSITIONS_UNKNOWN;
+      return true;
+    }
     if (analysis.submittableDiscs.length === 0) {
       submit.disabled = true;
       status.textContent = "No ISRC in this product";

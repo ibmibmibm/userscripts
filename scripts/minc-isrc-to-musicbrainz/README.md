@@ -29,4 +29,6 @@ Run `npm test` and `node build.mjs minc-isrc-to-musicbrainz` from the repository
 rebuilds the HTML fixtures from it. Bump `@version` in `header.txt` before a release.
 
 The `.detail_data` parser depends on minc's label order (品番, 発売日, POS, セット数, 収録曲数); an empty
-catalog number or barcode after a minc redesign points there.
+catalog number or barcode after a minc redesign points there. Disc positions come from the `[DiscN]` labels.
+When the labels are not there and the page shows another number of discs than the set count, the script does
+not export.

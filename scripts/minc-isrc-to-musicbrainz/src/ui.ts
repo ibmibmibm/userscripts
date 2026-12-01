@@ -44,6 +44,7 @@ const bodyPanels = new WeakMap<Element, Panel>();
 
 const RELOADING = "MINC is reloading the track list, wait for it";
 const RETIRED = "This product view changed; close and open the product again";
+const POSITIONS_UNKNOWN = "MINC does not show which disc is which, so the ISRCs cannot be sent; wait for the page to load, or close and open the product again";
 
 /**
  * Disables each panel in `root` that is no longer in the modal body it was built for, for example because
@@ -128,6 +129,13 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
 
   /** True when search and export may use the panel's data: it is current and in the open modal's body. */
   const isLive = () => !panel.stale && panel.inOwnBody() && body.closest(MODAL)?.matches(MODAL_OPEN) === true;
+
+  // Without certain disc positions, ISRCs could go to the wrong medium.
+  if (release.positionsUnknown) {
+    submit.disabled = true;
+    status.textContent = POSITIONS_UNKNOWN;
+    return true;
+  }
 
   if (analysis.submittableDiscs.length === 0) {
     submit.disabled = true;

@@ -168,6 +168,57 @@ describe("parseProductModal", () => {
     expect(parseProductModal(loadFixture("two-cd-dvd"))!.unshownDiscs).toEqual([]);
   });
 
+  it.each([
+    [0, [2, 3], [1]],
+    [1, [1, 3], [2]],
+  ])("keeps the labeled positions when disc container %i is gone", (index, shown, unshown) => {
+    const body = loadFixture("two-cd-dvd");
+    body.querySelectorAll(".table_wrapper")[index].remove();
+    const r = parseProductModal(body)!;
+    expect(r.discs.map((d) => d.position)).toEqual(shown);
+    expect(r.discs.find((d) => d.position === 3)!.kind).toBe("video");
+    expect(r.missingDiscs).toEqual([]);
+    expect(r.unshownDiscs).toEqual(unshown);
+    expect(r.positionsUnknown).toBe(false);
+  });
+
+  it("knows the positions of every fixture", () => {
+    for (const name of ["single-cd", "music-list-empty-pos", "cd-bluray", "two-cd-dvd", "thirteen-discs", "two-cd-duplicate"]) {
+      expect(parseProductModal(loadFixture(name))!.positionsUnknown).toBe(false);
+    }
+  });
+
+  it("does not know the positions when one disc has no label", () => {
+    const body = loadFixture("two-cd-dvd");
+    body.querySelectorAll(".disk_data")[1].remove();
+    const r = parseProductModal(body)!;
+    expect(r.positionsUnknown).toBe(true);
+    expect(r.unshownDiscs).toEqual([]);
+  });
+
+  it("does not know the positions when two discs have the same label", () => {
+    const body = loadFixture("two-cd-dvd");
+    const data = body.querySelectorAll(".disk_data .col-sm-2")[2];
+    data.innerHTML = data.innerHTML.replace("[Disc2]", "[Disc1]");
+    expect(parseProductModal(body)!.positionsUnknown).toBe(true);
+  });
+
+  it("does not know the positions when a label is higher than the set count", () => {
+    const body = loadFixture("cd-bluray");
+    const data = body.querySelectorAll(".disk_data .col-sm-2")[2];
+    data.innerHTML = data.innerHTML.replace("[Disc2]", "[Disc3]");
+    expect(parseProductModal(body)!.positionsUnknown).toBe(true);
+  });
+
+  it("does not know the positions of unlabeled discs that are fewer than the set count", () => {
+    const body = loadFixture("single-cd");
+    const cell = Array.from(body.querySelectorAll(".detail_data .col-sm-3")).find((e) => e.textContent!.startsWith("セット数："))!;
+    cell.textContent = "セット数：2";
+    const r = parseProductModal(body)!;
+    expect(r.positionsUnknown).toBe(true);
+    expect(r.unshownDiscs).toEqual([]);
+  });
+
   it("returns null when the track table is missing", () => {
     const body = loadFixture("single-cd");
     body.querySelector(".table_wrapper")!.remove();

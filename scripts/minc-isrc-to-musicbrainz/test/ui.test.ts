@@ -413,6 +413,36 @@ describe("enhanceModalBody", () => {
     expect(u.searchParams.get("isrc2-1")).toBe("JPTF02202501");
   });
 
+  it.each([
+    ["first", 0, "Disc 1", "isrc2-1", "JPTF02202501", "isrc1-1"],
+    ["middle", 1, "Disc 2", "isrc1-1", "JPTF02202401", "isrc2-1"],
+  ])("keeps the disc labels when the %s disc container is gone", async (_name, index, gone, key, isrc, absent) => {
+    const body = loadFixture("two-cd-dvd");
+    body.querySelectorAll(".table_wrapper")[index].remove();
+    const { d, opened } = deps();
+    expect(enhanceModalBody(body, d)).toBe(true);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-nombid")!.click();
+    expect(body.querySelector(".minc-isrc-mb-warnings")!.textContent).toContain(
+      `the set count is 3 but MINC shows 2 disc(s); ${gone} not exported`,
+    );
+    const rows = Array.from(body.querySelectorAll<HTMLElement>(".minc-isrc-mb-mapping tbody tr"));
+    expect(rows.map((r) => r.dataset.disc)).toEqual([index === 0 ? "2" : "1"]);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!.click();
+    const u = new URL(opened[0]);
+    expect(u.searchParams.get(key)).toBe(isrc);
+    expect(u.searchParams.get(absent)).toBeNull();
+  });
+
+  it("blocks search while MINC does not show which disc is which", () => {
+    const body = loadFixture("two-cd-dvd");
+    body.querySelectorAll(".disk_data")[0].remove();
+    expect(enhanceModalBody(body, deps().d)).toBe(true);
+    expect(body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.disabled).toBe(true);
+    expect(body.querySelector(".minc-isrc-mb-status")!.textContent).toContain("MINC does not show which disc is which");
+  });
+
   it("does not search or export when the panel is no longer in the open modal's body", async () => {
     const body = loadFixture("single-cd");
     let searches = 0;
