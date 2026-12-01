@@ -106,9 +106,22 @@ function collectAttributeChange(record: MutationRecord, out: Set<Element>): void
 }
 
 /**
+ * Adds to `out` the open modal that a panel was removed from, when that modal body now holds no panel.
+ * The script itself removes a panel only to put a new one in its place, and its own insertions add
+ * nothing, so this cannot start a loop.
+ */
+function collectLostPanel(target: Node, out: Set<Element>): void {
+  const e = elementOf(target);
+  const modal = e?.closest(MODAL);
+  if (!e || !modal || !modal.matches(MODAL_OPEN)) return;
+  const body = e.closest(".modal-body") ?? modal;
+  if (body.querySelector(PANEL) === null) out.add(modal);
+}
+
+/**
  * Adds to `out` the modals whose parsed data a host page change may have changed. A modal counts when it
- * opens, when it is inserted, or when its title, product details, or track list changes. Changes elsewhere,
- * and changes the script's panel makes to itself, add nothing.
+ * opens, when it is inserted, when its title, product details, or track list changes, or when its panel is
+ * removed and not replaced. Changes elsewhere, and changes the script's panel makes to itself, add nothing.
  */
 function collectAffectedModals(record: MutationRecord, out: Set<Element>): void {
   if (record.type === "attributes") {
@@ -117,9 +130,13 @@ function collectAffectedModals(record: MutationRecord, out: Set<Element>): void 
   }
   if (isPanelNode(record.target)) return;
   const added = Array.from(record.addedNodes);
-  const changed = [...added, ...Array.from(record.removedNodes)];
+  const removed = Array.from(record.removedNodes);
+  const changed = [...added, ...removed];
   // Adding or removing the panel itself.
-  if (changed.length > 0 && changed.every((n) => n.nodeType === 1 && (n as Element).matches(PANEL))) return;
+  if (changed.length > 0 && changed.every((n) => n.nodeType === 1 && (n as Element).matches(PANEL))) {
+    if (removed.length > 0) collectLostPanel(record.target, out);
+    return;
+  }
   // A modal inserted into the page.
   for (const n of added) addModalsIn(n, out);
   const modal = elementOf(record.target)?.closest(MODAL);

@@ -208,6 +208,57 @@ describe("observeHostPage", () => {
     observer.disconnect();
   });
 
+  it("adds the panel again when something removes it from an open modal", async () => {
+    const doc = page({ name: "single-cd", open: true });
+    let runs = 0;
+    const observer = observeHostPage(doc, (modals) => {
+      runs += 1;
+      enhanceModals(modals, deps);
+    });
+    enhanceOpenModals(doc, deps);
+    await tick();
+    doc.querySelector(".minc-isrc-mb-ui")!.remove();
+    await tick();
+    await tick();
+    expect(doc.querySelectorAll(".minc-isrc-mb-ui").length).toBe(1);
+    // The rebuild inserts a panel; that insertion does not start another run.
+    expect(runs).toBe(1);
+    observer.disconnect();
+  });
+
+  it("does not run for a panel that the script removes to rebuild it", async () => {
+    const doc = page({ name: "single-cd", open: true });
+    let runs = 0;
+    const observer = observeHostPage(doc, () => {
+      runs += 1;
+    });
+    enhanceOpenModals(doc, deps);
+    await tick();
+    // A cell change makes the script replace the panel: it removes the old one and adds a new one.
+    doc.querySelector('td[data-th="ISRC"]')!.textContent = "JPVP01106909";
+    enhanceOpenModals(doc, deps);
+    await tick();
+    expect(runs).toBe(1);
+    expect(doc.querySelectorAll(".minc-isrc-mb-ui").length).toBe(1);
+    observer.disconnect();
+  });
+
+  it("does not run for a panel removed from a closed modal", async () => {
+    const doc = page({ name: "single-cd", open: true });
+    let runs = 0;
+    const observer = observeHostPage(doc, () => {
+      runs += 1;
+    });
+    enhanceOpenModals(doc, deps);
+    doc.querySelector(".modal")!.classList.remove("in");
+    await tick();
+    const before = runs;
+    doc.querySelector(".minc-isrc-mb-ui")!.remove();
+    await tick();
+    expect(runs).toBe(before);
+    observer.disconnect();
+  });
+
   it("enhances a modal that the host page inserts already open", async () => {
     const doc = page();
     const observer = observeHostPage(doc, (modals) => enhanceModals(modals, deps));

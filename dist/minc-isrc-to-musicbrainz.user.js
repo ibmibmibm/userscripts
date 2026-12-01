@@ -636,6 +636,13 @@ via MINC ISRC to MusicBrainz v${version}`;
     }
     if (isInParsedPart(target) || holdsParsedPart(target)) out.add(modal);
   }
+  function collectLostPanel(target, out) {
+    const e = elementOf(target);
+    const modal = e?.closest(MODAL);
+    if (!e || !modal || !modal.matches(MODAL_OPEN)) return;
+    const body = e.closest(".modal-body") ?? modal;
+    if (body.querySelector(PANEL) === null) out.add(modal);
+  }
   function collectAffectedModals(record, out) {
     if (record.type === "attributes") {
       collectAttributeChange(record, out);
@@ -643,8 +650,12 @@ via MINC ISRC to MusicBrainz v${version}`;
     }
     if (isPanelNode(record.target)) return;
     const added = Array.from(record.addedNodes);
-    const changed = [...added, ...Array.from(record.removedNodes)];
-    if (changed.length > 0 && changed.every((n) => n.nodeType === 1 && n.matches(PANEL))) return;
+    const removed = Array.from(record.removedNodes);
+    const changed = [...added, ...removed];
+    if (changed.length > 0 && changed.every((n) => n.nodeType === 1 && n.matches(PANEL))) {
+      if (removed.length > 0) collectLostPanel(record.target, out);
+      return;
+    }
     for (const n of added) addModalsIn(n, out);
     const modal = elementOf(record.target)?.closest(MODAL);
     if (!modal) return;
