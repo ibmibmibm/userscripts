@@ -4,7 +4,9 @@ import { parseProductModal } from "../src/parser";
 import {
   buildQueries,
   catnoForQuery,
+  lookupRelease,
   mbSearchUrl,
+  parseReleaseRef,
   searchReleases,
   toReleaseHit,
 } from "../src/musicbrainz";
@@ -165,6 +167,97 @@ describe("searchReleases", () => {
     }) as unknown as typeof fetch;
     await searchReleases(r, f, unspaced);
     expect(seenInit?.signal).toBeInstanceOf(AbortSignal);
+  });
+});
+
+const YOUTHFUL = "a3795c60-64d5-47b3-920b-702b89c481f8";
+
+describe("parseReleaseRef", () => {
+  it("accepts a bare MBID or a release URL", () => {
+    expect(parseReleaseRef(` ${YOUTHFUL} `)).toBe(YOUTHFUL);
+    expect(parseReleaseRef(YOUTHFUL.toUpperCase())).toBe(YOUTHFUL);
+    expect(parseReleaseRef(`https://musicbrainz.org/release/${YOUTHFUL}`)).toBe(YOUTHFUL);
+    expect(parseReleaseRef(`https://beta.musicbrainz.org/release/${YOUTHFUL}/edit`)).toBe(YOUTHFUL);
+    expect(parseReleaseRef(`https://www.musicbrainz.org/release/${YOUTHFUL.toUpperCase()}?x=1#y`)).toBe(YOUTHFUL);
+    expect(parseReleaseRef(`http://MusicBrainz.org/release/${YOUTHFUL}`)).toBe(YOUTHFUL);
+  });
+
+  it("rejects other text", () => {
+    expect(parseReleaseRef("")).toBeNull();
+    expect(parseReleaseRef("YOUTHFUL")).toBeNull();
+    expect(parseReleaseRef(`https://musicbrainz.org/release-group/${YOUTHFUL}`)).toBeNull();
+    expect(parseReleaseRef(`https://musicbrainz.org/work/${YOUTHFUL}`)).toBeNull();
+  });
+
+  it("rejects URLs on other hosts or with the release path elsewhere", () => {
+    expect(parseReleaseRef(`https://evil.example/musicbrainz.org/release/${YOUTHFUL}`)).toBeNull();
+    expect(parseReleaseRef(`https://notmusicbrainz.org/release/${YOUTHFUL}`)).toBeNull();
+    expect(parseReleaseRef(`https://musicbrainz.org.evil.example/release/${YOUTHFUL}`)).toBeNull();
+    expect(parseReleaseRef(`https://musicbrainz.org/artist/x/release/${YOUTHFUL}`)).toBeNull();
+    expect(parseReleaseRef(`https://musicbrainz.org/release/${YOUTHFUL}x`)).toBeNull();
+    expect(parseReleaseRef(`ftp://musicbrainz.org/release/${YOUTHFUL}`)).toBeNull();
+    expect(parseReleaseRef(`see musicbrainz.org/release/${YOUTHFUL}`)).toBeNull();
+  });
+});
+
+describe("lookupRelease", () => {
+  const release = mb("barcode-single-cd").releases![0] as Record<string, unknown>;
+  const respond = (body: unknown, status = 200) =>
+    (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
+
+  it("gets the release with its media, artist credits and labels", async () => {
+    const urls: string[] = [];
+    const f = (async (input: RequestInfo | URL) => {
+      urls.push(String(input));
+      return new Response(JSON.stringify(release), { status: 200 });
+    }) as unknown as typeof fetch;
+    const hit = await lookupRelease(YOUTHFUL, f, unspaced);
+    expect(hit.mbid).toBe(YOUTHFUL);
+    expect(hit.title).toBe("YOUTHFUL");
+    expect(hit.media).toEqual([{ position: 1, format: "CD", trackCount: 3 }]);
+    const u = new URL(urls[0]);
+    expect(u.origin + u.pathname).toBe(`https://musicbrainz.org/ws/2/release/${YOUTHFUL}`);
+    expect(u.searchParams.get("fmt")).toBe("json");
+    expect(u.searchParams.get("inc")!.split(" ").sort()).toEqual(["artist-credits", "labels", "media"]);
+  });
+
+  it("accepts an ID that differs only in case", async () => {
+    const hit = await lookupRelease(YOUTHFUL.toUpperCase(), respond(release), unspaced);
+    expect(hit.mbid).toBe(YOUTHFUL);
+  });
+
+  it("rejects a release with another ID or without one", async () => {
+    const other = { ...release, id: "00000000-0000-0000-0000-000000000000" };
+    await expect(lookupRelease(YOUTHFUL, respond(other), unspaced)).rejects.toThrow(/returned release 00000000/);
+    await expect(lookupRelease(YOUTHFUL, respond({ title: "T" }), unspaced)).rejects.toThrow(/without an ID/);
+  });
+
+  it("rejects when MusicBrainz has no such release or fails", async () => {
+    await expect(lookupRelease(YOUTHFUL, respond({ error: "Not Found" }, 404), unspaced)).rejects.toThrow(
+      "no MusicBrainz release has this MBID",
+    );
+    await expect(lookupRelease(YOUTHFUL, respond({ error: "busy" }, 503), unspaced)).rejects.toThrow(/503/);
+  });
+
+  it("rejects without a request when its signal is already aborted, and when it aborts in flight", async () => {
+    let calls = 0;
+    const counted = (async () => {
+      calls += 1;
+      return new Response(JSON.stringify(release), { status: 200 });
+    }) as unknown as typeof fetch;
+    const aborted = new AbortController();
+    aborted.abort();
+    await expect(lookupRelease(YOUTHFUL, counted, unspaced, aborted.signal)).rejects.toThrow();
+    expect(calls).toBe(0);
+
+    const hanging = ((_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        init!.signal!.addEventListener("abort", () => reject(new Error("aborted")));
+      })) as unknown as typeof fetch;
+    const c = new AbortController();
+    const p = lookupRelease(YOUTHFUL, hanging, unspaced, c.signal);
+    c.abort();
+    await expect(p).rejects.toThrow();
   });
 });
 

@@ -15,6 +15,9 @@ function deps(overrides: Partial<UiDeps> = {}) {
   const d: UiDeps = {
     version: "1.0.0",
     search: async () => [],
+    lookup: async () => {
+      throw new Error("no lookup");
+    },
     open: (url) => opened.push(url),
     ...overrides,
   };
@@ -688,5 +691,229 @@ describe("enhanceModalBody", () => {
     boxes[0].checked = true;
     boxes[0].dispatchEvent(new (body.ownerDocument.defaultView as Window & typeof globalThis).Event("change"));
     expect(open.disabled).toBe(false);
+  });
+});
+
+describe("the release box", () => {
+  const MBID = "a3795c60-64d5-47b3-920b-702b89c481f8";
+  const URL_TEXT = `https://musicbrainz.org/release/${MBID}`;
+
+  type Win = Window & typeof globalThis;
+  const ref = (body: Element) => body.querySelector<HTMLInputElement>(".minc-isrc-mb-ref")!;
+  const useButton = (body: Element) => body.querySelector<HTMLButtonElement>(".minc-isrc-mb-use-release")!;
+  const statusText = (body: Element) => body.querySelector(".minc-isrc-mb-status")!.textContent;
+  const enter = (body: Element, init: KeyboardEventInit = {}) => {
+    const view = body.ownerDocument.defaultView as Win;
+    const e = new view.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init });
+    ref(body).dispatchEvent(e);
+    return e;
+  };
+
+  it("has a named text box and a Use release button next to the Submit button", () => {
+    const body = loadFixture("single-cd");
+    enhanceModalBody(body, deps().d);
+    expect(ref(body).getAttribute("aria-label")).toBe("MusicBrainz release URL or MBID");
+    expect(ref(body).placeholder).toContain("MusicBrainz release URL or MBID");
+    const submit = body.querySelector(".minc-isrc-mb-submit")!;
+    expect(submit.nextElementSibling === ref(body)).toBe(true);
+    expect(ref(body).nextElementSibling === useButton(body)).toBe(true);
+  });
+
+  it("looks up the release that a URL names and goes to the mapping", async () => {
+    const body = loadFixture("single-cd");
+    const looked: string[] = [];
+    const { d, opened } = deps({
+      search: async () => {
+        throw new Error("no search");
+      },
+      lookup: async (mbid) => {
+        looked.push(mbid);
+        return hit("barcode-single-cd");
+      },
+    });
+    enhanceModalBody(body, d);
+    ref(body).value = ` https://beta.musicbrainz.org/release/${MBID.toUpperCase()}/edit `;
+    useButton(body).click();
+    expect(statusText(body)).toBe("Looking up MusicBrainz release...");
+    expect(useButton(body).disabled).toBe(true);
+    expect(body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.disabled).toBe(true);
+    await tick();
+    expect(looked).toEqual([MBID]);
+    expect(statusText(body)).toContain("YOUTHFUL");
+    expect(useButton(body).disabled).toBe(false);
+    expect(body.querySelectorAll(".minc-isrc-mb-mapping tbody tr").length).toBe(1);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!.click();
+    expect(new URL(opened[0]).searchParams.get("musicbrainzid")).toBe(MBID);
+  });
+
+  it("says so and sends nothing for text that is not a release URL or MBID", async () => {
+    const body = loadFixture("single-cd");
+    let lookups = 0;
+    const { d } = deps({
+      lookup: async () => {
+        lookups += 1;
+        return hit("barcode-single-cd");
+      },
+    });
+    enhanceModalBody(body, d);
+    ref(body).value = `https://musicbrainz.org/work/${MBID}`;
+    useButton(body).click();
+    await tick();
+    expect(lookups).toBe(0);
+    expect(statusText(body)).toBe("Not a MusicBrainz release URL or MBID");
+    expect(useButton(body).disabled).toBe(false);
+  });
+
+  it("looks up on Enter, but not while an input method composes", async () => {
+    const body = loadFixture("single-cd");
+    let lookups = 0;
+    const { d } = deps({
+      lookup: async () => {
+        lookups += 1;
+        return hit("barcode-single-cd");
+      },
+    });
+    enhanceModalBody(body, d);
+    ref(body).value = MBID;
+    const composing = enter(body, { isComposing: true });
+    expect(composing.defaultPrevented).toBe(false);
+    await tick();
+    expect(lookups).toBe(0);
+    const e = enter(body);
+    expect(e.defaultPrevented).toBe(true);
+    await tick();
+    expect(lookups).toBe(1);
+    expect(statusText(body)).toContain("YOUTHFUL");
+  });
+
+  it("offers the no-MBID path for a release without usable media", async () => {
+    const body = loadFixture("single-cd");
+    const empty = toReleaseHit({ id: MBID, title: "Empty Release", media: [] });
+    const { d, opened } = deps({ lookup: async () => empty });
+    enhanceModalBody(body, d);
+    ref(body).value = MBID;
+    useButton(body).click();
+    await tick();
+    expect(statusText(body)).toContain("Release Empty Release has no usable media on MusicBrainz");
+    expect(body.querySelector<HTMLElement>(".minc-isrc-mb-mapping")!.hidden).toBe(true);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-nombid")!.click();
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!.click();
+    expect(new URL(opened[0]).searchParams.has("musicbrainzid")).toBe(false);
+  });
+
+  it("shows a failed lookup and offers the no-MBID path", async () => {
+    const body = loadFixture("single-cd");
+    const { d } = deps({
+      lookup: async () => {
+        throw new Error("no MusicBrainz release has this MBID");
+      },
+    });
+    enhanceModalBody(body, d);
+    ref(body).value = MBID;
+    useButton(body).click();
+    await tick();
+    expect(statusText(body)).toBe("MusicBrainz lookup failed (no MusicBrainz release has this MBID). Try again.");
+    expect(body.querySelector(".minc-isrc-mb-nombid")).not.toBeNull();
+    expect(useButton(body).disabled).toBe(false);
+  });
+
+  it("is disabled when the product has no ISRC", () => {
+    const body = loadFixture("music-list-empty-pos");
+    enhanceModalBody(body, deps().d);
+    expect(useButton(body).disabled).toBe(true);
+    expect(ref(body).disabled).toBe(true);
+  });
+
+  it("drops a result that arrives after the panel went stale, and does not look up on a stale panel", async () => {
+    const body = loadFixture("single-cd");
+    let resolve!: (v: MbReleaseHit) => void;
+    const signals: AbortSignal[] = [];
+    const { d } = deps({
+      lookup: (_mbid, signal) => {
+        signals.push(signal);
+        return new Promise<MbReleaseHit>((r) => (resolve = r));
+      },
+    });
+    enhanceModalBody(body, d);
+    ref(body).value = MBID;
+    useButton(body).click();
+    body.querySelector(".table_wrapper")!.remove();
+    expect(enhanceModalBody(body, d)).toBe(false);
+    expect(signals[0].aborted).toBe(true);
+    expect(useButton(body).disabled).toBe(true);
+    resolve(hit("barcode-single-cd"));
+    await tick();
+    expect(body.querySelector<HTMLElement>(".minc-isrc-mb-mapping")!.hidden).toBe(true);
+    expect(statusText(body)).toBe("MINC is reloading the track list, wait for it");
+
+    enter(body);
+    await tick();
+    expect(signals).toHaveLength(1);
+  });
+
+  it("does not look up when the panel is out of the open modal", async () => {
+    const body = loadFixture("single-cd");
+    let lookups = 0;
+    const { d } = deps({
+      lookup: async () => {
+        lookups += 1;
+        return hit("barcode-single-cd");
+      },
+    });
+    enhanceModalBody(body, d);
+    body.closest(".modal")!.classList.remove("in");
+    ref(body).value = MBID;
+    useButton(body).click();
+    enter(body);
+    await tick();
+    expect(lookups).toBe(0);
+  });
+
+  it("aborts a running search for a lookup, and the search result does not show", async () => {
+    const body = loadFixture("two-cd-duplicate");
+    let resolveSearch!: (v: MbReleaseHit[]) => void;
+    let searchSignal!: AbortSignal;
+    let resolveLookup!: (v: MbReleaseHit) => void;
+    const { d } = deps({
+      search: (_release, signal) => {
+        searchSignal = signal;
+        return new Promise<MbReleaseHit[]>((r) => (resolveSearch = r));
+      },
+      lookup: () => new Promise<MbReleaseHit>((r) => (resolveLookup = r)),
+    });
+    enhanceModalBody(body, d);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    ref(body).value = URL_TEXT;
+    enter(body);
+    expect(searchSignal.aborted).toBe(true);
+    expect(statusText(body)).toBe("Looking up MusicBrainz release...");
+
+    resolveSearch(mbHits("catno-multi", toReleaseHit));
+    await tick();
+    expect(body.querySelector<HTMLElement>(".minc-isrc-mb-picker")!.hidden).toBe(true);
+    expect(statusText(body)).toBe("Looking up MusicBrainz release...");
+    expect(useButton(body).disabled).toBe(true);
+
+    resolveLookup(oneCd14());
+    await tick();
+    expect(statusText(body)).toContain("One CD");
+    expect(useButton(body).disabled).toBe(false);
+  });
+
+  it("aborts a running lookup when its panel is replaced", () => {
+    const body = loadFixture("single-cd");
+    const signals: AbortSignal[] = [];
+    const { d } = deps({
+      lookup: (_mbid, signal) => {
+        signals.push(signal);
+        return new Promise<MbReleaseHit>(() => {});
+      },
+    });
+    enhanceModalBody(body, d);
+    ref(body).value = MBID;
+    useButton(body).click();
+    body.querySelector('td[data-th="ISRC"]')!.textContent = " JPVP01106909 ";
+    expect(enhanceModalBody(body, d)).toBe(true);
+    expect(signals[0].aborted).toBe(true);
   });
 });

@@ -29,6 +29,7 @@
   function luceneQuote(s) {
     return '"' + s.replace(/(["\\])/g, "\\$1") + '"';
   }
+  var MBID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
   function artistCreditPhrase(credit) {
     const s = (v) => typeof v === "string" ? v : "";
     return objects(credit).map((c) => s(c.name) + s(c.joinphrase)).join("");
@@ -245,6 +246,35 @@
       for (const h of hits) if (!unusable.some((u) => u.mbid === h.mbid)) unusable.push(h);
     }
     return unusable;
+  }
+  function parseReleaseRef(text2) {
+    const t = text2.trim();
+    if (new RegExp(`^${MBID_PATTERN}$`, "i").test(t)) return t.toLowerCase();
+    let url;
+    try {
+      url = new URL(t);
+    } catch {
+      return null;
+    }
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    const host = url.hostname.toLowerCase();
+    if (host !== "musicbrainz.org" && !host.endsWith(".musicbrainz.org")) return null;
+    const m = new RegExp(`^/release/(${MBID_PATTERN})(?:/|$)`, "i").exec(url.pathname);
+    return m ? m[1].toLowerCase() : null;
+  }
+  async function lookupRelease(mbid, fetchFn = fetch, schedule = mbQueue, signal) {
+    const url = `${WS}${encodeURIComponent(mbid)}?fmt=json&inc=artist-credits+labels+media`;
+    const json = await mbGetJson(url, {
+      queue: schedule,
+      fetchFn,
+      signal,
+      notFound: () => new Error("no MusicBrainz release has this MBID")
+    });
+    const id = isJson(json) ? str(json.id) : null;
+    if (id === null || id.toLowerCase() !== mbid.toLowerCase()) {
+      throw new Error(`MusicBrainz returned release ${id ?? "without an ID"} for ${mbid}`);
+    }
+    return toReleaseHit(json);
   }
   function mbSearchUrl(catalogNumber) {
     const q = `catno:${luceneQuote(catnoForQuery(catalogNumber))}`;
@@ -603,6 +633,14 @@ via MINC ISRC to MusicBrainz v${version}`;
     ui.style.cssText = "clear:both;padding-top:8px";
     const submit = el(doc, "button", "btn btn-primary btn-sm minc-isrc-mb-submit", "Submit ISRCs to MusicBrainz");
     submit.type = "button";
+    const refInput = el(doc, "input", "form-control input-sm minc-isrc-mb-ref");
+    refInput.type = "text";
+    refInput.setAttribute("aria-label", "MusicBrainz release URL or MBID");
+    refInput.placeholder = "MusicBrainz release URL or MBID";
+    refInput.style.cssText = "display:inline-block;width:24em;margin-left:8px";
+    const useRelease = el(doc, "button", "btn btn-default btn-sm minc-isrc-mb-use-release", "Use release");
+    useRelease.type = "button";
+    useRelease.style.marginLeft = "4px";
     const status = statusRegion(doc, "minc-isrc-mb-status");
     status.style.marginLeft = "8px";
     const picker = el(doc, "div", "minc-isrc-mb-picker");
@@ -613,7 +651,7 @@ via MINC ISRC to MusicBrainz v${version}`;
     const open = el(doc, "button", "btn btn-success btn-sm minc-isrc-mb-open", "Open MagicISRC");
     open.type = "button";
     open.hidden = true;
-    ui.append(submit, status, picker, mappingBox, warnings, open);
+    ui.append(submit, refInput, useRelease, status, picker, mappingBox, warnings, open);
     detail.appendChild(ui);
     let searching = null;
     const panel = {
@@ -629,6 +667,8 @@ via MINC ISRC to MusicBrainz v${version}`;
         panel.stale = true;
         panel.abortSearch();
         submit.disabled = true;
+        useRelease.disabled = true;
+        refInput.disabled = true;
         open.disabled = true;
         status.textContent = message;
       }
@@ -636,14 +676,18 @@ via MINC ISRC to MusicBrainz v${version}`;
     panels.set(ui, panel);
     bodyPanels.set(body, panel);
     const isLive = () => !panel.stale && panel.inOwnBody() && body.closest(MODAL)?.matches(MODAL_OPEN) === true;
-    if (release.positionsUnknown) {
+    const blockRequests = (message) => {
       submit.disabled = true;
-      status.textContent = POSITIONS_UNKNOWN;
+      useRelease.disabled = true;
+      refInput.disabled = true;
+      status.textContent = message;
+    };
+    if (release.positionsUnknown) {
+      blockRequests(POSITIONS_UNKNOWN);
       return true;
     }
     if (analysis.submittableDiscs.length === 0) {
-      submit.disabled = true;
-      status.textContent = "No ISRC in this product";
+      blockRequests("No ISRC in this product");
       return true;
     }
     const isDropped = () => panel.stale || !panel.inOwnBody();
@@ -771,20 +815,68 @@ via MINC ISRC to MusicBrainz v${version}`;
       picker.appendChild(list);
       picker.hidden = false;
     };
-    submit.addEventListener("click", async () => {
-      if (!isLive()) return;
-      submit.disabled = true;
+    const setBusy = (busy) => {
+      submit.disabled = busy || panel.stale;
+      useRelease.disabled = busy || panel.stale;
+    };
+    const startRequest = (message) => {
+      searching?.abort();
+      const controller = new AbortController();
+      searching = controller;
+      setBusy(true);
       open.hidden = true;
       mappingBox.hidden = true;
       warnings.textContent = "";
       picker.hidden = true;
       picker.textContent = "";
-      setStatus("Searching MusicBrainz...");
-      const controller = new AbortController();
-      searching = controller;
+      setStatus(message);
+      return controller;
+    };
+    const isSuperseded = (controller) => searching !== controller || isDropped();
+    const finishRequest = (controller) => {
+      if (searching !== controller) return;
+      searching = null;
+      setBusy(false);
+    };
+    const failed = (e) => {
+      setStatus(`MusicBrainz lookup failed (${e instanceof Error ? e.message : String(e)}). Try again.`);
+      renderPicker([], false);
+    };
+    const lookUpRelease = async () => {
+      if (!isLive()) return;
+      const mbid = parseReleaseRef(refInput.value);
+      if (!mbid) {
+        setStatus("Not a MusicBrainz release URL or MBID");
+        return;
+      }
+      const controller = startRequest("Looking up MusicBrainz release...");
+      try {
+        const hit = await deps.lookup(mbid, controller.signal);
+        if (isSuperseded(controller)) return;
+        if (hit.media.length > 0) choose(hit);
+        else {
+          setStatus(`Release ${hit.title} has no usable media on MusicBrainz; use No MBID or search MusicBrainz by catalog number`);
+          renderPicker([], true);
+        }
+      } catch (e) {
+        if (isSuperseded(controller)) return;
+        failed(e);
+      } finally {
+        finishRequest(controller);
+      }
+    };
+    useRelease.addEventListener("click", () => void lookUpRelease());
+    refInput.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || e.isComposing) return;
+      e.preventDefault();
+      void lookUpRelease();
+    });
+    submit.addEventListener("click", async () => {
+      if (!isLive()) return;
+      const controller = startRequest("Searching MusicBrainz...");
       try {
         const hits = await deps.search(release, controller.signal);
-        if (isDropped()) return;
+        if (isSuperseded(controller)) return;
         const usable = hits.filter((h) => h.media.length > 0);
         const unusable = hits.filter((h) => h.media.length === 0);
         const skipped = unusable.length > 0 ? `; ${unusable.length} without usable media not shown` : "";
@@ -802,12 +894,10 @@ via MINC ISRC to MusicBrainz v${version}`;
           renderPicker([], true);
         }
       } catch (e) {
-        if (isDropped()) return;
-        setStatus(`MusicBrainz lookup failed (${e instanceof Error ? e.message : String(e)}). Try again.`);
-        renderPicker([], false);
+        if (isSuperseded(controller)) return;
+        failed(e);
       } finally {
-        if (searching === controller) searching = null;
-        submit.disabled = panel.stale;
+        finishRequest(controller);
       }
     });
     open.addEventListener("click", () => {
@@ -934,6 +1024,7 @@ via MINC ISRC to MusicBrainz v${version}`;
     const deps = {
       version: true ? "1.0.1" : "dev",
       search: (release, signal) => searchReleases(release, fetch, void 0, signal),
+      lookup: (mbid, signal) => lookupRelease(mbid, fetch, void 0, signal),
       open: (url) => {
         window.open(url, "_blank", "noopener");
       }

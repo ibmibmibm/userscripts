@@ -1,4 +1,4 @@
-import { arr, artistCreditPhrase, isJson, luceneQuote, objects, str, type Json } from "../../../lib/musicbrainz-json";
+import { arr, artistCreditPhrase, isJson, luceneQuote, MBID_PATTERN, objects, str, type Json } from "../../../lib/musicbrainz-json";
 import { createRequestQueue, type RequestQueue } from "../../../lib/musicbrainz-queue";
 import { mbGetJson } from "../../../lib/musicbrainz-request";
 import { throwIfAborted } from "../../../lib/timeout-signal";
@@ -85,6 +85,53 @@ export async function searchReleases(
     for (const h of hits) if (!unusable.some((u) => u.mbid === h.mbid)) unusable.push(h);
   }
   return unusable;
+}
+
+/**
+ * MBID from a bare MBID or a MusicBrainz release URL, lower-cased; null otherwise. The URL must be http or
+ * https on musicbrainz.org or one of its subdomains (beta., test., www.), and its path must start with
+ * /release/<mbid>.
+ */
+export function parseReleaseRef(text: string): string | null {
+  const t = text.trim();
+  if (new RegExp(`^${MBID_PATTERN}$`, "i").test(t)) return t.toLowerCase();
+  let url: URL;
+  try {
+    url = new URL(t);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  const host = url.hostname.toLowerCase();
+  if (host !== "musicbrainz.org" && !host.endsWith(".musicbrainz.org")) return null;
+  const m = new RegExp(`^/release/(${MBID_PATTERN})(?:/|$)`, "i").exec(url.pathname);
+  return m ? m[1].toLowerCase() : null;
+}
+
+/**
+ * Gets one release by its MBID. It rejects when MusicBrainz has no such release, when the request fails or
+ * `signal` aborts, and when MusicBrainz answers with another release (for example after a merge, the old
+ * MBID gives the new release, whose ID the user has not seen).
+ */
+export async function lookupRelease(
+  mbid: string,
+  fetchFn: typeof fetch = fetch,
+  schedule: RequestQueue = mbQueue,
+  signal?: AbortSignal,
+): Promise<MbReleaseHit> {
+  // A release lookup gives its media (with format and track count) only with inc=media.
+  const url = `${WS}${encodeURIComponent(mbid)}?fmt=json&inc=artist-credits+labels+media`;
+  const json = await mbGetJson(url, {
+    queue: schedule,
+    fetchFn,
+    signal,
+    notFound: () => new Error("no MusicBrainz release has this MBID"),
+  });
+  const id = isJson(json) ? str(json.id) : null;
+  if (id === null || id.toLowerCase() !== mbid.toLowerCase()) {
+    throw new Error(`MusicBrainz returned release ${id ?? "without an ID"} for ${mbid}`);
+  }
+  return toReleaseHit(json);
 }
 
 export function mbSearchUrl(catalogNumber: string): string {

@@ -1,4 +1,4 @@
-import { searchReleases } from "./musicbrainz";
+import { lookupRelease, searchReleases } from "./musicbrainz";
 import { CELL_ATTRIBUTE, CLASS, MODAL, MODAL_BODY, MODAL_OPEN, PANEL, PARSED, PARSED_CELL } from "./selectors";
 import { enhanceModalBody, retireStrayPanels, type UiDeps } from "./ui";
 
@@ -170,6 +170,7 @@ function start(): void {
   const deps: UiDeps = {
     version: typeof __VERSION__ === "string" ? __VERSION__ : "dev",
     search: (release, signal) => searchReleases(release, fetch, undefined, signal),
+    lookup: (mbid, signal) => lookupRelease(mbid, fetch, undefined, signal),
     open: (url) => {
       window.open(url, "_blank", "noopener");
     },

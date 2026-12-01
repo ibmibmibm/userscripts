@@ -16,6 +16,8 @@ MagicISRC handles the MusicBrainz login, the preview, and the submit.
 1. Log in to MINC and search for a CD product on `/product/list/` or `/music/list/`.
 2. Click the CD title to open the detail modal.
 3. Click "Submit ISRCs to MusicBrainz".
+   If you know the release, you can skip the search. Paste its MusicBrainz release URL or MBID in the box next
+   to the button. Then click "Use release" or press Enter.
 4. If MusicBrainz returns several releases, pick one. If it returns none, use "No MBID" and paste the MBID in MagicISRC.
 5. Check the disc mapping table. Audio discs are included by default, DVD and Blu-ray discs are not. Change the
    MusicBrainz medium for a disc if the counts do not line up. If a disc has an ISRC for a track that the

@@ -2,7 +2,7 @@ import { el, statusRegion } from "../../../lib/dom";
 import { analyze } from "./analyze";
 import { buildEditNote, buildMagicIsrcUrl, collectEntries } from "./magicisrc";
 import { checkMapping, defaultMapping, type DiscMapping } from "./mapping";
-import { mbSearchUrl } from "./musicbrainz";
+import { mbSearchUrl, parseReleaseRef } from "./musicbrainz";
 import { parseProductModal } from "./parser";
 import { DETAIL, MODAL, MODAL_BODY, MODAL_OPEN, PANEL, PANEL_CLASS } from "./selectors";
 import type { MbReleaseHit, MincRelease } from "./types";
@@ -11,6 +11,8 @@ export interface UiDeps {
   version: string;
   /** Searches MusicBrainz. The panel aborts `signal` when it is replaced or goes stale. */
   search: (release: MincRelease, signal: AbortSignal) => Promise<MbReleaseHit[]>;
+  /** Gets one release by its MBID. The panel aborts `signal` like the search's. */
+  lookup: (mbid: string, signal: AbortSignal) => Promise<MbReleaseHit>;
   open: (url: string) => void;
 }
 
@@ -87,6 +89,15 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
   ui.style.cssText = "clear:both;padding-top:8px";
   const submit = el(doc, "button", "btn btn-primary btn-sm minc-isrc-mb-submit", "Submit ISRCs to MusicBrainz");
   submit.type = "button";
+  // A release the user names skips the search.
+  const refInput = el(doc, "input", "form-control input-sm minc-isrc-mb-ref");
+  refInput.type = "text";
+  refInput.setAttribute("aria-label", "MusicBrainz release URL or MBID");
+  refInput.placeholder = "MusicBrainz release URL or MBID";
+  refInput.style.cssText = "display:inline-block;width:24em;margin-left:8px";
+  const useRelease = el(doc, "button", "btn btn-default btn-sm minc-isrc-mb-use-release", "Use release");
+  useRelease.type = "button";
+  useRelease.style.marginLeft = "4px";
   const status = statusRegion(doc, "minc-isrc-mb-status");
   status.style.marginLeft = "8px";
   const picker = el(doc, "div", "minc-isrc-mb-picker");
@@ -97,7 +108,7 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
   const open = el(doc, "button", "btn btn-success btn-sm minc-isrc-mb-open", "Open MagicISRC");
   open.type = "button";
   open.hidden = true;
-  ui.append(submit, status, picker, mappingBox, warnings, open);
+  ui.append(submit, refInput, useRelease, status, picker, mappingBox, warnings, open);
   detail.appendChild(ui);
 
   /** Aborts the search that runs now, if any. */
@@ -116,6 +127,8 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
       panel.stale = true;
       panel.abortSearch();
       submit.disabled = true;
+      useRelease.disabled = true;
+      refInput.disabled = true;
       open.disabled = true;
       status.textContent = message;
     },
@@ -126,16 +139,22 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
   /** True when search and export may use the panel's data: it is current and in the open modal's body. */
   const isLive = () => !panel.stale && panel.inOwnBody() && body.closest(MODAL)?.matches(MODAL_OPEN) === true;
 
+  /** Shows why the panel cannot send anything, and disables the search and the release box. */
+  const blockRequests = (message: string) => {
+    submit.disabled = true;
+    useRelease.disabled = true;
+    refInput.disabled = true;
+    status.textContent = message;
+  };
+
   // Without certain disc positions, ISRCs could go to the wrong medium.
   if (release.positionsUnknown) {
-    submit.disabled = true;
-    status.textContent = POSITIONS_UNKNOWN;
+    blockRequests(POSITIONS_UNKNOWN);
     return true;
   }
 
   if (analysis.submittableDiscs.length === 0) {
-    submit.disabled = true;
-    status.textContent = "No ISRC in this product";
+    blockRequests("No ISRC in this product");
     return true;
   }
 
@@ -277,21 +296,85 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
     picker.hidden = false;
   };
 
-  submit.addEventListener("click", async () => {
-    if (!isLive()) return;
-    submit.disabled = true;
+  /** Disables the two request buttons while a request runs, and for good once the panel is stale. */
+  const setBusy = (busy: boolean) => {
+    submit.disabled = busy || panel.stale;
+    useRelease.disabled = busy || panel.stale;
+  };
+
+  /**
+   * Starts a MusicBrainz request: aborts the one that runs now, if any, hides the earlier results, and
+   * shows `message`. The request is current while `searching` holds its controller.
+   */
+  const startRequest = (message: string): AbortController => {
+    searching?.abort();
+    const controller = new AbortController();
+    searching = controller;
+    setBusy(true);
     open.hidden = true;
     mappingBox.hidden = true;
     warnings.textContent = "";
     picker.hidden = true;
     picker.textContent = "";
-    setStatus("Searching MusicBrainz...");
-    const controller = new AbortController();
-    searching = controller;
+    setStatus(message);
+    return controller;
+  };
+
+  /**
+   * True when a request's result must not be shown: another request replaced it, or MINC reloaded or
+   * replaced the modal while it ran, so this panel no longer shows its data.
+   */
+  const isSuperseded = (controller: AbortController) => searching !== controller || isDropped();
+
+  const finishRequest = (controller: AbortController) => {
+    if (searching !== controller) return;
+    searching = null;
+    setBusy(false);
+  };
+
+  const failed = (e: unknown) => {
+    setStatus(`MusicBrainz lookup failed (${e instanceof Error ? e.message : String(e)}). Try again.`);
+    renderPicker([], false);
+  };
+
+  /** Looks up the release that the reference box names, in place of a search. */
+  const lookUpRelease = async () => {
+    if (!isLive()) return;
+    const mbid = parseReleaseRef(refInput.value);
+    if (!mbid) {
+      setStatus("Not a MusicBrainz release URL or MBID");
+      return;
+    }
+    const controller = startRequest("Looking up MusicBrainz release...");
+    try {
+      const hit = await deps.lookup(mbid, controller.signal);
+      if (isSuperseded(controller)) return;
+      if (hit.media.length > 0) choose(hit);
+      else {
+        setStatus(`Release ${hit.title} has no usable media on MusicBrainz; use No MBID or search MusicBrainz by catalog number`);
+        renderPicker([], true);
+      }
+    } catch (e) {
+      if (isSuperseded(controller)) return;
+      failed(e);
+    } finally {
+      finishRequest(controller);
+    }
+  };
+
+  useRelease.addEventListener("click", () => void lookUpRelease());
+  refInput.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.isComposing) return;
+    e.preventDefault();
+    void lookUpRelease();
+  });
+
+  submit.addEventListener("click", async () => {
+    if (!isLive()) return;
+    const controller = startRequest("Searching MusicBrainz...");
     try {
       const hits = await deps.search(release, controller.signal);
-      // MINC reloaded or replaced the modal while the search ran; this panel no longer shows its data.
-      if (isDropped()) return;
+      if (isSuperseded(controller)) return;
       // A release without usable media has nowhere to put the ISRCs, so it is never offered as a choice.
       const usable = hits.filter((h) => h.media.length > 0);
       const unusable = hits.filter((h) => h.media.length === 0);
@@ -310,12 +393,10 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
         renderPicker([], true);
       }
     } catch (e) {
-      if (isDropped()) return;
-      setStatus(`MusicBrainz lookup failed (${e instanceof Error ? e.message : String(e)}). Try again.`);
-      renderPicker([], false);
+      if (isSuperseded(controller)) return;
+      failed(e);
     } finally {
-      if (searching === controller) searching = null;
-      submit.disabled = panel.stale;
+      finishRequest(controller);
     }
   });
 

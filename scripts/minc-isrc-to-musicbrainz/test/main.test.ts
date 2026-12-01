@@ -19,7 +19,7 @@ function page(...fixtures: { name: string; open: boolean }[]): Document {
 /** The inner HTML of a fixture's `.modal-body`, to put into another body. */
 const bodyHtml = (name: string): string => loadFixture(name).innerHTML;
 
-const deps = { version: "1.0.0", search: async () => [], open: () => {} };
+const deps = { version: "1.0.0", search: async () => [], lookup: async () => { throw new Error("no lookup"); }, open: () => {} };
 
 describe("enhanceOpenModals", () => {
   it("enhances only open modals, once", () => {
