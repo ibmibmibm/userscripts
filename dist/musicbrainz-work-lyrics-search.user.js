@@ -316,8 +316,8 @@
     const names = (type) => joinNames(addNames(/* @__PURE__ */ new Set(), rels.filter((r) => str(r.type) === type && r.artist).map((r) => str(r.artist.name))));
     return { lyricist: names("lyricist"), composer: names("composer") };
   }
-  function creditPhrase(rec) {
-    return artistCreditPhrase(rec["artist-credit"]);
+  function creditPhrases(rows) {
+    return rows.filter((rec) => typeof rec === "object" && rec !== null).map((rec) => artistCreditPhrase(rec["artist-credit"]));
   }
   var RECORDINGS_PAGE_SIZE = 100;
   var MAX_RECORDING_PAGES = 5;
@@ -333,14 +333,17 @@
     for (; page < MAX_RECORDING_PAGES; page++) {
       const offset = page * RECORDINGS_PAGE_SIZE;
       let json;
+      let got;
+      let pagePhrases;
       try {
         json = await fetchJsonFn(`${WS}recording?work=${mbid}&inc=artist-credits&fmt=json&limit=${RECORDINGS_PAGE_SIZE}&offset=${offset}`);
+        got = arr(json?.recordings);
+        pagePhrases = creditPhrases(got);
       } catch (e) {
         error = e instanceof Error ? e.message : String(e);
         break;
       }
-      const got = arr(json?.recordings);
-      addNames(phrases, got.map(creditPhrase));
+      addNames(phrases, pagePhrases);
       read += got.length;
       const count = json?.["recording-count"];
       total = typeof count === "number" ? count : read;

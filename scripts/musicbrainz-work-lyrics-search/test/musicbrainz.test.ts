@@ -53,6 +53,10 @@ describe("artistFromRecordings", () => {
     expect(artistFromRecordings(json)).toBe("A feat. B / C");
     expect(artistFromRecordings({})).toBe("");
   });
+
+  it("skips rows that are not objects", () => {
+    expect(artistFromRecordings({ recordings: [null, "x", 3, { "artist-credit": [{ name: "C", joinphrase: "" }] }] })).toBe("C");
+  });
 });
 
 describe("lookupWorkPeople", () => {
@@ -146,6 +150,41 @@ describe("lookupWorkPeople", () => {
       composer: "伊藤真澄",
       artistIncomplete: true,
       artistError: "MusicBrainz responded with HTTP 503",
+      artistPages: 1,
+    });
+  });
+
+  it("skips a recording row that is not an object and still counts it for the next offset", async () => {
+    const { fake: paged, offsets } = pagedFake(101, (i) => (i < 100 ? "A" : "C"));
+    const fake = async (url: string) => {
+      const json = (await paged(url)) as { recordings?: unknown[] };
+      if (url.includes("offset=0")) json.recordings![0] = null;
+      return json;
+    };
+    const people = await lookupWorkPeople(MBID, fake);
+    expect(offsets).toEqual([0, 100]);
+    expect(people).toEqual({ artist: "A / C", lyricist: "畑亜貴", composer: "伊藤真澄" });
+  });
+
+  it("keeps the artists of earlier pages when reading a later page throws", async () => {
+    const { fake: paged } = pagedFake(250, (i) => (i < 100 ? "A" : "C"));
+    const fake = async (url: string) => {
+      const json = (await paged(url)) as { recordings?: unknown[] };
+      if (url.includes("offset=100")) {
+        json.recordings![0] = {
+          get "artist-credit"(): unknown {
+            throw new Error("bad row");
+          },
+        };
+      }
+      return json;
+    };
+    await expect(lookupWorkPeople(MBID, fake)).resolves.toEqual({
+      artist: "A",
+      lyricist: "畑亜貴",
+      composer: "伊藤真澄",
+      artistIncomplete: true,
+      artistError: "bad row",
       artistPages: 1,
     });
   });

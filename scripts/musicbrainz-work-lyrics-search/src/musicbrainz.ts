@@ -55,12 +55,12 @@ export function peopleFromWork(json: unknown): { lyricist: string; composer: str
 
 /** Distinct artist credit phrases of the recordings, joined with " / ". */
 export function artistFromRecordings(json: unknown): string {
-  return joinNames(addNames(new Set(), arr((json as Json)?.recordings).map(creditPhrase)));
+  return joinNames(addNames(new Set(), creditPhrases(arr((json as Json)?.recordings))));
 }
 
-/** The artist credit of one recording as one phrase: names with their join phrases. */
-function creditPhrase(rec: Json): string {
-  return artistCreditPhrase(rec["artist-credit"]);
+/** The artist credit of each recording row as one phrase; a row that is not an object gives none. */
+function creditPhrases(rows: unknown[]): string[] {
+  return rows.filter((rec): rec is Json => typeof rec === "object" && rec !== null).map((rec) => artistCreditPhrase(rec["artist-credit"]));
 }
 
 /** Recordings per page, the most the web service gives. */
@@ -90,14 +90,18 @@ export async function lookupWorkPeople(mbid: string, fetchJsonFn: FetchJson, onW
   for (; page < MAX_RECORDING_PAGES; page++) {
     const offset = page * RECORDINGS_PAGE_SIZE;
     let json: Json;
+    let got: unknown[];
+    let pagePhrases: string[];
+    // A page that fails to arrive or to read ends the lookup; the pages read before it stay.
     try {
       json = (await fetchJsonFn(`${WS}recording?work=${mbid}&inc=artist-credits&fmt=json&limit=${RECORDINGS_PAGE_SIZE}&offset=${offset}`)) as Json;
+      got = arr(json?.recordings);
+      pagePhrases = creditPhrases(got);
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
       break;
     }
-    const got = arr(json?.recordings);
-    addNames(phrases, got.map(creditPhrase));
+    addNames(phrases, pagePhrases);
     read += got.length;
     const count = json?.["recording-count"];
     total = typeof count === "number" ? count : read;
