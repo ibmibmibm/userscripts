@@ -927,19 +927,23 @@
       const cacheKey = `${track.key}|${target}`;
       const saved = this.cache.get(cacheKey) ?? /* @__PURE__ */ new Map();
       track.target = null;
-      const missing = [];
+      const missing = /* @__PURE__ */ new Map();
       track.sentences.forEach((s, i) => {
         s.translation = saved.get(s.text);
-        if (s.translation === void 0) missing.push(i);
+        if (s.translation !== void 0) return;
+        const places = missing.get(s.text);
+        if (places) places.push(i);
+        else missing.set(s.text, [i]);
       });
-      if (missing.length === 0) {
+      if (missing.size === 0) {
         track.target = target;
         return;
       }
       let failed = false;
       const cancelled = () => token !== this.translateToken;
+      const texts = [...missing.keys()];
       void translateAll(
-        missing.map((i) => track.sentences[i].text),
+        texts,
         target,
         this.translator,
         (start2, lines) => {
@@ -948,9 +952,9 @@
               failed = true;
               return;
             }
-            const sentence = track.sentences[missing[start2 + j]];
-            sentence.translation = t;
-            saved.set(sentence.text, t);
+            const text = texts[start2 + j];
+            for (const i of missing.get(text)) track.sentences[i].translation = t;
+            saved.set(text, t);
           });
           if (lines.some((t) => t !== null)) this.cache.set(cacheKey, saved);
         },

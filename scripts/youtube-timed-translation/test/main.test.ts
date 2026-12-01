@@ -427,6 +427,21 @@ describe("TimedTranslation", () => {
     expect(shown()).toBe("zh-TW:World.");
   });
 
+  it("sends each distinct line of a track once and shows its translation at every place", async () => {
+    const { report, answers, setAnswer, setBody, shown, video } = setup();
+    const sent: string[][] = [];
+    setAnswer((lines, target) => (sent.push(lines), prefixed(lines, target)));
+    setBody(json3([["La la.", 1000], ["Verse.", 3000], ["La la.", 5000], ["La la.", 7000]]));
+    report(REQUEST);
+    answers[0]();
+    await settle();
+    expect(sent).toEqual([["La la.", "Verse."]]);
+    for (const [time, line] of [[1.5, "La la."], [3.5, "Verse."], [5.5, "La la."], [7.5, "La la."]] as const) {
+      video.currentTime = time;
+      expect(shown()).toBe(`zh-TW:${line}`);
+    }
+  });
+
   it("reuses a cached line that moved to another place in the track", async () => {
     const { report, answers, targets, setAnswer, setBody, shown, video } = setup();
     const sent: string[][] = [];

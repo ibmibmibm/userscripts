@@ -226,19 +226,24 @@ export class TimedTranslation {
     const cacheKey = `${track.key}|${target}`;
     const saved = this.cache.get(cacheKey) ?? new Map<string, string>();
     track.target = null;
-    const missing: number[] = [];
+    // The places of each untranslated text. A repeated line (a chorus) is sent only once.
+    const missing = new Map<string, number[]>();
     track.sentences.forEach((s, i) => {
       s.translation = saved.get(s.text);
-      if (s.translation === undefined) missing.push(i);
+      if (s.translation !== undefined) return;
+      const places = missing.get(s.text);
+      if (places) places.push(i);
+      else missing.set(s.text, [i]);
     });
-    if (missing.length === 0) {
+    if (missing.size === 0) {
       track.target = target;
       return;
     }
     let failed = false;
     const cancelled = () => token !== this.translateToken;
+    const texts = [...missing.keys()];
     void translateAll(
-      missing.map((i) => track.sentences[i].text),
+      texts,
       target,
       this.translator,
       (start, lines) => {
@@ -247,9 +252,9 @@ export class TimedTranslation {
             failed = true;
             return;
           }
-          const sentence = track.sentences[missing[start + j]];
-          sentence.translation = t;
-          saved.set(sentence.text, t);
+          const text = texts[start + j];
+          for (const i of missing.get(text)!) track.sentences[i].translation = t;
+          saved.set(text, t);
         });
         if (lines.some((t) => t !== null)) this.cache.set(cacheKey, saved);
       },
