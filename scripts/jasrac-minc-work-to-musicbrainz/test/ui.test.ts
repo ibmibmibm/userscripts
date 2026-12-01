@@ -42,6 +42,17 @@ describe("enhancePage", () => {
     expect(mc.querySelector("#jasrac-area")!.previousElementSibling).toBe(panel2);
   });
 
+  it("labels the target field and makes the message a polite status region", () => {
+    const doc = jwidDocument("jwid-70342415");
+    const panel = enhancePage(doc, parseJwid(doc)!, deps().d);
+    const ref = q<HTMLInputElement>(panel, "ref");
+    expect(ref.labels?.length).toBe(1);
+    expect(ref.labels![0].textContent).toContain("MusicBrainz work");
+    const status = q(panel, "status");
+    expect(status.getAttribute("role")).toBe("status");
+    expect(status.getAttribute("aria-live")).toBe("polite");
+  });
+
   it("shows the summary, mapped relationships, and skipped credits", () => {
     const doc = jwidDocument("jwid-70342415");
     const info = parseJwid(doc)!;
@@ -212,6 +223,9 @@ describe("enhancePage", () => {
     await settle();
     expect(q(panel, "status").textContent).toContain("MusicBrainz responded with HTTP 503");
     const retry = q<HTMLButtonElement>(panel, "retry");
+    // The button sits right after the status region, not inside it, so it is not read out as status text.
+    expect(q(panel, "status").contains(retry)).toBe(false);
+    expect(q(panel, "status").nextElementSibling).toBe(retry);
     fail = new MbNotFound();
     retry.click();
     await settle();

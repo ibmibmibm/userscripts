@@ -100,6 +100,7 @@ export function enhancePage(doc: Document, info: WorkInfo, deps: UiDeps, dispose
   }
 
   const targetRow = el(doc, "div", "target");
+  const refLabel = el(doc, "label", "ref-label", "MusicBrainz work ");
   const ref = el(doc, "input", "ref");
   ref.type = "text";
   ref.placeholder = "MusicBrainz work URL or MBID";
@@ -108,9 +109,14 @@ export function enhancePage(doc: Document, info: WorkInfo, deps: UiDeps, dispose
   searchIswc.type = "button";
   const search = el(doc, "button", "search", "Search by title");
   search.type = "button";
+  refLabel.appendChild(ref);
+  // Messages about the lookup and the search. A Retry button goes right after it, outside the live region.
   const status = el(doc, "span", "status");
+  status.setAttribute("role", "status");
+  status.setAttribute("aria-live", "polite");
   status.style.marginLeft = "8px";
-  targetRow.append(ref, " ");
+  let retryButton: HTMLButtonElement | null = null;
+  targetRow.append(refLabel, " ");
   if (info.iswc) targetRow.append(searchIswc, " ");
   targetRow.append(search, status);
 
@@ -129,12 +135,14 @@ export function enhancePage(doc: Document, info: WorkInfo, deps: UiDeps, dispose
 
   const setStatus = (msg: string, retry?: () => void) => {
     status.textContent = msg;
+    retryButton?.remove();
+    retryButton = null;
     if (retry) {
-      const btn = el(doc, "button", "retry", "Retry");
-      btn.type = "button";
-      btn.style.marginLeft = "4px";
-      btn.addEventListener("click", retry);
-      status.appendChild(btn);
+      retryButton = el(doc, "button", "retry", "Retry");
+      retryButton.type = "button";
+      retryButton.style.marginLeft = "4px";
+      retryButton.addEventListener("click", retry);
+      status.after(retryButton);
     }
   };
 
