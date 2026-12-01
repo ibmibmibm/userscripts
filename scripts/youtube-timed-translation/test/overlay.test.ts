@@ -48,4 +48,18 @@ describe("mountOverlay", () => {
     expect(player.querySelector(`.${MARKER}-box`)).toBeNull();
     expect(player.classList.contains(`${MARKER}-active`)).toBe(false);
   });
+
+  it("hides a caption without an original line when a frame after reactivation has no caption", () => {
+    const doc = new JSDOM(`<!doctype html><div id="movie_player"></div>`).window.document;
+    const player = doc.getElementById("movie_player")!;
+    const overlay = mountOverlay(doc, player);
+    const box = player.querySelector<HTMLElement>(`.${MARKER}-box`)!;
+    overlay.setActive(true);
+    overlay.show("那怎麼樣？", "");
+    expect(box.hidden).toBe(false);
+    // A language change reactivates the overlay while the caption is still visible.
+    overlay.setActive(true);
+    overlay.show(null, "");
+    expect(box.hidden).toBe(true);
+  });
 });

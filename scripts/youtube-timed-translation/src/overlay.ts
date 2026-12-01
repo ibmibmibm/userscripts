@@ -93,7 +93,8 @@ export function mountOverlay(doc: Document, player: HTMLElement): Overlay {
   box.append(main, original);
   player.appendChild(box);
 
-  let lastMain: string | null = null;
+  /** The shown line, null while the box hides, or undefined when the box must be written again. */
+  let lastMain: string | null | undefined = undefined;
   let lastOriginal = "";
   let lastFont = -1;
   let lastBottom = -1;
@@ -122,7 +123,7 @@ export function mountOverlay(doc: Document, player: HTMLElement): Overlay {
     setActive(on) {
       player.classList.toggle(`${MARKER}-active`, on);
       if (!on) box.hidden = true;
-      lastMain = null;
+      lastMain = undefined;
     },
     layout() {
       const height = player.clientHeight;

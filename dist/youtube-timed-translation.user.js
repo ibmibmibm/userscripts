@@ -281,7 +281,7 @@
     original.className = `${MARKER}-original`;
     box.append(main, original);
     player.appendChild(box);
-    let lastMain = null;
+    let lastMain = void 0;
     let lastOriginal = "";
     let lastFont = -1;
     let lastBottom = -1;
@@ -310,7 +310,7 @@
       setActive(on) {
         player.classList.toggle(`${MARKER}-active`, on);
         if (!on) box.hidden = true;
-        lastMain = null;
+        lastMain = void 0;
       },
       layout() {
         const height = player.clientHeight;
