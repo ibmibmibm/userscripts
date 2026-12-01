@@ -105,8 +105,6 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
 
   /** Aborts the search that runs now, if any. */
   let searching: AbortController | null = null;
-  /** The results of the last search, so the picker can return after a release that cannot be used. */
-  let lastHits: MbReleaseHit[] = [];
 
   const panel: Panel = {
     key,
@@ -230,23 +228,12 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
     open.hidden = false;
   };
 
-  const choose = (hit: MbReleaseHit | null) => {
-    // A release without usable media has nowhere to put the ISRCs; offer another release or the no-MBID path.
-    if (hit && hit.media.length === 0) {
-      state.hit = null;
-      state.mapping = [];
-      mappingBox.hidden = true;
-      mappingBox.textContent = "";
-      warnings.textContent = "";
-      open.hidden = true;
-      renderPicker(lastHits.filter((h) => h.media.length > 0), true);
-      setStatus(`Release ${hit.title} has no usable media on MusicBrainz; choose another release or use No MBID`);
-      return;
-    }
+  /** Picks a release with usable media, or none for the no-MBID path. `note` is added to the status. */
+  const choose = (hit: MbReleaseHit | null, note = "") => {
     state.hit = hit;
     state.mapping = defaultMapping(release, analysis, hit);
     picker.hidden = true;
-    setStatus(hit ? `Release: ${hit.title} (${hit.date ?? "no date"})` : "No MusicBrainz release chosen");
+    setStatus((hit ? `Release: ${hit.title} (${hit.date ?? "no date"})` : "No MusicBrainz release chosen") + note);
     renderMapping();
   };
 
@@ -294,7 +281,6 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
     warnings.textContent = "";
     picker.hidden = true;
     picker.textContent = "";
-    lastHits = [];
     setStatus("Searching MusicBrainz...");
     const controller = new AbortController();
     searching = controller;
@@ -302,14 +288,22 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
       const hits = await deps.search(release, controller.signal);
       // MINC reloaded or replaced the modal while the search ran; this panel no longer shows its data.
       if (isDropped()) return;
-      lastHits = hits;
-      if (hits.length === 1) choose(hits[0]);
-      else if (hits.length === 0) {
-        setStatus("No MusicBrainz release found");
+      // A release without usable media has nowhere to put the ISRCs, so it is never offered as a choice.
+      const usable = hits.filter((h) => h.media.length > 0);
+      const unusable = hits.filter((h) => h.media.length === 0);
+      const skipped = unusable.length > 0 ? `; ${unusable.length} without usable media not shown` : "";
+      if (usable.length === 1) choose(usable[0], skipped);
+      else if (usable.length > 1) {
+        setStatus(`${usable.length} MusicBrainz releases found, pick one${skipped}`);
+        renderPicker(usable, false);
+      } else if (unusable.length > 0) {
+        const titles = unusable.map((h) => h.title).join(", ");
+        const subject = unusable.length === 1 ? `Release ${titles} has` : `Releases ${titles} have`;
+        setStatus(`${subject} no usable media on MusicBrainz; use No MBID or search MusicBrainz by catalog number`);
         renderPicker([], true);
       } else {
-        setStatus(`${hits.length} MusicBrainz releases found, pick one`);
-        renderPicker(hits, false);
+        setStatus("No MusicBrainz release found");
+        renderPicker([], true);
       }
     } catch (e) {
       if (isDropped()) return;

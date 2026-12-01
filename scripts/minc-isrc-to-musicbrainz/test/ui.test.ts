@@ -552,6 +552,65 @@ describe("enhanceModalBody", () => {
     expect(u.searchParams.get("isrc1-1")).toBe("JPVP01106901");
   });
 
+  it("offers only the releases with usable media when the search returns a mixed list", async () => {
+    const body = loadFixture("two-cd-duplicate");
+    const usable = mbHits("catno-multi", toReleaseHit);
+    const empty = toReleaseHit({ id: "x", title: "Empty Release", media: [] });
+    const { d, opened } = deps({ search: async () => [usable[0], empty, usable[1]] });
+    enhanceModalBody(body, d);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+
+    const picker = body.querySelector<HTMLElement>(".minc-isrc-mb-picker")!;
+    expect(picker.hidden).toBe(false);
+    expect(picker.textContent).not.toContain("Empty Release");
+    const useButtons = picker.querySelectorAll<HTMLButtonElement>(".minc-isrc-mb-use");
+    expect(useButtons.length).toBe(2);
+    const status = body.querySelector(".minc-isrc-mb-status")!.textContent!;
+    expect(status).toContain("2 MusicBrainz releases found");
+    expect(status).toContain("1 without usable media");
+    useButtons[1].click();
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!.click();
+    expect(new URL(opened[0]).searchParams.get("musicbrainzid")).toBe(usable[1].mbid);
+  });
+
+  it("selects the sole usable release and says which releases it skipped", async () => {
+    const body = loadFixture("single-cd");
+    const usable = hit("barcode-single-cd");
+    const empty = toReleaseHit({ id: "x", title: "Empty Release", media: [] });
+    const { d, opened } = deps({ search: async () => [empty, usable] });
+    enhanceModalBody(body, d);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+
+    expect(body.querySelector<HTMLElement>(".minc-isrc-mb-picker")!.hidden).toBe(true);
+    const status = body.querySelector(".minc-isrc-mb-status")!.textContent!;
+    expect(status).toContain("YOUTHFUL");
+    expect(status).toContain("1 without usable media");
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!.click();
+    expect(new URL(opened[0]).searchParams.get("musicbrainzid")).toBe(usable.mbid);
+  });
+
+  it("goes to the no-MBID path and names every release when no hit has usable media", async () => {
+    const body = loadFixture("single-cd");
+    const a = toReleaseHit({ id: "a", title: "Empty A", media: [] });
+    const b = toReleaseHit({ id: "b", title: "Empty B", media: [] });
+    const { d } = deps({ search: async () => [a, b] });
+    enhanceModalBody(body, d);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+
+    const status = body.querySelector(".minc-isrc-mb-status")!.textContent!;
+    expect(status).toContain("Empty A");
+    expect(status).toContain("Empty B");
+    expect(status).toContain("no usable media");
+    const picker = body.querySelector<HTMLElement>(".minc-isrc-mb-picker")!;
+    expect(picker.hidden).toBe(false);
+    expect(picker.querySelectorAll(".minc-isrc-mb-use").length).toBe(0);
+    expect(picker.querySelector(".minc-isrc-mb-nombid") === null).toBe(false);
+    expect(picker.querySelector("a") === null).toBe(false);
+  });
+
   it("blocks export and explains why when every disc is excluded", async () => {
     const body = loadFixture("cd-bluray");
     const { d, opened } = deps({ search: async () => [hit("barcode-cd-bluray")] });

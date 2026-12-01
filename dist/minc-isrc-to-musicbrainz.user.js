@@ -533,7 +533,6 @@ via MINC ISRC to MusicBrainz v${version}`;
     ui.append(submit, status, picker, mappingBox, warnings, open);
     detail.appendChild(ui);
     let searching = null;
-    let lastHits = [];
     const panel = {
       key,
       stale: false,
@@ -643,22 +642,11 @@ via MINC ISRC to MusicBrainz v${version}`;
       renderWarnings();
       open.hidden = false;
     };
-    const choose = (hit) => {
-      if (hit && hit.media.length === 0) {
-        state.hit = null;
-        state.mapping = [];
-        mappingBox.hidden = true;
-        mappingBox.textContent = "";
-        warnings.textContent = "";
-        open.hidden = true;
-        renderPicker(lastHits.filter((h) => h.media.length > 0), true);
-        setStatus(`Release ${hit.title} has no usable media on MusicBrainz; choose another release or use No MBID`);
-        return;
-      }
+    const choose = (hit, note = "") => {
       state.hit = hit;
       state.mapping = defaultMapping(release, analysis, hit);
       picker.hidden = true;
-      setStatus(hit ? `Release: ${hit.title} (${hit.date ?? "no date"})` : "No MusicBrainz release chosen");
+      setStatus((hit ? `Release: ${hit.title} (${hit.date ?? "no date"})` : "No MusicBrainz release chosen") + note);
       renderMapping();
     };
     const noMbidButton = () => {
@@ -703,21 +691,27 @@ via MINC ISRC to MusicBrainz v${version}`;
       warnings.textContent = "";
       picker.hidden = true;
       picker.textContent = "";
-      lastHits = [];
       setStatus("Searching MusicBrainz...");
       const controller = new AbortController();
       searching = controller;
       try {
         const hits = await deps.search(release, controller.signal);
         if (isDropped()) return;
-        lastHits = hits;
-        if (hits.length === 1) choose(hits[0]);
-        else if (hits.length === 0) {
-          setStatus("No MusicBrainz release found");
+        const usable = hits.filter((h) => h.media.length > 0);
+        const unusable = hits.filter((h) => h.media.length === 0);
+        const skipped = unusable.length > 0 ? `; ${unusable.length} without usable media not shown` : "";
+        if (usable.length === 1) choose(usable[0], skipped);
+        else if (usable.length > 1) {
+          setStatus(`${usable.length} MusicBrainz releases found, pick one${skipped}`);
+          renderPicker(usable, false);
+        } else if (unusable.length > 0) {
+          const titles = unusable.map((h) => h.title).join(", ");
+          const subject = unusable.length === 1 ? `Release ${titles} has` : `Releases ${titles} have`;
+          setStatus(`${subject} no usable media on MusicBrainz; use No MBID or search MusicBrainz by catalog number`);
           renderPicker([], true);
         } else {
-          setStatus(`${hits.length} MusicBrainz releases found, pick one`);
-          renderPicker(hits, false);
+          setStatus("No MusicBrainz release found");
+          renderPicker([], true);
         }
       } catch (e) {
         if (isDropped()) return;
