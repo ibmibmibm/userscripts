@@ -139,11 +139,24 @@ describe("parseWorkRef", () => {
     expect(parseWorkRef(`https://musicbrainz.org/work/${LEMON}`)).toBe(LEMON);
     expect(parseWorkRef(`https://beta.musicbrainz.org/work/${LEMON}/edit`)).toBe(LEMON);
     expect(parseWorkRef(LEMON.toUpperCase())).toBe(LEMON);
+    expect(parseWorkRef(`https://test.musicbrainz.org/work/${LEMON}`)).toBe(LEMON);
+    expect(parseWorkRef(`https://www.musicbrainz.org/work/${LEMON.toUpperCase()}?x=1#y`)).toBe(LEMON);
+    expect(parseWorkRef(`http://MusicBrainz.org/work/${LEMON}`)).toBe(LEMON);
   });
   it("rejects other text", () => {
     expect(parseWorkRef("")).toBeNull();
     expect(parseWorkRef("Lemon")).toBeNull();
     expect(parseWorkRef(`https://musicbrainz.org/artist/${LEMON}`)).toBeNull();
+  });
+  it("rejects URLs on other hosts or with the work path elsewhere", () => {
+    expect(parseWorkRef(`https://evil.example/musicbrainz.org/work/${LEMON}`)).toBeNull();
+    expect(parseWorkRef(`https://notmusicbrainz.org/work/${LEMON}`)).toBeNull();
+    expect(parseWorkRef(`https://musicbrainz.org.evil.example/work/${LEMON}`)).toBeNull();
+    expect(parseWorkRef(`https://example.com/?u=https://musicbrainz.org/work/${LEMON}`)).toBeNull();
+    expect(parseWorkRef(`https://musicbrainz.org/artist/x/work/${LEMON}`)).toBeNull();
+    expect(parseWorkRef(`https://musicbrainz.org/work/${LEMON}x`)).toBeNull();
+    expect(parseWorkRef(`ftp://musicbrainz.org/work/${LEMON}`)).toBeNull();
+    expect(parseWorkRef(`see musicbrainz.org/work/${LEMON}`)).toBeNull();
   });
 });
 

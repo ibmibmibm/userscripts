@@ -115,11 +115,22 @@ export async function lookupWork(mbid: string, opts: MbOptions = {}): Promise<Mb
   return toMbWork(await request(`work/${mbid}?fmt=json&inc=artist-rels+label-rels`, opts));
 }
 
-/** MBID from a bare MBID or a musicbrainz.org work URL, lower-cased; null otherwise. */
+/**
+ * MBID from a bare MBID or a MusicBrainz work URL, lower-cased; null otherwise. The URL must be http or https on
+ * musicbrainz.org or one of its subdomains (beta., test., www.), and its path must start with /work/<mbid>.
+ */
 export function parseWorkRef(text: string): string | null {
   const t = text.trim();
-  const bare = new RegExp(`^${UUID}$`, "i").exec(t);
-  if (bare) return t.toLowerCase();
-  const url = new RegExp(`musicbrainz\\.org/work/(${UUID})`, "i").exec(t);
-  return url ? url[1].toLowerCase() : null;
+  if (new RegExp(`^${UUID}$`, "i").test(t)) return t.toLowerCase();
+  let url: URL;
+  try {
+    url = new URL(t);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  const host = url.hostname.toLowerCase();
+  if (host !== "musicbrainz.org" && !host.endsWith(".musicbrainz.org")) return null;
+  const m = new RegExp(`^/work/(${UUID})(?:/|$)`, "i").exec(url.pathname);
+  return m ? m[1].toLowerCase() : null;
 }
