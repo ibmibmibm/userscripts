@@ -100,6 +100,8 @@ describe("enhancePage", () => {
     const panel = enhancePage(doc, editInfo, d)!;
     expect(q<HTMLInputElement>(panel, "title").value).toBe("Lemon");
     expect(q(panel, "status").textContent).toBe("Looking up MusicBrainz…");
+    expect(q(panel, "status").getAttribute("role")).toBe("status");
+    expect(q(panel, "status").getAttribute("aria-live")).toBe("polite");
     q<HTMLInputElement>(panel, "artist").value = "typed";
     resolvePeople({ artist: "米津玄師", lyricist: "L", composer: "C" });
     await settle();
@@ -429,6 +431,10 @@ describe("enhancePage", () => {
     q<HTMLInputElement>(panel, "composer").value = "";
     q<HTMLButtonElement>(panel, "search").click();
     expect(qa(panel, "site-status").map((s) => s.textContent)).toEqual(["Searching…", "Searching…"]);
+    for (const s of qa(panel, "site-status")) {
+      expect(s.getAttribute("role")).toBe("status");
+      expect(s.getAttribute("aria-live")).toBe("polite");
+    }
     await settle();
     expect(fetched).toEqual(["https://a.invalid/s?t=Lemon&ar=%E7%B1%B3%E6%B4%A5%E7%8E%84%E5%B8%AB", "https://b.invalid/s"]);
     const siteEl = panel.querySelector(`.${MARKER}-site[data-site="a"]`)!;
@@ -544,7 +550,10 @@ describe("enhancePage", () => {
     const row = qa(panel.querySelector(`.${MARKER}-site[data-site="a"]`)!, "row")[0];
     q<HTMLButtonElement>(row, "add").click();
     await settle();
-    expect(q(panel, "status").textContent).toBe("Could not add, paste the URL by hand");
+    const status = q(panel, "status");
+    expect(status.textContent).toBe("Could not add, paste the URL by hand");
+    expect(status.getAttribute("role")).toBe("status");
+    expect(status.getAttribute("aria-live")).toBe("polite");
     expect(q<HTMLButtonElement>(row, "add").disabled).toBe(false);
   });
 });

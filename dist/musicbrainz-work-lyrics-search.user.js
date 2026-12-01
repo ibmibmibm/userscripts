@@ -685,6 +685,12 @@ fieldset.${MARKER} .${MARKER}-rows {
     if (text2) e.textContent = text2;
     return e;
   }
+  function statusRegion(doc, className) {
+    const e = el(doc, "span", className);
+    e.setAttribute("role", "status");
+    e.setAttribute("aria-live", "polite");
+    return e;
+  }
   function enhancePage(doc, info, deps) {
     const editor = doc.querySelector("#external-links-editor");
     const anchor = editor?.closest("fieldset");
@@ -713,7 +719,7 @@ fieldset.${MARKER} .${MARKER}-rows {
     const musixmatch = el(doc, "a", "musixmatch", "Search on Musixmatch");
     musixmatch.target = "_blank";
     musixmatch.rel = "noreferrer";
-    const status = el(doc, "span", "status");
+    const status = statusRegion(doc, "status");
     const lookupRetry = el(doc, "button", "lookup-retry", "Retry lookup");
     lookupRetry.type = "button";
     lookupRetry.hidden = true;
@@ -755,7 +761,7 @@ fieldset.${MARKER} .${MARKER}-rows {
       const box = el(doc, "div", "site");
       box.dataset.site = site.id;
       const name = el(doc, "span", "site-name", site.name);
-      const siteStatus = el(doc, "span", "site-status");
+      const siteStatus = statusRegion(doc, "site-status");
       const retry = el(doc, "button", "retry", "Retry");
       retry.type = "button";
       retry.hidden = true;

@@ -81,6 +81,17 @@ function el<K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, classN
   return e;
 }
 
+/**
+ * A status line that stays in the panel and that screen readers announce when its text changes,
+ * without moving the focus: the results of requests arrive later than the click that started them.
+ */
+function statusRegion(doc: Document, className: string): HTMLSpanElement {
+  const e = el(doc, "span", className);
+  e.setAttribute("role", "status");
+  e.setAttribute("aria-live", "polite");
+  return e;
+}
+
 interface SiteView {
   site: Site;
   status: HTMLElement;
@@ -121,7 +132,8 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
   const musixmatch = el(doc, "a", "musixmatch", "Search on Musixmatch");
   musixmatch.target = "_blank";
   musixmatch.rel = "noreferrer";
-  const status = el(doc, "span", "status");
+  /** Lookup and Add feedback. */
+  const status = statusRegion(doc, "status");
   const lookupRetry = el(doc, "button", "lookup-retry", "Retry lookup");
   lookupRetry.type = "button";
   lookupRetry.hidden = true;
@@ -177,7 +189,7 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
     const box = el(doc, "div", "site");
     box.dataset.site = site.id;
     const name = el(doc, "span", "site-name", site.name);
-    const siteStatus = el(doc, "span", "site-status");
+    const siteStatus = statusRegion(doc, "site-status");
     const retry = el(doc, "button", "retry", "Retry");
     retry.type = "button";
     retry.hidden = true;
