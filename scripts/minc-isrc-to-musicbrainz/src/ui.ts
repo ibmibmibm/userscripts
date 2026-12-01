@@ -1,5 +1,5 @@
-import { el } from "../../../lib/dom";
-import { analyze, type Analysis } from "./analyze";
+import { el, statusRegion } from "../../../lib/dom";
+import { analyze } from "./analyze";
 import { buildEditNote, buildMagicIsrcUrl, collectEntries } from "./magicisrc";
 import { checkMapping, defaultMapping, type DiscMapping } from "./mapping";
 import { mbSearchUrl } from "./musicbrainz";
@@ -18,9 +18,8 @@ function mediaSummary(hit: MbReleaseHit): string {
   return hit.media.map((m) => `${m.format ?? "?"} ${m.trackCount}`).join(" + ");
 }
 
+/** What the user chose in a panel: the release and the mapping that warnings and export read. */
 interface State {
-  release: MincRelease;
-  analysis: Analysis;
   hit: MbReleaseHit | null;
   mapping: DiscMapping[];
 }
@@ -82,17 +81,14 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
   existing?.remove();
   const doc = body.ownerDocument;
   const analysis = analyze(release);
-  const state: State = { release, analysis, hit: null, mapping: [] };
+  const state: State = { hit: null, mapping: [] };
 
   const ui = el(doc, "div", PANEL_CLASS);
   ui.style.cssText = "clear:both;padding-top:8px";
   const submit = el(doc, "button", "btn btn-primary btn-sm minc-isrc-mb-submit", "Submit ISRCs to MusicBrainz");
   submit.type = "button";
-  const status = el(doc, "span", "minc-isrc-mb-status");
+  const status = statusRegion(doc, "minc-isrc-mb-status");
   status.style.marginLeft = "8px";
-  // Screen readers announce the lookup messages when they change.
-  status.setAttribute("role", "status");
-  status.setAttribute("aria-live", "polite");
   const picker = el(doc, "div", "minc-isrc-mb-picker");
   picker.hidden = true;
   const mappingBox = el(doc, "div", "minc-isrc-mb-mapping");

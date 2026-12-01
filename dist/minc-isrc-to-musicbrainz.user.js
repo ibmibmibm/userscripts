@@ -288,6 +288,12 @@
     if (text2) e.textContent = text2;
     return e;
   }
+  function statusRegion(doc, className) {
+    const e = el(doc, "span", className);
+    e.setAttribute("role", "status");
+    e.setAttribute("aria-live", "polite");
+    return e;
+  }
 
   // scripts/minc-isrc-to-musicbrainz/src/analyze.ts
   function analyze(release) {
@@ -592,15 +598,13 @@ via MINC ISRC to MusicBrainz v${version}`;
     existing?.remove();
     const doc = body.ownerDocument;
     const analysis = analyze(release);
-    const state = { release, analysis, hit: null, mapping: [] };
+    const state = { hit: null, mapping: [] };
     const ui = el(doc, "div", PANEL_CLASS);
     ui.style.cssText = "clear:both;padding-top:8px";
     const submit = el(doc, "button", "btn btn-primary btn-sm minc-isrc-mb-submit", "Submit ISRCs to MusicBrainz");
     submit.type = "button";
-    const status = el(doc, "span", "minc-isrc-mb-status");
+    const status = statusRegion(doc, "minc-isrc-mb-status");
     status.style.marginLeft = "8px";
-    status.setAttribute("role", "status");
-    status.setAttribute("aria-live", "polite");
     const picker = el(doc, "div", "minc-isrc-mb-picker");
     picker.hidden = true;
     const mappingBox = el(doc, "div", "minc-isrc-mb-mapping");
