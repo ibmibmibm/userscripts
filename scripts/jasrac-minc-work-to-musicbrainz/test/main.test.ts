@@ -236,6 +236,115 @@ describe("watch", () => {
     observer.disconnect();
   });
 
+  it("disables Create and Update from a page change until the work is read again", async () => {
+    const doc = jwidDocument("jwid-70342415");
+    const opened: string[] = [];
+    const observer = watch(doc, "jwid", {
+      ...lemonDeps,
+      open: (url) => {
+        opened.push(url);
+        return {} as Window;
+      },
+    });
+    const panel = doc.querySelector(".jasrac-minc-mb")!;
+    pasteTarget(doc);
+    await flush();
+    const create = panel.querySelector<HTMLButtonElement>(".jasrac-minc-mb-create")!;
+    const update = panel.querySelector<HTMLButtonElement>(".jasrac-minc-mb-update")!;
+    const changed = panel.querySelector(".jasrac-minc-mb-page-changed")!;
+    expect(create.disabled).toBe(false);
+    expect(update.disabled).toBe(false);
+    expect(changed.textContent).toBe("");
+    (doc.querySelector(".baseinfo--name")!.firstChild as Text).data = "ＯＴＨＥＲ";
+    await flush();
+    expect(create.disabled).toBe(true);
+    expect(update.disabled).toBe(true);
+    expect(changed.textContent).toBe("Page changed, reading again…");
+    expect(changed.getAttribute("role")).toBe("status");
+    create.click();
+    update.click();
+    expect(opened).toEqual([]);
+    await vi.advanceTimersByTimeAsync(RECHECK_DELAY_MS);
+    expect(doc.querySelector(".jasrac-minc-mb") === panel).toBe(true);
+    expect(create.disabled).toBe(false);
+    expect(update.disabled).toBe(false);
+    expect(changed.textContent).toBe("");
+    create.click();
+    expect(new URL(opened[0]).searchParams.get("edit-work.name")).toBe("OTHER");
+    observer.disconnect();
+  });
+
+  it("enables Create again when a page change leaves the work as it was", async () => {
+    const doc = jwidDocument("jwid-70342415");
+    const observer = watch(doc, "jwid", deps);
+    const create = doc.querySelector<HTMLButtonElement>(".jasrac-minc-mb-create")!;
+    const text = doc.querySelector(".baseinfo--name")!.firstChild as Text;
+    text.data += " ";
+    await flush();
+    expect(create.disabled).toBe(true);
+    await vi.advanceTimersByTimeAsync(RECHECK_DELAY_MS);
+    expect(create.disabled).toBe(false);
+    observer.disconnect();
+  });
+
+  it("adds the panel when an element on a J-WID page gets the .baseinfo--name class", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const doc = jwidDocument("jwid-70342415");
+    const name = doc.querySelector(".baseinfo--name")!;
+    name.classList.remove("baseinfo--name");
+    const observer = watch(doc, "jwid", deps);
+    expect(doc.querySelector(".jasrac-minc-mb")).toBeNull();
+    name.classList.add("baseinfo--name");
+    await vi.advanceTimersByTimeAsync(RECHECK_DELAY_MS);
+    expect(doc.querySelectorAll(".jasrac-minc-mb").length).toBe(1);
+    observer.disconnect();
+    warn.mockRestore();
+  });
+
+  it("adds the panel when an element on a minc page gets the jasrac-area id", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const doc = mincDocument("minc-25707965-N00913658");
+    const area = doc.querySelector("#jasrac-area")!;
+    area.removeAttribute("id");
+    const observer = watch(doc, "minc", deps);
+    expect(doc.querySelector(".jasrac-minc-mb")).toBeNull();
+    area.id = "jasrac-area";
+    await vi.advanceTimersByTimeAsync(RECHECK_DELAY_MS);
+    expect(doc.querySelectorAll(".jasrac-minc-mb").length).toBe(1);
+    observer.disconnect();
+    warn.mockRestore();
+  });
+
+  it("removes the panel when the J-WID name element loses its class", async () => {
+    const doc = jwidDocument("jwid-70342415");
+    const observer = watch(doc, "jwid", deps);
+    doc.querySelector(".baseinfo--name")!.classList.remove("baseinfo--name");
+    await vi.advanceTimersByTimeAsync(RECHECK_DELAY_MS);
+    expect(doc.querySelector(".jasrac-minc-mb")).toBeNull();
+    observer.disconnect();
+  });
+
+  it.each([
+    ["jwid", () => jwidDocument("jwid-70342415")],
+    ["minc", () => mincDocument("minc-25707965-N00913658")],
+  ] as const)("does not recheck the %s page for changes outside the parts that the parser reads", async (site, load) => {
+    const doc = load();
+    const observer = watch(doc, site, deps);
+    const create = doc.querySelector<HTMLButtonElement>(".jasrac-minc-mb-create")!;
+    const extra = doc.createElement("section");
+    doc.body.appendChild(extra);
+    extra.textContent = "広告";
+    extra.className = "banner";
+    doc.body.classList.add("scrolled");
+    await flush();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(create.disabled).toBe(false);
+    extra.setAttribute("data-role", "artist");
+    await flush();
+    expect(vi.getTimerCount()).toBe(site === "jwid" ? 1 : 0);
+    observer.disconnect();
+  });
+
   it("does not recheck the page for text edits inside the panel", async () => {
     const doc = jwidDocument("jwid-70342415");
     const observer = watch(doc, "jwid", deps);

@@ -1,4 +1,41 @@
-import type { Credit, TitleLine, WorkInfo } from "./types";
+import type { Credit, Site, TitleLine, WorkInfo } from "./types";
+
+/**
+ * The parts of a page that a parser reads, so that a page watcher can skip the changes that cannot
+ * change the parsed work. Keep these in step with the selectors in parseJwid and parseMinc.
+ */
+export interface ParsedParts {
+  /** A change inside an element that matches this selector, or that adds or removes one, can change the work. */
+  regions: string;
+  /** Class names, ids and data-role values in the parser selectors. Setting or removing one can change the work. */
+  classes: string[];
+  ids: string[];
+  dataRoles: string[];
+}
+
+export const PARSED_PARTS: Record<Site, ParsedParts> = {
+  jwid: {
+    regions: [
+      ".baseinfo--name",
+      ".baseinfo--code",
+      ".baseinfo--iswc",
+      ".baseinfo--status",
+      "table.detail",
+      "div#tab-def",
+      "section.content-block",
+      "section[data-role='artist']",
+    ].join(", "),
+    classes: ["baseinfo--name", "baseinfo--code", "baseinfo--iswc", "baseinfo--status", "detail", "auto", "PC", "content-block"],
+    ids: ["tab-def"],
+    dataRoles: ["artist"],
+  },
+  minc: {
+    regions: "#jasrac-area, #nextone-area",
+    classes: [],
+    ids: ["jasrac-area", "nextone-area"],
+    dataRoles: [],
+  },
+};
 
 /** Trimmed text content. Inner whitespace, including U+3000, is kept. */
 export function textOf(el: Element | null | undefined): string {

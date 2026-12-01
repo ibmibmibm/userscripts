@@ -1,5 +1,5 @@
 import { lookupWork, searchByIswc, searchByTitle } from "./musicbrainz";
-import { parseJwid, parseMinc } from "./parser";
+import { PARSED_PARTS, parseJwid, parseMinc, type ParsedParts } from "./parser";
 import type { Site, WorkInfo } from "./types";
 import { enhancePage, MARKER, type Panel, type UiDeps } from "./ui";
 
@@ -25,6 +25,36 @@ function contentOf(info: WorkInfo): string {
   return JSON.stringify([info.title, info.titles, info.artists, info.credits]);
 }
 
+function hasToken(value: string | null, tokens: string[]): boolean {
+  return (value ?? "").split(/\s+/).some((t) => tokens.includes(t));
+}
+
+/**
+ * Whether a page change can change the work that the parser reads, or took the panel away. Changes
+ * inside the panel never count. A text or child change counts when it is inside one of the parsed
+ * regions, or adds or removes such a region or the panel. A class, id or data-role change counts when
+ * the old or the new value has one of the names in the parser selectors, so an element that starts or
+ * stops matching them is seen.
+ */
+export function isRelevantChange(r: MutationRecord, parts: ParsedParts, panel: Element | null): boolean {
+  if (panel?.contains(r.target)) return false;
+  if (r.type === "attributes") {
+    const el = r.target as Element;
+    const name = r.attributeName ?? "";
+    const tokens = name === "class" ? parts.classes : name === "id" ? parts.ids : name === "data-role" ? parts.dataRoles : [];
+    return hasToken(r.oldValue, tokens) || hasToken(el.getAttribute(name), tokens);
+  }
+  const target = r.target.nodeType === 1 ? (r.target as Element) : r.target.parentElement;
+  if (target?.closest(parts.regions)) return true;
+  for (const node of [...Array.from(r.addedNodes), ...Array.from(r.removedNodes)]) {
+    if (node.nodeType !== 1) continue;
+    const e = node as Element;
+    if (panel && e.contains(panel)) return true;
+    if (e.matches(parts.regions) || e.querySelector(parts.regions)) return true;
+  }
+  return false;
+}
+
 /** Wait after a page change before reading the work again, so a burst of changes costs one parse. */
 export const RECHECK_DELAY_MS = 1000;
 
@@ -34,13 +64,17 @@ export const RECHECK_DELAY_MS = 1000;
  * moment the work is parsed again. When the page still shows the same work (same codes and ISWC) and
  * only its titles or credits changed, the panel is updated in place and keeps its selected
  * MusicBrainz work. The panel is built again only when the work itself changed, or when the host
- * took the panel away. Fields that the panel does not use cause no change. Edits to existing text count as page
- * changes too. Changes inside the panel, and the insertion or removal of the panel by this function,
- * start no recheck. A panel that is rebuilt, that the host took away, or whose work is gone from the
- * page is disposed, so its lookup gives up its place in the request queue and Create or Update can
- * no longer use the old work.
+ * took the panel away. Fields that the panel does not use cause no change. Only changes to the parts
+ * of the page that the parser reads start a recheck (see isRelevantChange); edits to existing text
+ * and class, id or data-role changes count too. From such a change until the recheck, the panel
+ * disables Create and Update, so they cannot open a form with the old work. Changes inside the panel,
+ * and the insertion or removal of the panel by this function, start no recheck. A panel that is
+ * rebuilt, that the host took away, or whose work is gone from the page is disposed, so its lookup
+ * and search give up their place in the request queue and Create or Update can no longer use the old
+ * work.
  */
 export function watch(doc: Document, site: Site, deps: UiDeps): MutationObserver {
+  const parts = PARSED_PARTS[site];
   let pending = false;
   let panel: Panel | null = null;
   let disposePanel: AbortController | null = null;
@@ -72,6 +106,7 @@ export function watch(doc: Document, site: Site, deps: UiDeps): MutationObserver
     if (panel?.element.isConnected && work === shownWork) {
       if (content !== shownContent) panel.update(info);
       shownContent = content;
+      panel.setPageChanged(false);
       return;
     }
     dispose();
@@ -82,7 +117,9 @@ export function watch(doc: Document, site: Site, deps: UiDeps): MutationObserver
   };
   check();
   const observer = new doc.defaultView!.MutationObserver((records) => {
-    if (pending || records.every((r) => panel !== null && panel.element.contains(r.target))) return;
+    if (!records.some((r) => isRelevantChange(r, parts, panel?.element ?? null))) return;
+    if (panel?.element.isConnected) panel.setPageChanged(true);
+    if (pending) return;
     pending = true;
     setTimeout(() => {
       check();
@@ -90,7 +127,14 @@ export function watch(doc: Document, site: Site, deps: UiDeps): MutationObserver
       observer.takeRecords();
     }, RECHECK_DELAY_MS);
   });
-  observer.observe(doc.body, { childList: true, characterData: true, subtree: true });
+  observer.observe(doc.body, {
+    childList: true,
+    characterData: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["class", "id", "data-role"],
+    attributeOldValue: true,
+  });
   return observer;
 }
 

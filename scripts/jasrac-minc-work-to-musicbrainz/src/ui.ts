@@ -39,6 +39,8 @@ interface State {
   work: MbWork | null;
   diff: WorkDiff | null;
   seq: number;
+  /** The page changed and the work is not read again yet. */
+  pageChanged: boolean;
   /** The running search; aborted once it is obsolete. */
   search: AbortController | null;
   /** Aborts the running lookup once it is obsolete. */
@@ -55,6 +57,11 @@ export interface Panel {
    * MusicBrainz work, the search results and the loaded work are kept.
    */
   update: (info: WorkInfo) => void;
+  /**
+   * Marks that the page changed and the work is being read again. Until it is cleared, Create and
+   * Update are disabled, so that they cannot open a form with the old work.
+   */
+  setPageChanged: (changed: boolean) => void;
 }
 
 /**
@@ -72,6 +79,7 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
     work: null,
     diff: null,
     seq: 0,
+    pageChanged: false,
     search: null,
     lookup: null,
   };
@@ -147,7 +155,11 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
   const update = el(doc, "button", "update", "Update");
   update.type = "button";
   update.disabled = true;
-  actions.append(create, " ", update);
+  const pageChangedLine = el(doc, "span", "page-changed");
+  pageChangedLine.setAttribute("role", "status");
+  pageChangedLine.setAttribute("aria-live", "polite");
+  pageChangedLine.style.marginLeft = "8px";
+  actions.append(create, " ", update, pageChangedLine);
   const notice = el(doc, "div", "notice");
 
   panel.append(heading, summary, relsTable, skippedLine, targetRow, picker, diffBox, actions, notice);
@@ -186,7 +198,7 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
       const ul = el(doc, "ul");
       for (const l of lines) ul.appendChild(el(doc, "li", "", l));
       diffBox.appendChild(ul);
-      update.disabled = false;
+      update.disabled = state.pageChanged;
     }
     if (d.mismatches.length > 0) {
       // Same type and name, other attributes: left for the user to decide, never seeded as a duplicate.
@@ -371,9 +383,12 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
     }
   };
 
-  create.addEventListener("click", () => openUrl((note) => buildCreateUrl(info, state.seeds, state.kind, note)));
+  create.addEventListener("click", () => {
+    if (state.pageChanged) return;
+    openUrl((note) => buildCreateUrl(info, state.seeds, state.kind, note));
+  });
   update.addEventListener("click", () => {
-    if (!state.target || !state.diff) return;
+    if (state.pageChanged || !state.target || !state.diff) return;
     const mbid = state.target;
     const diff = state.diff;
     openUrl((note) => buildEditUrl(mbid, diff, note));
@@ -396,5 +411,13 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
     renderDiff();
   };
 
-  return { element: panel, update: updateInfo };
+  const setPageChanged = (changed: boolean) => {
+    if (state.pageChanged === changed) return;
+    state.pageChanged = changed;
+    create.disabled = changed;
+    pageChangedLine.textContent = changed ? "Page changed, reading again…" : "";
+    renderDiff();
+  };
+
+  return { element: panel, update: updateInfo, setPageChanged };
 }

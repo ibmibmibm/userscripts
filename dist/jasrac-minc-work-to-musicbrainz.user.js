@@ -227,13 +227,44 @@
   }
   function parseWorkRef(text) {
     const t = text.trim();
-    const bare = new RegExp(`^${UUID}$`, "i").exec(t);
-    if (bare) return t.toLowerCase();
-    const url = new RegExp(`musicbrainz\\.org/work/(${UUID})`, "i").exec(t);
-    return url ? url[1].toLowerCase() : null;
+    if (new RegExp(`^${UUID}$`, "i").test(t)) return t.toLowerCase();
+    let url;
+    try {
+      url = new URL(t);
+    } catch {
+      return null;
+    }
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    const host = url.hostname.toLowerCase();
+    if (host !== "musicbrainz.org" && !host.endsWith(".musicbrainz.org")) return null;
+    const m = new RegExp(`^/work/(${UUID})(?:/|$)`, "i").exec(url.pathname);
+    return m ? m[1].toLowerCase() : null;
   }
 
   // scripts/jasrac-minc-work-to-musicbrainz/src/parser.ts
+  var PARSED_PARTS = {
+    jwid: {
+      regions: [
+        ".baseinfo--name",
+        ".baseinfo--code",
+        ".baseinfo--iswc",
+        ".baseinfo--status",
+        "table.detail",
+        "div#tab-def",
+        "section.content-block",
+        "section[data-role='artist']"
+      ].join(", "),
+      classes: ["baseinfo--name", "baseinfo--code", "baseinfo--iswc", "baseinfo--status", "detail", "auto", "PC", "content-block"],
+      ids: ["tab-def"],
+      dataRoles: ["artist"]
+    },
+    minc: {
+      regions: "#jasrac-area, #nextone-area",
+      classes: [],
+      ids: ["jasrac-area", "nextone-area"],
+      dataRoles: []
+    }
+  };
   function textOf(el2) {
     return (el2?.textContent ?? "").replace(/\u00a0/g, " ").trim();
   }
@@ -712,18 +743,19 @@
     return e;
   }
   var PANEL_STYLE = "margin:8px 0;padding:8px;border:1px solid #999;background:#f7f7ff;color:#000;font-size:13px;line-height:1.5";
-  function enhancePage(doc, info, deps, dispose) {
-    const { rels, skipped } = mapCredits(info.credits);
+  function enhancePage(doc, initial, deps, dispose) {
+    let info = initial;
     const state = {
-      seeds: rels,
-      skipped,
+      seeds: [],
+      skipped: [],
       kind: workKind(info.credits),
       hits: [],
       target: null,
       work: null,
       diff: null,
       seq: 0,
-      searching: false,
+      pageChanged: false,
+      search: null,
       lookup: null
     };
     const panel = el(doc, "div", "panel");
@@ -732,27 +764,34 @@
     const heading = el(doc, "div", "heading", `MusicBrainz (${deps.version})`);
     heading.style.fontWeight = "bold";
     const summary = el(doc, "div", "summary");
-    const ids = [info.jasracCode && `JASRAC ${info.jasracCode}`, info.nextoneCode && `NexTone ${info.nextoneCode}`, info.iswc && `ISWC ${info.iswc}`].filter((s) => !!s).join(" / ");
-    summary.textContent = `${displayTitle(info.title)}${ids ? ` (${ids})` : ""} — ${state.kind}`;
     const relsTable = el(doc, "table", "rels");
     const thead = el(doc, "thead");
     const hr = el(doc, "tr");
     for (const h of ["Relationship", "Target", "From"]) hr.appendChild(el(doc, "th", "", h));
     thead.appendChild(hr);
     const tbody = el(doc, "tbody");
-    for (const r of state.seeds) {
-      const tr = el(doc, "tr");
-      tr.appendChild(el(doc, "td", "", r.label));
-      tr.appendChild(el(doc, "td", "", r.target));
-      tr.appendChild(el(doc, "td", "", r.from.map((c) => `${c.source} ${c.role} ${c.name}`).join(", ")));
-      tbody.appendChild(tr);
-    }
     relsTable.append(thead, tbody);
     const skippedLine = el(doc, "div", "skipped");
-    if (state.skipped.length > 0) {
-      skippedLine.textContent = `Skipped: ${state.skipped.map((s) => `${s.credit.role} ${s.credit.name} (${s.reason})`).join("; ")}`;
-    }
+    const renderInfo = () => {
+      const { rels, skipped } = mapCredits(info.credits);
+      state.seeds = rels;
+      state.skipped = skipped;
+      state.kind = workKind(info.credits);
+      const ids = [info.jasracCode && `JASRAC ${info.jasracCode}`, info.nextoneCode && `NexTone ${info.nextoneCode}`, info.iswc && `ISWC ${info.iswc}`].filter((s) => !!s).join(" / ");
+      summary.textContent = `${displayTitle(info.title)}${ids ? ` (${ids})` : ""} — ${state.kind}`;
+      tbody.textContent = "";
+      for (const r of state.seeds) {
+        const tr = el(doc, "tr");
+        tr.appendChild(el(doc, "td", "", r.label));
+        tr.appendChild(el(doc, "td", "", r.target));
+        tr.appendChild(el(doc, "td", "", r.from.map((c) => `${c.source} ${c.role} ${c.name}`).join(", ")));
+        tbody.appendChild(tr);
+      }
+      skippedLine.textContent = state.skipped.length > 0 ? `Skipped: ${state.skipped.map((s) => `${s.credit.role} ${s.credit.name} (${s.reason})`).join("; ")}` : "";
+    };
+    renderInfo();
     const targetRow = el(doc, "div", "target");
+    const refLabel = el(doc, "label", "ref-label", "MusicBrainz work ");
     const ref = el(doc, "input", "ref");
     ref.type = "text";
     ref.placeholder = "MusicBrainz work URL or MBID";
@@ -761,9 +800,13 @@
     searchIswc.type = "button";
     const search2 = el(doc, "button", "search", "Search by title");
     search2.type = "button";
+    refLabel.appendChild(ref);
     const status = el(doc, "span", "status");
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
     status.style.marginLeft = "8px";
-    targetRow.append(ref, " ");
+    let retryButton = null;
+    targetRow.append(refLabel, " ");
     if (info.iswc) targetRow.append(searchIswc, " ");
     targetRow.append(search2, status);
     const picker = el(doc, "div", "picker");
@@ -774,17 +817,23 @@
     const update = el(doc, "button", "update", "Update");
     update.type = "button";
     update.disabled = true;
-    actions.append(create, " ", update);
+    const pageChangedLine = el(doc, "span", "page-changed");
+    pageChangedLine.setAttribute("role", "status");
+    pageChangedLine.setAttribute("aria-live", "polite");
+    pageChangedLine.style.marginLeft = "8px";
+    actions.append(create, " ", update, pageChangedLine);
     const notice = el(doc, "div", "notice");
     panel.append(heading, summary, relsTable, skippedLine, targetRow, picker, diffBox, actions, notice);
     const setStatus = (msg, retry) => {
       status.textContent = msg;
+      retryButton?.remove();
+      retryButton = null;
       if (retry) {
-        const btn = el(doc, "button", "retry", "Retry");
-        btn.type = "button";
-        btn.style.marginLeft = "4px";
-        btn.addEventListener("click", retry);
-        status.appendChild(btn);
+        retryButton = el(doc, "button", "retry", "Retry");
+        retryButton.type = "button";
+        retryButton.style.marginLeft = "4px";
+        retryButton.addEventListener("click", retry);
+        status.after(retryButton);
       }
     };
     const renderDiff = () => {
@@ -808,7 +857,7 @@
         const ul = el(doc, "ul");
         for (const l of lines) ul.appendChild(el(doc, "li", "", l));
         diffBox.appendChild(ul);
-        update.disabled = false;
+        update.disabled = state.pageChanged;
       }
       if (d.mismatches.length > 0) {
         const box = el(doc, "div", "mismatch");
@@ -877,8 +926,20 @@
         }
       );
     };
-    dispose?.addEventListener("abort", cancelLookup, { once: true });
+    const cancelSearch = () => {
+      state.search?.abort();
+      state.search = null;
+    };
+    dispose?.addEventListener(
+      "abort",
+      () => {
+        cancelLookup();
+        cancelSearch();
+      },
+      { once: true }
+    );
     const setTarget = (mbid) => {
+      cancelSearch();
       cancelLookup();
       state.target = mbid;
       state.seq++;
@@ -904,15 +965,16 @@
       setTarget(mbid);
     });
     const runSearch = (kind) => {
-      if (state.searching) return;
-      state.searching = true;
-      const seq = ++state.seq;
+      if (state.search || dispose?.aborted) return;
+      const search3 = new AbortController();
+      state.search = search3;
       setStatus(kind === "iswc" ? "Searching MusicBrainz by ISWC…" : "Searching MusicBrainz by title…");
-      const p = kind === "iswc" ? deps.searchByIswc(info.iswc) : deps.searchByTitle(displayTitle(info.title));
+      const p = kind === "iswc" ? deps.searchByIswc(info.iswc, search3.signal) : deps.searchByTitle(displayTitle(info.title), search3.signal);
       p.then(
         (hits) => {
-          state.searching = false;
-          if (seq !== state.seq || !panel.isConnected) return;
+          if (state.search !== search3) return;
+          state.search = null;
+          if (!panel.isConnected) return;
           state.hits = hits;
           if (hits.length === 0) {
             setStatus(kind === "iswc" ? "No work with this ISWC" : "No work with this title");
@@ -924,14 +986,15 @@
           else renderPicker();
         },
         (err) => {
-          state.searching = false;
-          if (seq !== state.seq || !panel.isConnected) return;
+          if (state.search !== search3) return;
+          state.search = null;
+          if (search3.signal.aborted || !panel.isConnected) return;
           setStatus(err instanceof Error ? err.message : String(err), () => runSearch(kind));
         }
       );
     };
     const startSearch = (kind) => {
-      if (state.searching) return;
+      if (state.search) return;
       ref.value = "";
       setTarget(null);
       runSearch(kind);
@@ -956,9 +1019,12 @@
         notice.appendChild(a);
       }
     };
-    create.addEventListener("click", () => openUrl((note) => buildCreateUrl(info, state.seeds, state.kind, note)));
+    create.addEventListener("click", () => {
+      if (state.pageChanged) return;
+      openUrl((note) => buildCreateUrl(info, state.seeds, state.kind, note));
+    });
     update.addEventListener("click", () => {
-      if (!state.target || !state.diff) return;
+      if (state.pageChanged || !state.target || !state.diff) return;
       const mbid = state.target;
       const diff = state.diff;
       openUrl((note) => buildEditUrl(mbid, diff, note));
@@ -972,7 +1038,20 @@
       if (area?.parentNode) area.parentNode.insertBefore(panel, area);
       else doc.body.prepend(panel);
     }
-    return panel;
+    const updateInfo = (next) => {
+      info = next;
+      renderInfo();
+      if (state.work) state.diff = diffWork(info, state.seeds, state.kind, state.work);
+      renderDiff();
+    };
+    const setPageChanged = (changed) => {
+      if (state.pageChanged === changed) return;
+      state.pageChanged = changed;
+      create.disabled = changed;
+      pageChangedLine.textContent = changed ? "Page changed, reading again…" : "";
+      renderDiff();
+    };
+    return { element: panel, update: updateInfo, setPageChanged };
   }
 
   // scripts/jasrac-minc-work-to-musicbrainz/src/main.ts
@@ -983,69 +1062,102 @@
     return null;
   }
   var warned = /* @__PURE__ */ new WeakSet();
-  function enhance(doc, site, deps) {
-    if (doc.querySelector(`.${MARKER}`)) return "present";
-    const info = site === "jwid" ? parseJwid(doc) : parseMinc(doc);
-    if (!info) {
-      if (!warned.has(doc)) {
-        warned.add(doc);
-        console.warn(`[${MARKER}] no work found on this ${site} page`);
-      }
-      return "none";
+  function identityOf(info) {
+    return JSON.stringify([info.site, info.sourceUrl, info.jasracCode, info.nextoneCode, info.iswc]);
+  }
+  function contentOf(info) {
+    return JSON.stringify([info.title, info.titles, info.artists, info.credits]);
+  }
+  function hasToken(value, tokens) {
+    return (value ?? "").split(/\s+/).some((t) => tokens.includes(t));
+  }
+  function isRelevantChange(r, parts, panel) {
+    if (panel?.contains(r.target)) return false;
+    if (r.type === "attributes") {
+      const el2 = r.target;
+      const name = r.attributeName ?? "";
+      const tokens = name === "class" ? parts.classes : name === "id" ? parts.ids : name === "data-role" ? parts.dataRoles : [];
+      return hasToken(r.oldValue, tokens) || hasToken(el2.getAttribute(name), tokens);
     }
-    enhancePage(doc, info, deps);
-    return "added";
+    const target = r.target.nodeType === 1 ? r.target : r.target.parentElement;
+    if (target?.closest(parts.regions)) return true;
+    for (const node of [...Array.from(r.addedNodes), ...Array.from(r.removedNodes)]) {
+      if (node.nodeType !== 1) continue;
+      const e = node;
+      if (panel && e.contains(panel)) return true;
+      if (e.matches(parts.regions) || e.querySelector(parts.regions)) return true;
+    }
+    return false;
   }
   var RECHECK_DELAY_MS = 1e3;
   function watch(doc, site, deps) {
+    const parts = PARSED_PARTS[site];
     let pending = false;
     let panel = null;
     let disposePanel = null;
-    let shown = "";
+    let shownWork = "";
+    let shownContent = "";
     const dispose = () => {
       disposePanel?.abort();
       disposePanel = null;
-      panel?.remove();
+      panel?.element.remove();
     };
     const check = () => {
       pending = false;
-      if (panel && !panel.isConnected) dispose();
+      if (panel && !panel.element.isConnected) dispose();
       const info = site === "jwid" ? parseJwid(doc) : parseMinc(doc);
       if (!info) {
-        const hadPanel = panel?.isConnected ?? false;
+        const hadPanel = panel?.element.isConnected ?? false;
         dispose();
         panel = null;
-        shown = "";
+        shownWork = "";
+        shownContent = "";
         if (!hadPanel && !warned.has(doc)) {
           warned.add(doc);
           console.warn(`[${MARKER}] no work found on this ${site} page`);
         }
         return;
       }
-      const key = JSON.stringify(info);
-      if (panel?.isConnected && key === shown) return;
+      const work = identityOf(info);
+      const content = contentOf(info);
+      if (panel?.element.isConnected && work === shownWork) {
+        if (content !== shownContent) panel.update(info);
+        shownContent = content;
+        panel.setPageChanged(false);
+        return;
+      }
       dispose();
       disposePanel = new AbortController();
       panel = enhancePage(doc, info, deps, disposePanel.signal);
-      shown = key;
+      shownWork = work;
+      shownContent = content;
     };
     check();
     const observer = new doc.defaultView.MutationObserver((records) => {
-      if (pending || records.every((r) => panel !== null && panel.contains(r.target))) return;
+      if (!records.some((r) => isRelevantChange(r, parts, panel?.element ?? null))) return;
+      if (panel?.element.isConnected) panel.setPageChanged(true);
+      if (pending) return;
       pending = true;
       setTimeout(() => {
         check();
         observer.takeRecords();
       }, RECHECK_DELAY_MS);
     });
-    observer.observe(doc.body, { childList: true, characterData: true, subtree: true });
+    observer.observe(doc.body, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["class", "id", "data-role"],
+      attributeOldValue: true
+    });
     return observer;
   }
   function productionDeps() {
     return {
       version: VERSION,
-      searchByIswc: (iswc) => searchByIswc(iswc),
-      searchByTitle: (title) => searchByTitle(title),
+      searchByIswc: (iswc, signal) => searchByIswc(iswc, { signal }),
+      searchByTitle: (title, signal) => searchByTitle(title, { signal }),
       lookupWork: (mbid, signal) => lookupWork(mbid, { signal }),
       // Contract: returns null only when the browser blocked the popup.
       open: (url) => {
