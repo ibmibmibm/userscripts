@@ -234,15 +234,17 @@
     return objects(body?.releases).map(toReleaseHit);
   }
   async function searchReleases(release, fetchFn = fetch, schedule = mbQueue, signal) {
+    const unusable = [];
     for (const query of buildQueries(release)) {
       throwIfAborted(signal);
       let hits = await runQuery(query, fetchFn, schedule, signal);
       if (query.startsWith("barcode:") && release.barcode) {
         hits = hits.filter((h) => h.barcode === release.barcode);
       }
-      if (hits.length > 0) return hits;
+      if (hits.some((h) => h.media.length > 0)) return hits;
+      for (const h of hits) if (!unusable.some((u) => u.mbid === h.mbid)) unusable.push(h);
     }
-    return [];
+    return unusable;
   }
   function mbSearchUrl(catalogNumber) {
     const q = `catno:${luceneQuote(catnoForQuery(catalogNumber))}`;

@@ -108,9 +108,29 @@ describe("searchReleases", () => {
     expect(hits).toHaveLength(2);
   });
 
+  it("goes on to the catalog number when the barcode hit has no usable media", async () => {
+    const r = parseProductModal(loadFixture("two-cd-dvd"))!;
+    const empty = { id: "e", title: "Empty", barcode: "4988061868516", media: [] };
+    const f = fakeFetch({ "barcode:4988061868516": { releases: [empty] }, 'catno:"TFCC-86851"': mb("catno-multi") });
+    const hits = await searchReleases(r, f, unspaced);
+    expect(hits).toHaveLength(2);
+    expect(hits.every((h) => h.media.length > 0)).toBe(true);
+    expect((f as unknown as { calls: string[] }).calls).toHaveLength(2);
+  });
+
+  it("gives the hits without usable media of every query, each once, when no query finds usable media", async () => {
+    const r = parseProductModal(loadFixture("two-cd-dvd"))!;
+    const a = { id: "a", title: "A", barcode: "4988061868516", media: [] };
+    const b = { id: "b", title: "B" };
+    const f = fakeFetch({ "barcode:4988061868516": { releases: [a] }, 'catno:"TFCC-86851"': { releases: [a, b] } });
+    const hits = await searchReleases(r, f, unspaced);
+    expect(hits.map((h) => h.mbid)).toEqual(["a", "b"]);
+  });
+
   it("skips a null release in the search result", async () => {
     const r = parseProductModal(loadFixture("single-cd"))!;
-    const f = fakeFetch({ "barcode:4988021823012": { releases: [null, { id: "x", title: "T", barcode: "4988021823012" }] } });
+    const x = { id: "x", title: "T", barcode: "4988021823012", media: [{ format: "CD", "track-count": 3 }] };
+    const f = fakeFetch({ "barcode:4988021823012": { releases: [null, x] } });
     const hits = await searchReleases(r, f, unspaced);
     expect(hits.map((h) => h.mbid)).toEqual(["x"]);
   });

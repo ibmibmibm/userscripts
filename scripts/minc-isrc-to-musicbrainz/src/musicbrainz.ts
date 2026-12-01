@@ -63,8 +63,10 @@ async function runQuery(
 }
 
 /**
- * Searches by barcode, then by catalog number. Aborting `signal` drops the request in flight and any
- * query that still waits in the queue; the search then rejects.
+ * Searches by barcode, then by catalog number, and gives the hits of the first query that finds a release
+ * with usable media (at least one medium). When no query finds one, it gives the hits of every query,
+ * each release once, so the caller can say that they have no usable media. Aborting `signal` drops the
+ * request in flight and any query that still waits in the queue; the search then rejects.
  */
 export async function searchReleases(
   release: MincRelease,
@@ -72,15 +74,17 @@ export async function searchReleases(
   schedule: RequestQueue = mbQueue,
   signal?: AbortSignal,
 ): Promise<MbReleaseHit[]> {
+  const unusable: MbReleaseHit[] = [];
   for (const query of buildQueries(release)) {
     throwIfAborted(signal);
     let hits = await runQuery(query, fetchFn, schedule, signal);
     if (query.startsWith("barcode:") && release.barcode) {
       hits = hits.filter((h) => h.barcode === release.barcode);
     }
-    if (hits.length > 0) return hits;
+    if (hits.some((h) => h.media.length > 0)) return hits;
+    for (const h of hits) if (!unusable.some((u) => u.mbid === h.mbid)) unusable.push(h);
   }
-  return [];
+  return unusable;
 }
 
 export function mbSearchUrl(catalogNumber: string): string {
