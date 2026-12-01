@@ -181,8 +181,8 @@ describe("lookupWork", () => {
     );
   });
 
-  it("rejects a work whose ISWC or attribute list is missing, not an array, or has a member it cannot read", async () => {
-    for (const field of ["attributes", "iswcs"]) {
+  it("rejects a work whose ISWC, attribute, or relation list is missing, not an array, or has a member it cannot read", async () => {
+    for (const field of ["attributes", "iswcs", "relations"]) {
       const msg = `MusicBrainz returned an unreadable ${field} list`;
       await expect(lookupBody({ ...lemonJson(), [field]: undefined })).rejects.toThrow(msg);
       await expect(lookupBody({ ...lemonJson(), [field]: {} })).rejects.toThrow(msg);
@@ -192,6 +192,13 @@ describe("lookupWork", () => {
       "MusicBrainz returned an unreadable attributes list",
     );
     await expect(lookupBody({ ...lemonJson(), iswcs: ["T-924.390.287-6", 1] })).rejects.toThrow("MusicBrainz returned an unreadable iswcs list");
+    const relations = lemonJson().relations as unknown[];
+    await expect(lookupBody({ ...lemonJson(), relations: [...relations, null] })).rejects.toThrow("MusicBrainz returned an unreadable relations list");
+  });
+
+  it("accepts an empty relation list", async () => {
+    const w = await lookupBody({ ...lemonJson(), relations: [] });
+    expect(w.relations).toEqual([]);
   });
 
   it("accepts empty ISWC and attribute lists", async () => {

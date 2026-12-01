@@ -238,7 +238,8 @@
     const j = json;
     const readable = [
       ["iswcs", (v) => typeof v === "string"],
-      ["attributes", isJson]
+      ["attributes", isJson],
+      ["relations", isJson]
     ];
     for (const [field, member] of readable) {
       const list = j[field];
