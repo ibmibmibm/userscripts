@@ -8,5 +8,5 @@
     "noEmit": true,
     "types": ["vitest/globals"]
   },
-  "include": ["scripts/*/src", "scripts/*/test"]
+  "include": ["scripts/*/src", "scripts/*/test", "test"]
 }
