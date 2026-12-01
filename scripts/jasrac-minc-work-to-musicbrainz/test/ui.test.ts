@@ -241,6 +241,27 @@ describe("enhancePage", () => {
     expect(q<HTMLButtonElement>(panel, "update").textContent).toBe('Update "FRESH"');
   });
 
+  it("drops a search result that arrives after the host page removed the panel", async () => {
+    const doc = jwidDocument("jwid-70342415");
+    const pending: ((hits: WorkHit[]) => void)[] = [];
+    const lookups: string[] = [];
+    const { d } = deps({
+      searchByIswc: () => new Promise<WorkHit[]>((r) => pending.push(r)),
+      lookupWork: async (mbid) => {
+        lookups.push(mbid);
+        return lemonWork();
+      },
+    });
+    const panel = enhancePage(doc, parseJwid(doc)!, d);
+    q<HTMLButtonElement>(panel, "search-iswc").click();
+    panel.remove();
+    pending[0]([lemonHit()]);
+    await settle();
+    expect(lookups).toEqual([]);
+    expect(q(panel, "picker").childElementCount).toBe(0);
+    expect(q(panel, "status").textContent).toBe("Searching MusicBrainz by ISWC…");
+  });
+
   it("creates with a seeded URL and shows a link when the popup is blocked", () => {
     const doc = mincDocument("minc-25707965-N00913658");
     const { d, opened } = deps({ open: () => null });

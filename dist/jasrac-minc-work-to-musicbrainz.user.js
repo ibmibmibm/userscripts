@@ -26,15 +26,14 @@
   var defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
   function createScheduler(opts = {}) {
     const spacing = opts.spacing ?? MB_REQUEST_SPACING_MS;
-    const now = opts.now ?? (() => Date.now());
+    const now = opts.now ?? (() => performance.now());
     const sleep = opts.sleep ?? defaultSleep;
     let last = -Infinity;
     let queue = Promise.resolve();
     return {
       wait() {
         const turn = queue.then(async () => {
-          const delay = last + spacing - now();
-          if (delay > 0) await sleep(delay);
+          for (let delay = last + spacing - now(); delay > 0; delay = last + spacing - now()) await sleep(delay);
           last = now();
         });
         queue = turn.catch(() => {
@@ -739,14 +738,14 @@
       setStatus("Loading work…");
       deps.lookupWork(mbid).then(
         (work) => {
-          if (seq !== state.seq) return;
+          if (seq !== state.seq || !panel.isConnected) return;
           state.work = work;
           state.diff = diffWork(info, state.seeds, state.kind, work);
           setStatus("");
           renderDiff();
         },
         (err) => {
-          if (seq !== state.seq) return;
+          if (seq !== state.seq || !panel.isConnected) return;
           if (err instanceof MbNotFound) setStatus("Work not found");
           else setStatus(err instanceof Error ? err.message : String(err), runLookup);
         }
@@ -785,7 +784,7 @@
       p.then(
         (hits) => {
           state.searching = false;
-          if (seq !== state.seq) return;
+          if (seq !== state.seq || !panel.isConnected) return;
           state.hits = hits;
           if (hits.length === 0) {
             setStatus(kind === "iswc" ? "No work with this ISWC" : "No work with this title");
@@ -798,7 +797,7 @@
         },
         (err) => {
           state.searching = false;
-          if (seq !== state.seq) return;
+          if (seq !== state.seq || !panel.isConnected) return;
           setStatus(err instanceof Error ? err.message : String(err), () => runSearch(kind));
         }
       );
@@ -869,6 +868,22 @@
     enhancePage(doc, info, deps);
     return "added";
   }
+  var RECHECK_DELAY_MS = 1e3;
+  function watch(doc, site, deps) {
+    let pending = false;
+    const check = () => {
+      pending = false;
+      enhance(doc, site, deps);
+    };
+    check();
+    const observer = new doc.defaultView.MutationObserver(() => {
+      if (pending || doc.querySelector(`.${MARKER}`)) return;
+      pending = true;
+      setTimeout(check, RECHECK_DELAY_MS);
+    });
+    observer.observe(doc.body, { childList: true, subtree: true });
+    return observer;
+  }
   function start(site) {
     const deps = {
       version: VERSION,
@@ -882,7 +897,7 @@
         return w;
       }
     };
-    setInterval(() => enhance(document, site, deps), 1e3);
+    watch(document, site, deps);
   }
   if (typeof window !== "undefined" && typeof document !== "undefined") {
     const site = siteOf(window.location.hostname);

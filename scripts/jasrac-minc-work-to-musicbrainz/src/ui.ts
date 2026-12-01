@@ -191,6 +191,7 @@ export function enhancePage(doc: Document, info: WorkInfo, deps: UiDeps): HTMLEl
     }
   };
 
+  // A result for a panel that the host page removed is dropped, so it starts no further request.
   const runLookup = () => {
     const mbid = state.target;
     if (!mbid) return;
@@ -201,14 +202,14 @@ export function enhancePage(doc: Document, info: WorkInfo, deps: UiDeps): HTMLEl
     setStatus("Loading work…");
     deps.lookupWork(mbid).then(
       (work) => {
-        if (seq !== state.seq) return;
+        if (seq !== state.seq || !panel.isConnected) return;
         state.work = work;
         state.diff = diffWork(info, state.seeds, state.kind, work);
         setStatus("");
         renderDiff();
       },
       (err: unknown) => {
-        if (seq !== state.seq) return;
+        if (seq !== state.seq || !panel.isConnected) return;
         if (err instanceof MbNotFound) setStatus("Work not found");
         else setStatus(err instanceof Error ? err.message : String(err), runLookup);
       },
@@ -250,7 +251,7 @@ export function enhancePage(doc: Document, info: WorkInfo, deps: UiDeps): HTMLEl
     p.then(
       (hits) => {
         state.searching = false;
-        if (seq !== state.seq) return;
+        if (seq !== state.seq || !panel.isConnected) return;
         state.hits = hits;
         if (hits.length === 0) {
           setStatus(kind === "iswc" ? "No work with this ISWC" : "No work with this title");
@@ -263,7 +264,7 @@ export function enhancePage(doc: Document, info: WorkInfo, deps: UiDeps): HTMLEl
       },
       (err: unknown) => {
         state.searching = false;
-        if (seq !== state.seq) return;
+        if (seq !== state.seq || !panel.isConnected) return;
         setStatus(err instanceof Error ? err.message : String(err), () => runSearch(kind));
       },
     );
