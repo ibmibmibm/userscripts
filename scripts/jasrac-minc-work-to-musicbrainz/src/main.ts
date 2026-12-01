@@ -15,20 +15,6 @@ export function siteOf(hostname: string): Site | null {
 
 const warned = new WeakSet<Document>();
 
-export function enhance(doc: Document, site: Site, deps: UiDeps): "added" | "present" | "none" {
-  if (doc.querySelector(`.${MARKER}`)) return "present";
-  const info = site === "jwid" ? parseJwid(doc) : parseMinc(doc);
-  if (!info) {
-    if (!warned.has(doc)) {
-      warned.add(doc);
-      console.warn(`[${MARKER}] no work found on this ${site} page`);
-    }
-    return "none";
-  }
-  enhancePage(doc, info, deps);
-  return "added";
-}
-
 /** Wait after a page change before reading the work again, so a burst of changes costs one parse. */
 export const RECHECK_DELAY_MS = 1000;
 

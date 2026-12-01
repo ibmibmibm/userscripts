@@ -1,4 +1,4 @@
-import { enhance, productionDeps, RECHECK_DELAY_MS, siteOf, watch } from "../src/main";
+import { productionDeps, RECHECK_DELAY_MS, siteOf, watch } from "../src/main";
 import { createRequestQueue } from "../../../lib/musicbrainz-queue";
 import { lookupWork, searchByTitle } from "../src/musicbrainz";
 import type { UiDeps } from "../src/ui";
@@ -22,37 +22,32 @@ describe("siteOf", () => {
   });
 });
 
-describe("enhance", () => {
-  it("adds one panel to a J-WID page and never a second", () => {
-    const doc = jwidDocument("jwid-70342415");
-    expect(enhance(doc, "jwid", deps)).toBe("added");
-    expect(enhance(doc, "jwid", deps)).toBe("present");
-    expect(doc.querySelectorAll(".jasrac-minc-mb").length).toBe(1);
-  });
-
-  it("adds one panel to a minc page", () => {
-    const doc = mincDocument("minc-25707965-N00913658");
-    expect(enhance(doc, "minc", deps)).toBe("added");
-    expect(enhance(doc, "minc", deps)).toBe("present");
-    expect(doc.querySelectorAll(".jasrac-minc-mb").length).toBe(1);
-  });
-
-  it("returns none and warns once when the page has no work", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const doc = emptyDocument("https://www2.jasrac.or.jp/eJwid/main?trxID=F20101");
-    expect(enhance(doc, "jwid", deps)).toBe("none");
-    expect(enhance(doc, "jwid", deps)).toBe("none");
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0][0]).toContain("jwid");
-    warn.mockRestore();
-  });
-});
-
 describe("watch", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
   const flush = () => vi.advanceTimersByTimeAsync(0);
+
+  it.each([
+    ["jwid", () => jwidDocument("jwid-70342415")],
+    ["minc", () => mincDocument("minc-25707965-N00913658")],
+  ] as const)("adds one panel to a %s page", (site, load) => {
+    const doc = load();
+    const observer = watch(doc, site, deps);
+    expect(doc.querySelectorAll(".jasrac-minc-mb").length).toBe(1);
+    observer.disconnect();
+  });
+
+  it("adds no panel and warns once when the page has no work", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const doc = emptyDocument("https://www2.jasrac.or.jp/eJwid/main?trxID=F20101");
+    watch(doc, "jwid", deps).disconnect();
+    watch(doc, "jwid", deps).disconnect();
+    expect(doc.querySelector(".jasrac-minc-mb")).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toContain("jwid");
+    warn.mockRestore();
+  });
 
   it.each([
     ["jwid", () => jwidDocument("jwid-70342415")],
