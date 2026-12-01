@@ -1,4 +1,4 @@
-import { enhance, RECHECK_DELAY_MS, siteOf, watch } from "../src/main";
+import { enhance, productionDeps, RECHECK_DELAY_MS, siteOf, watch } from "../src/main";
 import { createRequestQueue } from "../../../lib/musicbrainz-queue";
 import { lookupWork } from "../src/musicbrainz";
 import type { UiDeps } from "../src/ui";
@@ -200,5 +200,24 @@ describe("watch", () => {
     expect(doc.querySelectorAll(".jasrac-minc-mb").length).toBe(1);
     observer.disconnect();
     warn.mockRestore();
+  });
+});
+
+describe("productionDeps", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("passes the abort signal of a lookup on to the request", async () => {
+    const sent: (AbortSignal | null | undefined)[] = [];
+    vi.stubGlobal("fetch", (_input: RequestInfo | URL, init?: RequestInit) => {
+      sent.push(init?.signal);
+      return new Promise<Response>(() => {});
+    });
+    const lookup = new AbortController();
+    const done = productionDeps().lookupWork("d69ecd96-bb2c-461f-9762-29102d2b50a1", lookup.signal);
+    done.catch(() => {});
+    await vi.waitFor(() => expect(sent.length).toBe(1));
+    expect(sent[0]!.aborted).toBe(false);
+    lookup.abort();
+    expect(sent[0]!.aborted).toBe(true);
   });
 });

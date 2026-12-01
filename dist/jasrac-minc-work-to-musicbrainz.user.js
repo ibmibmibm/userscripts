@@ -994,12 +994,12 @@
     observer.observe(doc.body, { childList: true, characterData: true, subtree: true });
     return observer;
   }
-  function start(site) {
-    const deps = {
+  function productionDeps() {
+    return {
       version: VERSION,
       searchByIswc: (iswc) => searchByIswc(iswc),
       searchByTitle: (title) => searchByTitle(title),
-      lookupWork: (mbid) => lookupWork(mbid),
+      lookupWork: (mbid, signal) => lookupWork(mbid, { signal }),
       // Contract: returns null only when the browser blocked the popup.
       open: (url) => {
         const w = window.open(url, "_blank");
@@ -1007,7 +1007,9 @@
         return w;
       }
     };
-    watch(document, site, deps);
+  }
+  function start(site) {
+    watch(document, site, productionDeps());
   }
   if (typeof window !== "undefined" && typeof document !== "undefined") {
     const site = siteOf(window.location.hostname);

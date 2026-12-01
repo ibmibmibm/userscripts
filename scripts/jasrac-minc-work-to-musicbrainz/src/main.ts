@@ -88,12 +88,13 @@ export function watch(doc: Document, site: Site, deps: UiDeps): MutationObserver
   return observer;
 }
 
-function start(site: Site): void {
-  const deps: UiDeps = {
+/** The dependencies of the panel on a real page: the MusicBrainz requests and window.open. */
+export function productionDeps(): UiDeps {
+  return {
     version: VERSION,
     searchByIswc: (iswc) => searchByIswc(iswc),
     searchByTitle: (title) => searchByTitle(title),
-    lookupWork: (mbid) => lookupWork(mbid),
+    lookupWork: (mbid, signal) => lookupWork(mbid, { signal }),
     // Contract: returns null only when the browser blocked the popup.
     open: (url) => {
       const w = window.open(url, "_blank");
@@ -101,7 +102,10 @@ function start(site: Site): void {
       return w;
     },
   };
-  watch(document, site, deps);
+}
+
+function start(site: Site): void {
+  watch(document, site, productionDeps());
 }
 
 if (typeof window !== "undefined" && typeof document !== "undefined") {
