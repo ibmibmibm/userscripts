@@ -885,8 +885,8 @@
     const renderPicker = () => {
       picker.textContent = "";
       for (const h of state.hits) {
+        const row = el(doc, "div", "hit");
         const label = el(doc, "label");
-        label.style.display = "block";
         const radio = el(doc, "input");
         radio.type = "radio";
         radio.name = `${MARKER}-hit`;
@@ -903,8 +903,9 @@
         link.target = "_blank";
         link.textContent = h.mbid.slice(0, 8);
         const desc = [h.title, h.type, h.disambiguation, h.writers, h.iswcs.join(", ")].filter((s) => s).join(" · ");
-        label.append(radio, " ", desc, " ", link);
-        picker.appendChild(label);
+        label.append(radio, " ", desc);
+        row.append(label, " ", link);
+        picker.appendChild(row);
       }
     };
     const cancelLookup = () => {

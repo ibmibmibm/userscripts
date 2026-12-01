@@ -148,6 +148,39 @@ describe("enhancePage", () => {
     expect(q(panel, "picker").textContent).toContain("Lemon (2)");
   });
 
+  it("puts the MusicBrainz link of a result next to its label, not inside it", async () => {
+    const doc = jwidDocument("jwid-70342415");
+    const lookups: string[] = [];
+    const other = { ...lemonHit(), mbid: "22222222-2222-4222-8222-222222222222", title: "Lemon (2)" };
+    const { d } = deps({
+      searchByTitle: async () => [lemonHit(), other],
+      lookupWork: async (mbid) => {
+        lookups.push(mbid);
+        return lemonWork();
+      },
+    });
+    const panel = enhancePage(doc, parseJwid(doc)!, d).element;
+    q<HTMLButtonElement>(panel, "search").click();
+    await settle();
+    const labels = q(panel, "picker").querySelectorAll("label");
+    expect(labels.length).toBe(2);
+    const label = labels[1];
+    const radio = label.querySelector<HTMLInputElement>("input[type=radio]")!;
+    expect(radio.labels?.length).toBe(1);
+    expect(label.textContent).toContain("Lemon (2)");
+    expect(label.querySelector("a") === null).toBe(true);
+    const link = q(panel, "picker").querySelector<HTMLAnchorElement>(`a[href="https://musicbrainz.org/work/${other.mbid}"]`)!;
+    expect(link === null).toBe(false);
+    expect(label.contains(link)).toBe(false);
+    expect(link.closest("label") === null).toBe(true);
+    expect(link.parentElement === label.parentElement).toBe(true);
+    expect(link.target).toBe("_blank");
+    label.click();
+    await settle();
+    expect(radio.checked).toBe(true);
+    expect(lookups).toEqual([other.mbid]);
+  });
+
   it("clears a selected target when a title search starts", async () => {
     const doc = jwidDocument("jwid-70342415");
     const { d } = deps({ searchByIswc: async () => [lemonHit()], searchByTitle: async () => [lemonHit()] });
