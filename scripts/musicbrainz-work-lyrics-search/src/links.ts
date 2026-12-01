@@ -46,7 +46,15 @@ export function linkKey(url: string): string {
   return `${scheme}${host}${path}${query}${u.hash}`;
 }
 
-/** The links in the external links editor at the time of the call: saved links and typed inputs. */
+/**
+ * The last url input. MusicBrainz keeps one empty input at the end of the editor for a new link and
+ * adds another one once it takes a URL typed there, so text in this input is a draft, not a link.
+ */
+function draftInput(doc: Document): HTMLInputElement | undefined {
+  return urlInputs(doc).at(-1);
+}
+
+/** The links in the external links editor at the time of the call: saved links and typed link rows. */
 export interface LinkSet {
   /** True when the editor holds the URL in any form it cleans it into; addLink compares the same way. */
   has(url: string): boolean;
@@ -54,7 +62,8 @@ export interface LinkSet {
 
 /**
  * Reads the editor once, so the rows of one search result list are checked against one read.
- * A link the user adds or removes later shows only in a new read.
+ * A link the user adds or removes later shows only in a new read. A draft in the last url input is
+ * not a link the editor has taken, so it is left out.
  */
 export function readLinks(doc: Document): LinkSet {
   const keys = new Set<string>();
@@ -62,7 +71,7 @@ export function readLinks(doc: Document): LinkSet {
     if (url.trim()) keys.add(linkKey(url));
   };
   for (const a of linkAnchors(doc)) add(a.getAttribute("href") ?? "");
-  for (const input of urlInputs(doc)) add(input.value);
+  for (const input of urlInputs(doc).slice(0, -1)) add(input.value);
   return { has: (url) => keys.has(linkKey(url)) };
 }
 
@@ -73,6 +82,12 @@ export function readLinks(doc: Document): LinkSet {
 export function hasLink(doc: Document, url: string): boolean {
   return readLinks(doc).has(url);
 }
+
+/**
+ * What addLink did: the editor took the URL; the URL is still a draft in the editor's empty input
+ * after the wait; or nothing was written, or the user changed the draft meanwhile.
+ */
+export type AddResult = "added" | "unconfirmed" | "failed";
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -88,17 +103,22 @@ const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
  * Success is tied to the URL we wrote: a new link to that URL, or the typed input still holding it
  * next to a new empty input the editor added. A new link to another URL proves nothing, and the URL
  * in the input alone is our own write. The editor is read once more after the last wait.
+ *
+ * When the draft input still holds the same URL from an earlier unconfirmed attempt, the events are
+ * fired again on the text as it is. A draft holding other text belongs to the user and is not touched.
  */
-export async function addLink(doc: Document, url: string, sleep: (ms: number) => Promise<void> = defaultSleep): Promise<boolean> {
+export async function addLink(doc: Document, url: string, sleep: (ms: number) => Promise<void> = defaultSleep): Promise<AddResult> {
   const win = doc.defaultView;
   const before = new Set(urlInputs(doc));
-  const input = Array.from(before).find((i) => i.value === "");
-  if (!win || !input) return false;
-  const setter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value")?.set;
-  if (!setter) return false;
+  const input = draftInput(doc);
+  if (!win || !input) return "failed";
   const key = linkKey(url);
+  const ours = (): boolean => input.isConnected && input.value !== "" && linkKey(input.value) === key;
+  if (input.value !== "" && !ours()) return "failed";
+  const setter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value")?.set;
+  if (!setter) return "failed";
   const oldLinks = new Set(linkAnchors(doc));
-  setter.call(input, url);
+  if (input.value === "") setter.call(input, url);
   input.dispatchEvent(new win.Event("input", { bubbles: true }));
   input.dispatchEvent(new win.Event("focusout", { bubbles: true }));
   const taken = (): boolean => {
@@ -109,8 +129,9 @@ export async function addLink(doc: Document, url: string, sleep: (ms: number) =>
     return linked || typed;
   };
   for (let i = 0; i < 10; i++) {
-    if (taken()) return true;
+    if (taken()) return "added";
     await sleep(100);
   }
-  return taken();
+  if (taken()) return "added";
+  return ours() && draftInput(doc) === input ? "unconfirmed" : "failed";
 }

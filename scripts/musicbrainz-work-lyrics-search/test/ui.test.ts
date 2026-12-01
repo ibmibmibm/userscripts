@@ -54,7 +54,7 @@ function deps(over: Partial<UiDeps> = {}) {
     readLinks: () => ({ has: () => false }),
     addLink: async (url) => {
       added.push(url);
-      return true;
+      return "added";
     },
     ...over,
   };
@@ -528,7 +528,7 @@ describe("enhancePage", () => {
     const doc = editDocument();
     const editor = doc.querySelector<HTMLInputElement>("#external-links-editor input[type=url]")!;
     // The real addLink types into the external links editor, which takes the focus.
-    const { d } = deps({ addLink: async () => (editor.focus(), true) });
+    const { d } = deps({ addLink: async () => (editor.focus(), "added") });
     const panel = enhancePage(doc, editInfo, d)!;
     await settle();
     q<HTMLButtonElement>(panel, "search").click();
@@ -543,7 +543,7 @@ describe("enhancePage", () => {
   });
 
   it("leaves the focus where the user moved it while Add waited", async () => {
-    for (const result of [true, false]) {
+    for (const result of ["added", "failed"] as const) {
       const doc = editDocument();
       let panel!: HTMLElement;
       const { d } = deps({ addLink: async () => (q<HTMLInputElement>(panel, "title").focus(), result) });
@@ -562,7 +562,7 @@ describe("enhancePage", () => {
 
   it("gives the focus back to Add when a failed Add left it nowhere", async () => {
     const doc = editDocument();
-    const { d } = deps({ addLink: async () => ((doc.activeElement as HTMLElement | null)?.blur(), false) });
+    const { d } = deps({ addLink: async () => ((doc.activeElement as HTMLElement | null)?.blur(), "failed") });
     const panel = enhancePage(doc, editInfo, d)!;
     await settle();
     q<HTMLButtonElement>(panel, "search").click();
@@ -579,7 +579,7 @@ describe("enhancePage", () => {
     const doc = editDocument();
     const editor = doc.createElement("input");
     doc.body.appendChild(editor);
-    const { d } = deps({ addLink: async () => (editor.focus(), true) });
+    const { d } = deps({ addLink: async () => (editor.focus(), "added") });
     const panel = enhancePage(doc, editInfo, d)!;
     await settle();
     q<HTMLButtonElement>(panel, "search").click();
@@ -606,9 +606,26 @@ describe("enhancePage", () => {
     expect(q(row, "added").textContent).toBe("added");
   });
 
+  it("reports an unconfirmed Add and keeps the button", async () => {
+    const doc = editDocument();
+    const { d } = deps({ addLink: async () => "unconfirmed" });
+    const panel = enhancePage(doc, editInfo, d)!;
+    await settle();
+    q<HTMLButtonElement>(panel, "search").click();
+    await settle();
+    const row = qa(panel.querySelector(`.${MARKER}-site[data-site="a"]`)!, "row")[0];
+    q<HTMLButtonElement>(row, "add").click();
+    await settle();
+    expect(q(panel, "status").textContent).toBe(
+      "Not confirmed: https://a.invalid/2 is still a draft in the external links editor, click Add to try again",
+    );
+    expect(q<HTMLButtonElement>(row, "add").disabled).toBe(false);
+    expect(row.querySelector(`.${MARKER}-added`)).toBeNull();
+  });
+
   it("reports when adding fails and keeps the button", async () => {
     const doc = editDocument();
-    const { d } = deps({ addLink: async () => false });
+    const { d } = deps({ addLink: async () => "failed" });
     const panel = enhancePage(doc, editInfo, d)!;
     await settle();
     q<HTMLButtonElement>(panel, "search").click();

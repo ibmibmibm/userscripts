@@ -112,26 +112,31 @@
     }
     return `${scheme}${host}${path}${query}${u.hash}`;
   }
+  function draftInput(doc) {
+    return urlInputs(doc).at(-1);
+  }
   function readLinks(doc) {
     const keys = /* @__PURE__ */ new Set();
     const add = (url) => {
       if (url.trim()) keys.add(linkKey(url));
     };
     for (const a of linkAnchors(doc)) add(a.getAttribute("href") ?? "");
-    for (const input of urlInputs(doc)) add(input.value);
+    for (const input of urlInputs(doc).slice(0, -1)) add(input.value);
     return { has: (url) => keys.has(linkKey(url)) };
   }
   var defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
   async function addLink(doc, url, sleep = defaultSleep) {
     const win = doc.defaultView;
     const before = new Set(urlInputs(doc));
-    const input = Array.from(before).find((i) => i.value === "");
-    if (!win || !input) return false;
-    const setter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value")?.set;
-    if (!setter) return false;
+    const input = draftInput(doc);
+    if (!win || !input) return "failed";
     const key = linkKey(url);
+    const ours = () => input.isConnected && input.value !== "" && linkKey(input.value) === key;
+    if (input.value !== "" && !ours()) return "failed";
+    const setter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value")?.set;
+    if (!setter) return "failed";
     const oldLinks = new Set(linkAnchors(doc));
-    setter.call(input, url);
+    if (input.value === "") setter.call(input, url);
     input.dispatchEvent(new win.Event("input", { bubbles: true }));
     input.dispatchEvent(new win.Event("focusout", { bubbles: true }));
     const taken = () => {
@@ -142,10 +147,11 @@
       return linked || typed;
     };
     for (let i = 0; i < 10; i++) {
-      if (taken()) return true;
+      if (taken()) return "added";
       await sleep(100);
     }
-    return taken();
+    if (taken()) return "added";
+    return ours() && draftInput(doc) === input ? "unconfirmed" : "failed";
   }
 
   // lib/timeout-signal.ts
@@ -845,17 +851,17 @@ fieldset.${MARKER} .${MARKER}-rows {
           const hadFocus = doc.activeElement === add;
           add.disabled = true;
           status.textContent = "";
-          const ok = deps.readLinks().has(scored.row.url) || await deps.addLink(scored.row.url);
+          const result = deps.readLinks().has(scored.row.url) ? "added" : await deps.addLink(scored.row.url);
           const now = doc.activeElement;
           const giveBack = hadFocus && (now === add || now === null || now === doc.body || inLinksEditor(now));
-          if (ok) {
+          if (result === "added") {
             const done = el(doc, "span", "added", "added");
             done.tabIndex = -1;
             add.replaceWith(done);
             status.textContent = `Added ${scored.row.url}`;
             if (giveBack) done.focus();
           } else {
-            status.textContent = "Could not add, paste the URL by hand";
+            status.textContent = result === "unconfirmed" ? `Not confirmed: ${scored.row.url} is still a draft in the external links editor, click Add to try again` : "Could not add, paste the URL by hand";
             add.disabled = false;
             if (giveBack) add.focus();
           }

@@ -1,4 +1,4 @@
-import { inLinksEditor, type LinkSet } from "./links";
+import { type AddResult, inLinksEditor, type LinkSet } from "./links";
 import { searchQuery } from "./query";
 import { rankRows } from "./rank";
 import { MUSIXMATCH_SEARCH } from "./sites";
@@ -15,8 +15,8 @@ export interface UiDeps {
   lookupPeople: (mbid: string, onWork: (credits: WorkCredits) => void) => Promise<WorkPeople>;
   /** Reads the external links editor once; the set tells whether it already holds a URL. */
   readLinks: () => LinkSet;
-  /** Writes the URL into the external links editor; false when the editor did not react. */
-  addLink: (url: string) => Promise<boolean>;
+  /** Writes the URL into the external links editor; "unconfirmed" when it stays a draft there. */
+  addLink: (url: string) => Promise<AddResult>;
 }
 
 const LABELS: Record<Field, string> = { title: "Title", artist: "Artist", lyricist: "Lyricist", composer: "Composer" };
@@ -238,17 +238,20 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
         add.disabled = true;
         status.textContent = "";
         // The user may have added the link by hand since the results appeared, so read the editor again.
-        const ok = deps.readLinks().has(scored.row.url) || (await deps.addLink(scored.row.url));
+        const result = deps.readLinks().has(scored.row.url) ? "added" : await deps.addLink(scored.row.url);
         const now = doc.activeElement;
         const giveBack = hadFocus && (now === add || now === null || now === doc.body || inLinksEditor(now));
-        if (ok) {
+        if (result === "added") {
           const done = el(doc, "span", "added", "added");
           done.tabIndex = -1;
           add.replaceWith(done);
           status.textContent = `Added ${scored.row.url}`;
           if (giveBack) done.focus();
         } else {
-          status.textContent = "Could not add, paste the URL by hand";
+          status.textContent =
+            result === "unconfirmed"
+              ? `Not confirmed: ${scored.row.url} is still a draft in the external links editor, click Add to try again`
+              : "Could not add, paste the URL by hand";
           add.disabled = false;
           if (giveBack) add.focus();
         }

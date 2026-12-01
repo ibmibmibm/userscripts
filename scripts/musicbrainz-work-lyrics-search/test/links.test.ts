@@ -38,9 +38,11 @@ function addAnchor(doc: Document, href: string): void {
 }
 
 describe("readLinks", () => {
-  it("holds link hrefs and non-empty url inputs, with or without a trailing slash on the path", () => {
+  it("holds link hrefs and non-empty url inputs of link rows, with or without a trailing slash on the path", () => {
     const doc = editDocument();
-    doc.querySelector<HTMLInputElement>("#external-links-editor input[type=url]")!.value = "https://typed.invalid/x/";
+    const input = doc.querySelector<HTMLInputElement>("#external-links-editor input[type=url]")!;
+    input.closest("tbody")!.appendChild(input.closest("tr")!.cloneNode(true));
+    input.value = "https://typed.invalid/x/";
     const links = readLinks(doc);
     expect(links.has(JL)).toBe(true);
     expect(links.has("https://www.uta-net.com/song/96028")).toBe(true);
@@ -50,6 +52,12 @@ describe("readLinks", () => {
     expect(hasLink(doc, JL)).toBe(true);
     expect(hasLink(doc, "https://www.uta-net.com/song/96028/")).toBe(true);
     expect(readLinks(emptyDocument()).has(JL)).toBe(false);
+  });
+
+  it("does not hold a draft in the last url input, the one the editor keeps empty for a new link", () => {
+    const doc = editDocument();
+    doc.querySelector<HTMLInputElement>("#external-links-editor input[type=url]")!.value = "https://typed.invalid/x/";
+    expect(hasLink(doc, "https://typed.invalid/x")).toBe(false);
   });
 
   it("keeps the query and the fragment as they are", () => {
@@ -86,7 +94,7 @@ describe("addLink", () => {
   it("writes the URL into the empty input, fires input, and resolves true when the editor reacts", async () => {
     const doc = editDocument();
     reactLikeEditor(doc);
-    await expect(addLink(doc, NEW, async () => {})).resolves.toBe(true);
+    await expect(addLink(doc, NEW, async () => {})).resolves.toBe("added");
     const inputs = Array.from(doc.querySelectorAll<HTMLInputElement>("#external-links-editor input[type=url]")).map((i) => i.value);
     expect(inputs).toEqual([NEW, ""]);
     expect(hasLink(doc, NEW)).toBe(true);
@@ -95,7 +103,7 @@ describe("addLink", () => {
   it("fires focus out, so an editor that turns the input into a link takes the URL", async () => {
     const doc = editDocument();
     committingEditor(doc);
-    await expect(addLink(doc, NEW, async () => {})).resolves.toBe(true);
+    await expect(addLink(doc, NEW, async () => {})).resolves.toBe("added");
     const hrefs = Array.from(doc.querySelectorAll("#external-links-editor a.url")).map((a) => a.getAttribute("href"));
     expect(hrefs).toContain(NEW);
     const inputs = Array.from(doc.querySelectorAll<HTMLInputElement>("#external-links-editor input[type=url]")).map((i) => i.value);
@@ -106,7 +114,7 @@ describe("addLink", () => {
   it("does not count a link that is another URL after cleaning as taken", async () => {
     const doc = editDocument();
     committingEditor(doc, (url) => url.replace("https://utaten.com/lyric/", "https://utaten.com/lyric/x/"));
-    await expect(addLink(doc, NEW, async () => {})).resolves.toBe(false);
+    await expect(addLink(doc, NEW, async () => {})).resolves.toBe("failed");
   });
 
   it("accepts the URL the editor reformatted in the row it wrote", async () => {
@@ -119,14 +127,14 @@ describe("addLink", () => {
     ]) {
       const doc = editDocument();
       committingEditor(doc, () => cleaned);
-      await expect(addLink(doc, url, async () => {})).resolves.toBe(true);
+      await expect(addLink(doc, url, async () => {})).resolves.toBe("added");
     }
   });
 
   it("does not count a link whose query lost a trailing slash as taken", async () => {
     const doc = editDocument();
     committingEditor(doc, () => "https://x.invalid/p?id=a");
-    await expect(addLink(doc, "https://x.invalid/p?id=a/", async () => {})).resolves.toBe(false);
+    await expect(addLink(doc, "https://x.invalid/p?id=a/", async () => {})).resolves.toBe("failed");
   });
 
   it("does not count an unrelated new link next to an emptied input as taken", async () => {
@@ -139,7 +147,7 @@ describe("addLink", () => {
       a.setAttribute("href", "https://example.invalid/other");
       input.closest("tbody")!.appendChild(a);
     });
-    await expect(addLink(doc, NEW, async () => {})).resolves.toBe(false);
+    await expect(addLink(doc, NEW, async () => {})).resolves.toBe("failed");
   });
 
   it("reads the editor once more after the last wait", async () => {
@@ -151,28 +159,54 @@ describe("addLink", () => {
       reactLikeEditor(doc);
       input.dispatchEvent(new doc.defaultView!.Event("input", { bubbles: true }));
     };
-    await expect(addLink(doc, NEW, sleep)).resolves.toBe(true);
+    await expect(addLink(doc, NEW, sleep)).resolves.toBe("added");
     expect(waited).toBe(10);
   });
 
-  it("resolves false when the editor does not react or is missing", async () => {
+  it("reports a URL the editor did not take as an unconfirmed draft, and fails when the editor is missing", async () => {
     let waited = 0;
-    await expect(addLink(editDocument(), NEW, async () => void waited++)).resolves.toBe(false);
+    const doc = editDocument();
+    await expect(addLink(doc, NEW, async () => void waited++)).resolves.toBe("unconfirmed");
     expect(waited).toBe(10);
-    await expect(addLink(emptyDocument(), NEW, async () => {})).resolves.toBe(false);
+    expect(hasLink(doc, NEW)).toBe(false);
+    await expect(addLink(emptyDocument(), NEW, async () => {})).resolves.toBe("failed");
   });
 
-  it("resolves false when two empty inputs were there before and the editor ignores both events", async () => {
+  it("does not count two empty inputs that were there before as taken", async () => {
     const doc = editDocument();
     const input = doc.querySelector<HTMLInputElement>("#external-links-editor input[type=url]")!;
     input.closest("tbody")!.appendChild(input.closest("tr")!.cloneNode(true));
     expect(doc.querySelectorAll("#external-links-editor input[type=url]").length).toBe(2);
-    await expect(addLink(doc, NEW, async () => {})).resolves.toBe(false);
+    await expect(addLink(doc, NEW, async () => {})).resolves.toBe("unconfirmed");
+  });
+
+  it("retries an unconfirmed draft of the same URL without rewriting it, and never reports it added untaken", async () => {
+    const doc = editDocument();
+    const draft = doc.querySelector<HTMLInputElement>("#external-links-editor input[type=url]")!;
+    const typed = "http://utaten.com/lyric/sa18020902";
+    await expect(addLink(doc, typed, async () => {})).resolves.toBe("unconfirmed");
+    await expect(addLink(doc, NEW, async () => {})).resolves.toBe("unconfirmed");
+    expect(draft.value).toBe(typed);
+    committingEditor(doc);
+    await expect(addLink(doc, NEW, async () => {})).resolves.toBe("added");
+    expect(hasLink(doc, NEW)).toBe(true);
+  });
+
+  it("leaves a draft the user edited alone", async () => {
+    const doc = editDocument();
+    const draft = doc.querySelector<HTMLInputElement>("#external-links-editor input[type=url]")!;
+    const edit = async () => {
+      draft.value = "https://user.invalid/x";
+    };
+    await expect(addLink(doc, NEW, edit)).resolves.toBe("failed");
+    expect(draft.value).toBe("https://user.invalid/x");
+    await expect(addLink(doc, NEW, async () => {})).resolves.toBe("failed");
+    expect(draft.value).toBe("https://user.invalid/x");
   });
 
   it("works on the create page fixture", async () => {
     const doc = createDocument();
     committingEditor(doc);
-    await expect(addLink(doc, NEW, async () => {})).resolves.toBe(true);
+    await expect(addLink(doc, NEW, async () => {})).resolves.toBe("added");
   });
 });

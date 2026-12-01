@@ -9,7 +9,7 @@ const deps: UiDeps = {
   fetchText: async () => "",
   lookupPeople: async () => ({ artist: "", lyricist: "", composer: "" }),
   readLinks: () => ({ has: () => false }),
-  addLink: async () => false,
+  addLink: async () => "failed" as const,
 };
 
 describe("pageInfo", () => {
