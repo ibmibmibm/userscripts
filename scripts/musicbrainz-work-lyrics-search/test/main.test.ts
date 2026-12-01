@@ -1,4 +1,4 @@
-import { enhance, pageInfo } from "../src/main";
+import { enhance, mountWhenReady, pageInfo } from "../src/main";
 import type { UiDeps } from "../src/ui";
 import { createDocument, editDocument, emptyDocument } from "./helpers";
 
@@ -37,5 +37,42 @@ describe("enhance", () => {
     doc.querySelector("#external-links-editor")!.remove();
     expect(enhance(doc, deps)).toBe("none");
     expect(enhance(emptyDocument("https://musicbrainz.org/work/create"), deps)).toBe("none");
+  });
+});
+
+describe("mountWhenReady", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("adds the panel once the editor appears and then stops polling", () => {
+    vi.useFakeTimers();
+    const doc = editDocument();
+    const editor = doc.querySelector("#external-links-editor")!;
+    const parent = editor.parentNode!;
+    editor.remove();
+    mountWhenReady(doc, deps, 5);
+    vi.advanceTimersByTime(2000);
+    expect(doc.querySelector(".mb-lyrics")).toBeNull();
+    parent.appendChild(editor);
+    vi.advanceTimersByTime(1000);
+    expect(doc.querySelectorAll(".mb-lyrics").length).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("gives up after the given number of attempts when the editor never appears", () => {
+    vi.useFakeTimers();
+    const doc = editDocument();
+    const editor = doc.querySelector("#external-links-editor")!;
+    const parent = editor.parentNode!;
+    editor.remove();
+    mountWhenReady(doc, deps, 3);
+    vi.advanceTimersByTime(2000);
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(1000);
+    expect(vi.getTimerCount()).toBe(0);
+    parent.appendChild(editor);
+    vi.advanceTimersByTime(5000);
+    expect(doc.querySelector(".mb-lyrics")).toBeNull();
   });
 });

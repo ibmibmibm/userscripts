@@ -34,6 +34,21 @@ export function enhance(doc: Document, deps: UiDeps): "added" | "present" | "non
   return enhancePage(doc, info, deps) ? "added" : "none";
 }
 
+/** Seconds to wait for the external links editor; a page without it, like an error page, never gets one. */
+export const MOUNT_ATTEMPTS = 60;
+
+/**
+ * The external links editor mounts after the page loads; poll once a second until it is there. The
+ * panel sits outside the editor and finds the editor again on every Add, so polling stops once it is
+ * in, and gives up after `attempts` tries.
+ */
+export function mountWhenReady(doc: Document, deps: UiDeps, attempts = MOUNT_ATTEMPTS): void {
+  let tries = 0;
+  const timer = setInterval(() => {
+    if (enhance(doc, deps) !== "none" || ++tries >= attempts) clearInterval(timer);
+  }, 1000);
+}
+
 function start(): void {
   const schedule = requestScheduler();
   const deps: UiDeps = {
@@ -44,11 +59,7 @@ function start(): void {
     hasLink: (url) => hasLink(document, url),
     addLink: (url) => addLink(document, url),
   };
-  // The external links editor mounts after the page loads; poll until it is there. The panel sits
-  // outside the editor and finds the editor again on every Add, so polling stops once it is in.
-  const timer = setInterval(() => {
-    if (enhance(document, deps) !== "none") clearInterval(timer);
-  }, 1000);
+  mountWhenReady(document, deps);
 }
 
 if (typeof window !== "undefined" && typeof document !== "undefined" && /(^|\.)musicbrainz\.org$/.test(window.location.hostname)) {

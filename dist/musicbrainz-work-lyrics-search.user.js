@@ -158,7 +158,8 @@
     const recordings = [];
     let total = 0;
     let error = null;
-    for (let page = 0; page < MAX_RECORDING_PAGES; page++) {
+    let page = 0;
+    for (; page < MAX_RECORDING_PAGES; page++) {
       const offset = page * RECORDINGS_PAGE_SIZE;
       let json;
       try {
@@ -177,6 +178,7 @@
     if (error !== null) {
       people.artistIncomplete = true;
       people.artistError = error;
+      people.artistPages = page;
     } else if (recordings.length < total) {
       people.artistSampled = true;
     }
@@ -592,6 +594,7 @@ fieldset.${MARKER} .${MARKER}-rows {
       composer: inputs.composer.value.trim()
     });
     let partialArtist = null;
+    let partialPages = 0;
     const siteQuery = (q) => {
       const out = searchQuery(q);
       if (partialArtist !== null && q.artist === partialArtist) out.artist = "";
@@ -705,9 +708,12 @@ fieldset.${MARKER} .${MARKER}-rows {
           if (!inputs[f].value) inputs[f].value = people[f];
         }
         const artist = inputs.artist.value;
-        if (!artist || partialArtist !== null && artist.trim() === partialArtist) {
+        const prefilled = partialArtist !== null && artist.trim() === partialArtist;
+        const fewer = prefilled && people.artistIncomplete === true && (people.artistPages ?? 0) < partialPages;
+        if ((!artist || prefilled) && !fewer) {
           inputs.artist.value = people.artist;
           partialArtist = people.artistSampled || people.artistIncomplete ? people.artist.trim() : null;
+          partialPages = people.artistIncomplete ? people.artistPages ?? 0 : 0;
         }
         if (people.artistIncomplete) {
           status.textContent = `Some recordings could not be read, the artist list is incomplete: ${people.artistError ?? ""}`;
@@ -752,6 +758,13 @@ fieldset.${MARKER} .${MARKER}-rows {
     if (!info) return "none";
     return enhancePage(doc, info, deps) ? "added" : "none";
   }
+  var MOUNT_ATTEMPTS = 60;
+  function mountWhenReady(doc, deps, attempts = MOUNT_ATTEMPTS) {
+    let tries = 0;
+    const timer = setInterval(() => {
+      if (enhance(doc, deps) !== "none" || ++tries >= attempts) clearInterval(timer);
+    }, 1e3);
+  }
   function start() {
     const schedule = requestScheduler();
     const deps = {
@@ -762,9 +775,7 @@ fieldset.${MARKER} .${MARKER}-rows {
       hasLink: (url) => hasLink(document, url),
       addLink: (url) => addLink(document, url)
     };
-    const timer = setInterval(() => {
-      if (enhance(document, deps) !== "none") clearInterval(timer);
-    }, 1e3);
+    mountWhenReady(document, deps);
   }
   if (typeof window !== "undefined" && typeof document !== "undefined" && /(^|\.)musicbrainz\.org$/.test(window.location.hostname)) {
     start();
