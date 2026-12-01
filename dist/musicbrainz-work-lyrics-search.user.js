@@ -770,6 +770,7 @@
 
   // scripts/musicbrainz-work-lyrics-search/src/ui.ts
   var MARKER = "mb-lyrics";
+  var NAME_INPUT = "#id-edit-work\\.name";
   var LABELS = { title: "Title", artist: "Artist", lyricist: "Lyricist", composer: "Composer" };
   var STYLE = `
 fieldset.${MARKER} .${MARKER}-fields {
@@ -880,6 +881,14 @@ fieldset.${MARKER} .${MARKER}-rows {
         updateMusixmatch();
       });
     }
+    const followName = (e) => {
+      const target = e.target;
+      if (edited.title || !target || typeof target.matches !== "function" || !target.matches(NAME_INPUT)) return;
+      inputs.title.value = target.value;
+      updateMusixmatch();
+    };
+    doc.addEventListener("input", followName, true);
+    doc.addEventListener("change", followName, true);
     const fillEmpty = (f, value) => {
       if (!edited[f] && !inputs[f].value) inputs[f].value = value;
     };
@@ -1046,7 +1055,6 @@ fieldset.${MARKER} .${MARKER}-rows {
 
   // scripts/musicbrainz-work-lyrics-search/src/main.ts
   var VERSION = true ? "1.0.6" : "dev";
-  var NAME_INPUT = "#id-edit-work\\.name";
   function pageInfo(doc, href) {
     let path;
     try {

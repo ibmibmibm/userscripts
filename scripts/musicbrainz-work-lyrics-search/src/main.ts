@@ -4,13 +4,11 @@ import { createRequestQueue } from "../../../lib/musicbrainz-queue";
 import { fetchJson, lookupWorkPeople, mbidFromUrl } from "./musicbrainz";
 import { SITES } from "./sites";
 import type { PageInfo } from "./types";
-import { enhancePage, MARKER, type UiDeps } from "./ui";
+import { enhancePage, MARKER, NAME_INPUT, type UiDeps } from "./ui";
 
 declare const __VERSION__: string;
 
 export const VERSION: string = typeof __VERSION__ === "string" ? __VERSION__ : "dev";
-
-const NAME_INPUT = "#id-edit-work\\.name";
 
 /** What the current page is; null when it is not a work edit or create page. */
 export function pageInfo(doc: Document, href: string): PageInfo | null {

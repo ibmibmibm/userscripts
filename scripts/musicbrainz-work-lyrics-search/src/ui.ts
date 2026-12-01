@@ -7,6 +7,9 @@ import { FIELDS, type Field, type PageInfo, type Query, type ScoredRow, type Sit
 
 export const MARKER = "mb-lyrics";
 
+/** The work name field of the MusicBrainz edit form. */
+export const NAME_INPUT = "#id-edit-work\\.name";
+
 export interface UiDeps {
   version: string;
   sites: Site[];
@@ -162,6 +165,17 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
       updateMusixmatch();
     });
   }
+  // On a new work the user types the name after the panel appears, so the panel title follows the
+  // name field of the form until the user types in the panel title. The listener sits on the
+  // document, so it still hears a name field the page renders again.
+  const followName = (e: Event) => {
+    const target = e.target as Element | null;
+    if (edited.title || !target || typeof target.matches !== "function" || !target.matches(NAME_INPUT)) return;
+    inputs.title.value = (target as HTMLInputElement).value;
+    updateMusixmatch();
+  };
+  doc.addEventListener("input", followName, true);
+  doc.addEventListener("change", followName, true);
   /** Writes a lookup value into a field the user has not typed in and that is still empty. */
   const fillEmpty = (f: Field, value: string) => {
     if (!edited[f] && !inputs[f].value) inputs[f].value = value;

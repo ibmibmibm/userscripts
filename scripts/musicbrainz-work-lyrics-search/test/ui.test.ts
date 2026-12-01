@@ -1,4 +1,4 @@
-import { enhancePage, MARKER, type UiDeps } from "../src/ui";
+import { enhancePage, MARKER, NAME_INPUT, type UiDeps } from "../src/ui";
 import type { PageInfo, Site, WorkCredits, WorkPeople } from "../src/types";
 import { createDocument, editDocument } from "./helpers";
 
@@ -200,6 +200,37 @@ describe("enhancePage", () => {
     expect(called).toBe(false);
     expect(q<HTMLInputElement>(panel2, "title").value).toBe("");
     expect(q(panel2, "status").textContent).toBe("");
+  });
+
+  it("keeps the panel title in step with the work name field until the user types in the panel title", async () => {
+    const doc = createDocument();
+    const { d, fetched } = deps();
+    const panel = enhancePage(doc, createInfo, d)!;
+    const name = doc.querySelector<HTMLInputElement>(NAME_INPUT)!;
+    const title = q<HTMLInputElement>(panel, "title");
+    expect(title.value).toBe("");
+    typeInto(name, "Lemon");
+    expect(title.value).toBe("Lemon");
+    expect(q<HTMLAnchorElement>(panel, "musixmatch").href).toBe("https://www.musixmatch.com/search?query=Lemon");
+    // A guess-case button changes the value and reports a change event.
+    name.value = "LEMON";
+    name.dispatchEvent(new doc.defaultView!.Event("change", { bubbles: true }));
+    expect(title.value).toBe("LEMON");
+    q<HTMLButtonElement>(panel, "search").click();
+    await settle();
+    expect(fetched[0]).toBe("https://a.invalid/s?t=LEMON&ar=");
+    typeInto(title, "Lemon (live)");
+    typeInto(name, "Lemonade");
+    expect(title.value).toBe("Lemon (live)");
+  });
+
+  it("keeps a panel title the user cleared blank when the work name changes", () => {
+    const doc = editDocument();
+    const panel = enhancePage(doc, editInfo, deps().d)!;
+    const title = q<HTMLInputElement>(panel, "title");
+    typeInto(title, "");
+    typeInto(doc.querySelector<HTMLInputElement>(NAME_INPUT)!, "Other");
+    expect(title.value).toBe("");
   });
 
   it("keeps the Musixmatch link in step with title and artist", async () => {
