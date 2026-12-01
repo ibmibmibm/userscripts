@@ -965,7 +965,11 @@
       if (panel && !panel.isConnected) dispose();
       const info = site === "jwid" ? parseJwid(doc) : parseMinc(doc);
       if (!info) {
-        if (!panel?.isConnected && !warned.has(doc)) {
+        const hadPanel = panel?.isConnected ?? false;
+        dispose();
+        panel = null;
+        shown = "";
+        if (!hadPanel && !warned.has(doc)) {
           warned.add(doc);
           console.warn(`[${MARKER}] no work found on this ${site} page`);
         }
@@ -987,7 +991,7 @@
         observer.takeRecords();
       }, RECHECK_DELAY_MS);
     });
-    observer.observe(doc.body, { childList: true, subtree: true });
+    observer.observe(doc.body, { childList: true, characterData: true, subtree: true });
     return observer;
   }
   function start(site) {

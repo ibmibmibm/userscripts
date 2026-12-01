@@ -117,6 +117,54 @@ describe("watch", () => {
     observer.disconnect();
   });
 
+  it("removes the panel and aborts its lookup when the work leaves the page", async () => {
+    const doc = mincDocument("minc-25707965-N00913658");
+    const signals: AbortSignal[] = [];
+    const observer = watch(doc, "minc", {
+      ...deps,
+      lookupWork: (_mbid, signal) => {
+        signals.push(signal!);
+        return new Promise(() => {});
+      },
+    });
+    const panel = doc.querySelector(".jasrac-minc-mb")!;
+    const input = panel.querySelector<HTMLInputElement>(".jasrac-minc-mb-ref")!;
+    input.value = "d69ecd96-bb2c-461f-9762-29102d2b50a1";
+    input.dispatchEvent(new (doc.defaultView as Window & typeof globalThis).Event("input"));
+    expect(signals.length).toBe(1);
+    doc.querySelector("#jasrac-area")!.remove();
+    await vi.advanceTimersByTimeAsync(RECHECK_DELAY_MS);
+    expect(panel.isConnected).toBe(false);
+    expect(doc.querySelector(".jasrac-minc-mb")).toBeNull();
+    expect(signals[0].aborted).toBe(true);
+    observer.disconnect();
+  });
+
+  it("refreshes the panel when the host edits the text of the work", async () => {
+    const doc = jwidDocument("jwid-70342415");
+    const observer = watch(doc, "jwid", deps);
+    const panel = doc.querySelector(".jasrac-minc-mb")!;
+    const text = doc.querySelector(".baseinfo--name")!.firstChild as Text;
+    text.data = "ＯＴＨＥＲ";
+    await vi.advanceTimersByTimeAsync(RECHECK_DELAY_MS);
+    expect(panel.isConnected).toBe(false);
+    expect(doc.querySelectorAll(".jasrac-minc-mb").length).toBe(1);
+    observer.disconnect();
+  });
+
+  it("does not recheck the page for text edits inside the panel", async () => {
+    const doc = jwidDocument("jwid-70342415");
+    const observer = watch(doc, "jwid", deps);
+    const panel = doc.querySelector(".jasrac-minc-mb")!;
+    const walker = doc.createTreeWalker(panel, 4 /* NodeFilter.SHOW_TEXT */);
+    const text = walker.nextNode() as Text;
+    expect(text).not.toBeNull();
+    text.data += "!";
+    await flush();
+    expect(vi.getTimerCount()).toBe(0);
+    observer.disconnect();
+  });
+
   it("does not recheck the page for changes the panel makes to itself", async () => {
     const doc = jwidDocument("jwid-70342415");
     const observer = watch(doc, "jwid", deps);
