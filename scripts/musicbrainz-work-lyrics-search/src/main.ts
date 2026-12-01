@@ -1,6 +1,7 @@
 import { gmFetchText, type GmDetails } from "./fetch";
 import { addLink, hasLink } from "./links";
-import { fetchJson, lookupWorkPeople, mbidFromUrl, requestScheduler } from "./musicbrainz";
+import { createRequestQueue } from "../../../lib/musicbrainz-queue";
+import { fetchJson, lookupWorkPeople, mbidFromUrl } from "./musicbrainz";
 import { SITES } from "./sites";
 import type { PageInfo } from "./types";
 import { enhancePage, MARKER, type UiDeps } from "./ui";
@@ -50,7 +51,7 @@ export function mountWhenReady(doc: Document, deps: UiDeps, attempts = MOUNT_ATT
 }
 
 function start(): void {
-  const schedule = requestScheduler();
+  const schedule = createRequestQueue();
   const deps: UiDeps = {
     version: VERSION,
     sites: SITES,

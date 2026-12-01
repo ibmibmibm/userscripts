@@ -13,24 +13,33 @@
 // ==/UserScript==
 "use strict";
 (() => {
-  // scripts/minc-isrc-to-musicbrainz/src/musicbrainz.ts
-  var WS = "https://musicbrainz.org/ws/2/release/";
-  var MB_REQUEST_SPACING_MS = 1e3;
-  function createScheduler(spacingMs = MB_REQUEST_SPACING_MS) {
-    let nextStart = 0;
-    let gate = Promise.resolve();
-    return (task) => {
-      const turn = gate.then(async () => {
-        for (let wait = nextStart - performance.now(); wait > 0; wait = nextStart - performance.now()) {
-          await new Promise((r) => setTimeout(r, wait));
+  // lib/musicbrainz-queue.ts
+  var MB_REQUEST_GAP_MS = 1e3;
+  var defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  function createRequestQueue(opts = {}) {
+    const gap = opts.gap ?? MB_REQUEST_GAP_MS;
+    const now = opts.now ?? (() => performance.now());
+    const sleep = opts.sleep ?? defaultSleep;
+    let lastStart = -Infinity;
+    let queue = Promise.resolve();
+    return (task, signal) => {
+      const turn = queue.then(async () => {
+        signal?.throwIfAborted();
+        for (let wait = lastStart + gap - now(); wait > 0; wait = lastStart + gap - now()) {
+          await sleep(wait);
+          signal?.throwIfAborted();
         }
-        nextStart = performance.now() + spacingMs;
+        lastStart = now();
       });
-      gate = turn;
+      queue = turn.catch(() => {
+      });
       return turn.then(task);
     };
   }
-  var mbScheduler = createScheduler();
+
+  // scripts/minc-isrc-to-musicbrainz/src/musicbrainz.ts
+  var WS = "https://musicbrainz.org/ws/2/release/";
+  var mbQueue = createRequestQueue();
   function catnoForQuery(catalogNumber) {
     return catalogNumber.split("/")[0].trim();
   }
@@ -80,7 +89,7 @@
     const releases = Array.isArray(body.releases) ? body.releases : [];
     return releases.map(toReleaseHit);
   }
-  async function searchReleases(release, fetchFn = fetch, schedule = mbScheduler) {
+  async function searchReleases(release, fetchFn = fetch, schedule = mbQueue) {
     for (const query of buildQueries(release)) {
       let hits = await runQuery(query, fetchFn, schedule);
       if (query.startsWith("barcode:") && release.barcode) {

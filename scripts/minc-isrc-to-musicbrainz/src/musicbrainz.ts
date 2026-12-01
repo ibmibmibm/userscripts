@@ -1,36 +1,10 @@
+import { createRequestQueue, type RequestQueue } from "../../../lib/musicbrainz-queue";
 import type { MbMedium, MbReleaseHit, MincRelease } from "./types";
 
 const WS = "https://musicbrainz.org/ws/2/release/";
 
-/** Minimum time between the starts of two MusicBrainz requests, after its one-request-per-second limit. */
-export const MB_REQUEST_SPACING_MS = 1000;
-
-/** Runs a request task when its turn comes. */
-export type RequestScheduler = <T>(task: () => Promise<T>) => Promise<T>;
-
-/**
- * Makes a scheduler that starts tasks one at a time, at least `spacingMs` apart.
- * It only spaces requests of this script instance; it cannot enforce the per-IP limit across tabs or other apps.
- */
-export function createScheduler(spacingMs: number = MB_REQUEST_SPACING_MS): RequestScheduler {
-  let nextStart = 0;
-  let gate: Promise<void> = Promise.resolve();
-  return <T>(task: () => Promise<T>): Promise<T> => {
-    const turn = gate.then(async () => {
-      // performance.now() is an elapsed-time clock, so a change of the system clock cannot shorten or stretch the gap.
-      // The wait is measured again after each timer, in case a timer fires early.
-      for (let wait = nextStart - performance.now(); wait > 0; wait = nextStart - performance.now()) {
-        await new Promise((r) => setTimeout(r, wait));
-      }
-      nextStart = performance.now() + spacingMs;
-    });
-    gate = turn;
-    return turn.then(task);
-  };
-}
-
-/** The one scheduler for every MusicBrainz request of this script instance. */
-export const mbScheduler: RequestScheduler = createScheduler();
+/** The one queue for every MusicBrainz request of this script instance. */
+export const mbQueue: RequestQueue = createRequestQueue();
 
 export function catnoForQuery(catalogNumber: string): string {
   return catalogNumber.split("/")[0].trim();
@@ -78,7 +52,7 @@ export function toReleaseHit(json: unknown): MbReleaseHit {
   };
 }
 
-async function runQuery(query: string, fetchFn: typeof fetch, schedule: RequestScheduler): Promise<MbReleaseHit[]> {
+async function runQuery(query: string, fetchFn: typeof fetch, schedule: RequestQueue): Promise<MbReleaseHit[]> {
   const url = `${WS}?fmt=json&limit=25&query=${encodeURIComponent(query)}`;
   const res = await schedule(() =>
     fetchFn(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15000) }),
@@ -92,7 +66,7 @@ async function runQuery(query: string, fetchFn: typeof fetch, schedule: RequestS
 export async function searchReleases(
   release: MincRelease,
   fetchFn: typeof fetch = fetch,
-  schedule: RequestScheduler = mbScheduler,
+  schedule: RequestQueue = mbQueue,
 ): Promise<MbReleaseHit[]> {
   for (const query of buildQueries(release)) {
     let hits = await runQuery(query, fetchFn, schedule);

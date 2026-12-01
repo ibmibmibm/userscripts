@@ -1,3 +1,4 @@
+import type { RequestQueue } from "../../../lib/musicbrainz-queue";
 import type { WorkPeople } from "./types";
 
 const WS = "https://musicbrainz.org/ws/2/";
@@ -28,38 +29,11 @@ export function mbidFromUrl(href: string): string | null {
 
 export type FetchJson = (url: string) => Promise<unknown>;
 
-/** Runs a request when its turn comes. */
-export type Schedule = <T>(request: () => Promise<T>) => Promise<T>;
-
-/** The web service allows an average of one request per second per IP address. */
-export const MB_REQUEST_GAP_MS = 1000;
-
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/**
- * Starts requests one after the other, in the order they come, each at least `gap` ms after the
- * previous one actually started. A timer can fire late, so the wait is measured again after it
- * wakes instead of trusting a planned start time. `now` is elapsed time (performance.now), which a
- * change of the system clock does not move. Make one per script instance and send every web service
- * request through it. It cannot see the requests of other tabs or programs, so it cannot hold the
- * per-IP limit across them.
- */
-export function requestScheduler(gap = MB_REQUEST_GAP_MS, now: () => number = () => performance.now(), sleep = defaultSleep): Schedule {
-  let lastStart = -Infinity;
-  let queue: Promise<void> = Promise.resolve();
-  return (request) => {
-    const turn = queue.then(async () => {
-      for (let wait = lastStart + gap - now(); wait > 0; wait = lastStart + gap - now()) await sleep(wait);
-      lastStart = now();
-    });
-    queue = turn.catch(() => {});
-    return turn.then(request);
-  };
-}
-
 export interface FetchOptions {
-  /** Every attempt, the retry too, waits for its turn here. */
-  schedule: Schedule;
+  /** Every attempt, the retry too, waits for its turn here. Make one per script instance with createRequestQueue. */
+  schedule: RequestQueue;
   fetchFn?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
 }

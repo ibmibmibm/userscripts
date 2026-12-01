@@ -1,13 +1,11 @@
+import { createRequestQueue, MB_REQUEST_GAP_MS, type RequestQueue } from "../../../lib/musicbrainz-queue";
 import {
   artistFromRecordings,
   fetchJson,
   lookupWorkPeople,
   MAX_RECORDING_PAGES,
-  MB_REQUEST_GAP_MS,
   mbidFromUrl,
   peopleFromWork,
-  requestScheduler,
-  type Schedule,
 } from "../src/musicbrainz";
 import { mbJson } from "./helpers";
 
@@ -154,7 +152,7 @@ describe("lookupWorkPeople", () => {
 });
 
 const now = () => performance.now();
-const direct: Schedule = (request) => request();
+const direct: RequestQueue = (request) => request();
 
 describe("fetchJson", () => {
   it("sends Accept json, retries once on 503, and throws on other errors", async () => {
@@ -174,7 +172,7 @@ describe("fetchJson", () => {
   });
 });
 
-describe("requestScheduler", () => {
+describe("fetchJson with a request queue", () => {
   beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] }));
   afterEach(() => vi.useRealTimers());
 
@@ -192,7 +190,7 @@ describe("requestScheduler", () => {
   }
 
   it("starts requests at least one second apart, also when they come at once", async () => {
-    const schedule = requestScheduler();
+    const schedule = createRequestQueue();
     const { fetchFn, starts } = timedFetch();
     const all = Promise.all(["a", "b", "c"].map((u) => fetchJson(u, { schedule, fetchFn })));
     await vi.advanceTimersByTimeAsync(5000);
@@ -202,7 +200,7 @@ describe("requestScheduler", () => {
   });
 
   it("does not wait once the gap has passed", async () => {
-    const schedule = requestScheduler();
+    const schedule = createRequestQueue();
     const { fetchFn, starts } = timedFetch();
     await fetchJson("a", { schedule, fetchFn });
     await vi.advanceTimersByTimeAsync(3000);
@@ -213,7 +211,7 @@ describe("requestScheduler", () => {
   });
 
   it("gives a retry a turn of its own after the retry delay", async () => {
-    const schedule = requestScheduler();
+    const schedule = createRequestQueue();
     const { fetchFn, starts } = timedFetch(["a"]);
     const all = Promise.all(["a", "b", "c"].map((u) => fetchJson(u, { schedule, fetchFn })));
     await vi.advanceTimersByTimeAsync(10000);
@@ -223,7 +221,7 @@ describe("requestScheduler", () => {
   });
 
   it("spaces the lookup's work and recordings requests", async () => {
-    const schedule = requestScheduler();
+    const schedule = createRequestQueue();
     const t0 = now();
     const starts: number[] = [];
     const fetchFn = (async (url: string) => {
@@ -235,60 +233,5 @@ describe("requestScheduler", () => {
     await vi.advanceTimersByTimeAsync(5000);
     await expect(people).resolves.toEqual({ artist: "結城アイラ", lyricist: "畑亜貴", composer: "伊藤真澄" });
     expect(starts).toEqual([0, 1000]);
-  });
-});
-
-describe("requestScheduler with late timers", () => {
-  /** A clock the test sets and a sleep that wakes only when the test releases it, as late as it likes. */
-  function manualClock() {
-    let t = 0;
-    const sleeping: Array<() => void> = [];
-    return {
-      now: () => t,
-      sleep: (_ms: number) => new Promise<void>((r) => sleeping.push(r)),
-      set: (v: number) => (t = v),
-      release: () => sleeping.splice(0).forEach((r) => r()),
-    };
-  }
-  const flush = async () => {
-    for (let i = 0; i < 10; i++) await Promise.resolve();
-  };
-
-  it("measures the gap from the previous actual start when timers fire late together", async () => {
-    const clock = manualClock();
-    const schedule = requestScheduler(1000, clock.now, clock.sleep);
-    const starts: number[] = [];
-    const all = Promise.all(["a", "b", "c"].map(() => schedule(async () => void starts.push(clock.now()))));
-    await flush();
-    expect(starts).toEqual([0]);
-    clock.set(3000);
-    clock.release();
-    await flush();
-    clock.release();
-    await flush();
-    expect(starts).toEqual([0, 3000]);
-    clock.set(3999);
-    clock.release();
-    await flush();
-    expect(starts).toEqual([0, 3000]);
-    clock.set(4500);
-    clock.release();
-    await flush();
-    await all;
-    expect(starts).toEqual([0, 3000, 4500]);
-    for (let i = 1; i < starts.length; i++) expect(starts[i] - starts[i - 1]).toBeGreaterThanOrEqual(1000);
-  });
-
-  it("lets the next request start after a failed one", async () => {
-    const clock = manualClock();
-    const schedule = requestScheduler(1000, clock.now, clock.sleep);
-    const a = schedule(async () => {
-      throw new Error("boom");
-    });
-    const b = schedule(async () => "b");
-    await expect(a).rejects.toThrow("boom");
-    clock.set(1000);
-    clock.release();
-    await expect(b).resolves.toBe("b");
   });
 });

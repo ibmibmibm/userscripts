@@ -1,5 +1,6 @@
 import { enhance, RECHECK_DELAY_MS, siteOf, watch } from "../src/main";
-import { createScheduler, lookupWork } from "../src/musicbrainz";
+import { createRequestQueue } from "../../../lib/musicbrainz-queue";
+import { lookupWork } from "../src/musicbrainz";
 import type { UiDeps } from "../src/ui";
 import { emptyDocument, jwidDocument, mbJson, mincDocument } from "./helpers";
 
@@ -98,11 +99,11 @@ describe("watch", () => {
       return { ok: true, status: 200, json: async () => mbJson("mb-work-lookup") } as Response;
     }) as typeof fetch;
     const spacing = 5 * RECHECK_DELAY_MS;
-    const scheduler = createScheduler({ spacing, now: () => Date.now() });
-    await scheduler.wait(); // Another request just took a turn, so the next lookup has to wait in the queue.
+    const queue = createRequestQueue({ gap: spacing, now: () => Date.now() });
+    await queue(async () => {}); // Another request just took a turn, so the next lookup has to wait in the queue.
     const observer = watch(doc, "jwid", {
       ...deps,
-      lookupWork: (mbid, signal) => lookupWork(mbid, { fetchFn, scheduler, signal }),
+      lookupWork: (mbid, signal) => lookupWork(mbid, { fetchFn, queue, signal }),
     });
     const old = doc.querySelector(".jasrac-minc-mb")!;
     const input = old.querySelector<HTMLInputElement>(".jasrac-minc-mb-ref")!;

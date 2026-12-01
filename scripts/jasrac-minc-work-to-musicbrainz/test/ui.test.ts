@@ -1,4 +1,5 @@
-import { createScheduler, lookupWork, MbNotFound, toMbWork, toWorkHit } from "../src/musicbrainz";
+import { createRequestQueue } from "../../../lib/musicbrainz-queue";
+import { lookupWork, MbNotFound, toMbWork, toWorkHit } from "../src/musicbrainz";
 import { parseJwid, parseMinc } from "../src/parser";
 import { enhancePage, MARKER, type UiDeps } from "../src/ui";
 import type { MbWork, WorkHit } from "../src/types";
@@ -248,8 +249,8 @@ describe("enhancePage", () => {
       requested.push(String(input));
       return { ok: true, status: 200, json: async () => mbJson("mb-work-lookup") } as Response;
     }) as typeof fetch;
-    const scheduler = createScheduler({ spacing: 1000, sleep: async () => {} });
-    const { d } = deps({ lookupWork: (mbid, signal) => lookupWork(mbid, { fetchFn, scheduler, signal }) });
+    const queue = createRequestQueue({ gap: 1000, sleep: async () => {} });
+    const { d } = deps({ lookupWork: (mbid, signal) => lookupWork(mbid, { fetchFn, queue, signal }) });
     const panel = enhancePage(doc, parseJwid(doc)!, d);
     const input = q<HTMLInputElement>(panel, "ref");
     for (const id of ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", LEMON]) {

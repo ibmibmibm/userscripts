@@ -1,3 +1,4 @@
+import { createRequestQueue, type RequestQueue } from "../../../lib/musicbrainz-queue";
 import type { MbRelation, MbWork, WorkHit } from "./types";
 
 const WS = "https://musicbrainz.org/ws/2/";
@@ -10,59 +11,16 @@ export class MbNotFound extends Error {
   }
 }
 
-/** Least time between the starts of two MusicBrainz requests, retries included. */
-export const MB_REQUEST_SPACING_MS = 1000;
-
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** Waits for the turn of the next request. */
-export interface Scheduler {
-  /** Rejects, without taking a turn, when `signal` has aborted by the time the turn comes. */
-  wait(signal?: AbortSignal): Promise<void>;
-}
-
-/**
- * Spaces request starts by at least `spacing` ms, in call order.
- * `now` is elapsed time (performance.now), which a change of the system clock
- * does not move. A timer can wake early or late, so the wait is measured again
- * after each sleep instead of trusting the planned start time.
- * It sees only the requests of this script instance, so it cannot keep the
- * per-IP limit of MusicBrainz across other tabs or applications.
- * A request whose signal aborts while it waits gives up its turn, so an
- * obsolete request does not delay the ones behind it.
- */
-export function createScheduler(
-  opts: { spacing?: number; now?: () => number; sleep?: (ms: number) => Promise<void> } = {},
-): Scheduler {
-  const spacing = opts.spacing ?? MB_REQUEST_SPACING_MS;
-  const now = opts.now ?? (() => performance.now());
-  const sleep = opts.sleep ?? defaultSleep;
-  let last = -Infinity;
-  let queue: Promise<void> = Promise.resolve();
-  return {
-    wait(signal) {
-      const turn = queue.then(async () => {
-        signal?.throwIfAborted();
-        for (let delay = last + spacing - now(); delay > 0; delay = last + spacing - now()) {
-          await sleep(delay);
-          signal?.throwIfAborted();
-        }
-        last = now();
-      });
-      queue = turn.catch(() => {});
-      return turn;
-    },
-  };
-}
-
-/** The one scheduler that all requests of this script instance share by default. */
-const shared = createScheduler();
+/** The one queue that all requests of this script instance share by default, retries included. */
+const shared = createRequestQueue();
 
 export interface MbOptions {
   fetchFn?: typeof fetch;
   /** Wait between 503 retries. */
   sleep?: (ms: number) => Promise<void>;
-  scheduler?: Scheduler;
+  queue?: RequestQueue;
   /** Abort to drop a request that is no longer needed. It sends nothing if it aborts before its turn. */
   signal?: AbortSignal;
 }
@@ -80,10 +38,9 @@ function arr(v: unknown): Json[] {
 async function request(path: string, opts: MbOptions): Promise<unknown> {
   const fetchFn = opts.fetchFn ?? fetch;
   const sleep = opts.sleep ?? defaultSleep;
-  const scheduler = opts.scheduler ?? shared;
+  const queue = opts.queue ?? shared;
   for (let attempt = 0; ; attempt++) {
-    await scheduler.wait(opts.signal);
-    const res = await fetchFn(WS + path, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15000) });
+    const res = await queue(() => fetchFn(WS + path, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15000) }), opts.signal);
     if (res.status === 503 && attempt < 2) {
       await sleep(2000);
       continue;

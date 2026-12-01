@@ -99,6 +99,30 @@
     return taken();
   }
 
+  // lib/musicbrainz-queue.ts
+  var MB_REQUEST_GAP_MS = 1e3;
+  var defaultSleep2 = (ms) => new Promise((r) => setTimeout(r, ms));
+  function createRequestQueue(opts = {}) {
+    const gap = opts.gap ?? MB_REQUEST_GAP_MS;
+    const now = opts.now ?? (() => performance.now());
+    const sleep = opts.sleep ?? defaultSleep2;
+    let lastStart = -Infinity;
+    let queue = Promise.resolve();
+    return (task, signal) => {
+      const turn = queue.then(async () => {
+        signal?.throwIfAborted();
+        for (let wait = lastStart + gap - now(); wait > 0; wait = lastStart + gap - now()) {
+          await sleep(wait);
+          signal?.throwIfAborted();
+        }
+        lastStart = now();
+      });
+      queue = turn.catch(() => {
+      });
+      return turn.then(task);
+    };
+  }
+
   // scripts/musicbrainz-work-lyrics-search/src/musicbrainz.ts
   var WS = "https://musicbrainz.org/ws/2/";
   var UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -119,24 +143,10 @@
     const m = EDIT_PATH.exec(path);
     return m ? m[1].toLowerCase() : null;
   }
-  var MB_REQUEST_GAP_MS = 1e3;
-  var defaultSleep2 = (ms) => new Promise((r) => setTimeout(r, ms));
-  function requestScheduler(gap = MB_REQUEST_GAP_MS, now = () => performance.now(), sleep = defaultSleep2) {
-    let lastStart = -Infinity;
-    let queue = Promise.resolve();
-    return (request) => {
-      const turn = queue.then(async () => {
-        for (let wait = lastStart + gap - now(); wait > 0; wait = lastStart + gap - now()) await sleep(wait);
-        lastStart = now();
-      });
-      queue = turn.catch(() => {
-      });
-      return turn.then(request);
-    };
-  }
+  var defaultSleep3 = (ms) => new Promise((r) => setTimeout(r, ms));
   async function fetchJson(url, opts) {
     const fetchFn = opts.fetchFn ?? fetch;
-    const sleep = opts.sleep ?? defaultSleep2;
+    const sleep = opts.sleep ?? defaultSleep3;
     for (let attempt = 0; ; attempt++) {
       const res = await opts.schedule(() => fetchFn(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15e3) }));
       if (res.status === 503 && attempt < 1) {
@@ -775,7 +785,7 @@ fieldset.${MARKER} .${MARKER}-rows {
     }, 1e3);
   }
   function start() {
-    const schedule = requestScheduler();
+    const schedule = createRequestQueue();
     const deps = {
       version: VERSION,
       sites: SITES,

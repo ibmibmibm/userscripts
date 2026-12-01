@@ -1,11 +1,9 @@
+import { createRequestQueue, MB_REQUEST_GAP_MS, type RequestQueue } from "../../../lib/musicbrainz-queue";
 import {
-  createScheduler,
   iswcQuery,
   lookupWork,
-  MB_REQUEST_SPACING_MS,
   MbNotFound,
   parseWorkRef,
-  type Scheduler,
   searchByIswc,
   searchByTitle,
   titleQuery,
@@ -32,7 +30,7 @@ function fakeFetch(responses: { status: number; body?: unknown }[]) {
 }
 
 const noSleep = async () => {};
-const noWait: Scheduler = { wait: async () => {} };
+const noWait: RequestQueue = (task) => task();
 
 describe("queries", () => {
   it("quotes the formatted ISWC", () => {
@@ -90,10 +88,10 @@ describe("searchByIswc", () => {
   it("requests the quoted ISWC and keeps only hits carrying it", async () => {
     const body = mbJson("mb-work-search-iswc");
     const { fetchFn, calls } = fakeFetch([{ status: 200, body }]);
-    const hits = await searchByIswc("T-924.390.287-6", { fetchFn, sleep: noSleep, scheduler: noWait });
+    const hits = await searchByIswc("T-924.390.287-6", { fetchFn, sleep: noSleep, queue: noWait });
     expect(calls[0]).toBe('https://musicbrainz.org/ws/2/work/?fmt=json&limit=25&query=iswc%3A%22T-924.390.287-6%22');
     expect(hits.map((h) => h.mbid)).toEqual([LEMON]);
-    const none = await searchByIswc("T-000.000.000-0", { fetchFn: fakeFetch([{ status: 200, body }]).fetchFn, sleep: noSleep, scheduler: noWait });
+    const none = await searchByIswc("T-000.000.000-0", { fetchFn: fakeFetch([{ status: 200, body }]).fetchFn, sleep: noSleep, queue: noWait });
     expect(none).toEqual([]);
   });
 
@@ -103,12 +101,12 @@ describe("searchByIswc", () => {
       waits.push(ms);
     };
     const { fetchFn, calls } = fakeFetch([{ status: 503 }, { status: 503 }, { status: 200, body: mbJson("mb-work-search-iswc") }]);
-    const hits = await searchByIswc("T-924.390.287-6", { fetchFn, sleep, scheduler: noWait });
+    const hits = await searchByIswc("T-924.390.287-6", { fetchFn, sleep, queue: noWait });
     expect(hits.length).toBe(1);
     expect(calls.length).toBe(3);
     expect(waits).toEqual([2000, 2000]);
     const bad = fakeFetch([{ status: 503 }, { status: 503 }, { status: 503 }]);
-    await expect(searchByIswc("T-924.390.287-6", { fetchFn: bad.fetchFn, sleep, scheduler: noWait })).rejects.toThrow("MusicBrainz responded with HTTP 503");
+    await expect(searchByIswc("T-924.390.287-6", { fetchFn: bad.fetchFn, sleep, queue: noWait })).rejects.toThrow("MusicBrainz responded with HTTP 503");
     expect(bad.calls.length).toBe(3);
   });
 });
@@ -116,7 +114,7 @@ describe("searchByIswc", () => {
 describe("searchByTitle", () => {
   it("requests the quoted title", async () => {
     const { fetchFn, calls } = fakeFetch([{ status: 200, body: mbJson("mb-work-search-title") }]);
-    const hits = await searchByTitle("Lemon", { fetchFn, sleep: noSleep, scheduler: noWait });
+    const hits = await searchByTitle("Lemon", { fetchFn, sleep: noSleep, queue: noWait });
     expect(calls[0]).toBe("https://musicbrainz.org/ws/2/work/?fmt=json&limit=25&query=work%3A%22Lemon%22");
     expect(hits[0].title).toBe("Lemon");
   });
@@ -125,13 +123,13 @@ describe("searchByTitle", () => {
 describe("lookupWork", () => {
   it("requests artist and label relations", async () => {
     const { fetchFn, calls } = fakeFetch([{ status: 200, body: mbJson("mb-work-lookup") }]);
-    const w = await lookupWork(LEMON, { fetchFn, sleep: noSleep, scheduler: noWait });
+    const w = await lookupWork(LEMON, { fetchFn, sleep: noSleep, queue: noWait });
     expect(calls[0]).toBe(`https://musicbrainz.org/ws/2/work/${LEMON}?fmt=json&inc=artist-rels+label-rels`);
     expect(w.title).toBe("Lemon");
   });
   it("throws MbNotFound on 404 and a message on other errors", async () => {
-    await expect(lookupWork(LEMON, { fetchFn: fakeFetch([{ status: 404 }]).fetchFn, sleep: noSleep, scheduler: noWait })).rejects.toBeInstanceOf(MbNotFound);
-    await expect(lookupWork(LEMON, { fetchFn: fakeFetch([{ status: 500 }]).fetchFn, sleep: noSleep, scheduler: noWait })).rejects.toThrow("MusicBrainz responded with HTTP 500");
+    await expect(lookupWork(LEMON, { fetchFn: fakeFetch([{ status: 404 }]).fetchFn, sleep: noSleep, queue: noWait })).rejects.toBeInstanceOf(MbNotFound);
+    await expect(lookupWork(LEMON, { fetchFn: fakeFetch([{ status: 500 }]).fetchFn, sleep: noSleep, queue: noWait })).rejects.toThrow("MusicBrainz responded with HTTP 500");
   });
 });
 
@@ -169,77 +167,60 @@ describe("request spacing", () => {
   }
 
   it("spaces successive requests by at least the spacing", async () => {
-    const scheduler = createScheduler();
+    const queue = createRequestQueue();
     const body = mbJson("mb-work-search-title");
     const { fetchFn, starts } = timedFetch([{ status: 200, body }, { status: 200, body }, { status: 200, body }]);
     const t0 = Date.now();
     const all = Promise.all([
-      searchByTitle("Lemon", { fetchFn, scheduler }),
-      searchByIswc("T-924.390.287-6", { fetchFn, scheduler }),
-      lookupWork(LEMON, { fetchFn, scheduler }),
+      searchByTitle("Lemon", { fetchFn, queue }),
+      searchByIswc("T-924.390.287-6", { fetchFn, queue }),
+      lookupWork(LEMON, { fetchFn, queue }),
     ]);
     await vi.advanceTimersByTimeAsync(0);
     expect(starts).toEqual([t0]);
-    await vi.advanceTimersByTimeAsync(MB_REQUEST_SPACING_MS - 1);
+    await vi.advanceTimersByTimeAsync(MB_REQUEST_GAP_MS - 1);
     expect(starts.length).toBe(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(starts.length).toBe(2);
-    await vi.advanceTimersByTimeAsync(MB_REQUEST_SPACING_MS);
+    await vi.advanceTimersByTimeAsync(MB_REQUEST_GAP_MS);
     await all;
     expect(starts).toEqual([t0, t0 + 1000, t0 + 2000]);
   });
 
   it("spaces a retry even when the retry wait is shorter", async () => {
-    const scheduler = createScheduler();
+    const queue = createRequestQueue();
     const { fetchFn, starts } = timedFetch([{ status: 503 }, { status: 200, body: mbJson("mb-work-search-title") }]);
     const t0 = Date.now();
-    const p = searchByTitle("Lemon", { fetchFn, sleep: noSleep, scheduler });
-    await vi.advanceTimersByTimeAsync(MB_REQUEST_SPACING_MS);
+    const p = searchByTitle("Lemon", { fetchFn, sleep: noSleep, queue });
+    await vi.advanceTimersByTimeAsync(MB_REQUEST_GAP_MS);
     await p;
     expect(starts).toEqual([t0, t0 + 1000]);
   });
 
   it("does not wait when the last request started long enough ago", async () => {
-    const scheduler = createScheduler();
+    const queue = createRequestQueue();
     const body = mbJson("mb-work-search-title");
     const { fetchFn, starts } = timedFetch([{ status: 200, body }, { status: 200, body }]);
     const t0 = Date.now();
-    await searchByTitle("Lemon", { fetchFn, scheduler });
+    await searchByTitle("Lemon", { fetchFn, queue });
     await vi.advanceTimersByTimeAsync(5000);
-    await searchByTitle("Lemon", { fetchFn, scheduler });
+    await searchByTitle("Lemon", { fetchFn, queue });
     expect(starts).toEqual([t0, t0 + 5000]);
   });
 
   it("ignores a change of the system clock", async () => {
-    const scheduler = createScheduler();
+    const queue = createRequestQueue();
     const body = mbJson("mb-work-search-title");
     const { fetchFn, starts } = timedFetch([{ status: 200, body }, { status: 200, body }]);
-    await searchByTitle("Lemon", { fetchFn, scheduler });
+    await searchByTitle("Lemon", { fetchFn, queue });
     vi.setSystemTime(Date.now() - 60_000);
     const t1 = Date.now();
-    const p = searchByTitle("Lemon", { fetchFn, scheduler });
-    await vi.advanceTimersByTimeAsync(MB_REQUEST_SPACING_MS - 1);
+    const p = searchByTitle("Lemon", { fetchFn, queue });
+    await vi.advanceTimersByTimeAsync(MB_REQUEST_GAP_MS - 1);
     expect(starts.length).toBe(1);
     await vi.advanceTimersByTimeAsync(1);
     await p;
-    expect(starts[1]).toBe(t1 + MB_REQUEST_SPACING_MS);
-  });
-});
-
-describe("createScheduler with an early timer", () => {
-  it("measures the wait again when the timer wakes before the spacing has passed", async () => {
-    let t = 0;
-    const sleeps: number[] = [];
-    // The first sleep wakes 400 ms early, later ones on time.
-    const sleep = async (ms: number) => {
-      t += sleeps.length === 0 ? ms - 400 : ms;
-      sleeps.push(ms);
-    };
-    const scheduler = createScheduler({ spacing: 1000, now: () => t, sleep });
-    await scheduler.wait();
-    await scheduler.wait();
-    expect(sleeps).toEqual([1000, 400]);
-    expect(t).toBe(1000);
+    expect(starts[1]).toBe(t1 + MB_REQUEST_GAP_MS);
   });
 });
 
@@ -252,7 +233,7 @@ describe("obsolete requests", () => {
   });
 
   it("skips a request whose signal aborts before its turn and gives its slot to the next one", async () => {
-    const scheduler = createScheduler();
+    const queue = createRequestQueue();
     const body = mbJson("mb-work-lookup");
     const starts: number[] = [];
     const fake = fakeFetch([{ status: 200, body }, { status: 200, body }]);
@@ -261,22 +242,22 @@ describe("obsolete requests", () => {
       return fake.fetchFn(input);
     }) as typeof fetch;
     const t0 = Date.now();
-    const first = lookupWork(LEMON, { fetchFn, scheduler });
+    const first = lookupWork(LEMON, { fetchFn, queue });
     const stale = new AbortController();
-    const second = lookupWork("11111111-1111-4111-8111-111111111111", { fetchFn, scheduler, signal: stale.signal });
-    const third = lookupWork("22222222-2222-4222-8222-222222222222", { fetchFn, scheduler });
+    const second = lookupWork("11111111-1111-4111-8111-111111111111", { fetchFn, queue, signal: stale.signal });
+    const third = lookupWork("22222222-2222-4222-8222-222222222222", { fetchFn, queue });
     const secondFailed = expect(second).rejects.toThrow();
     stale.abort();
-    await vi.advanceTimersByTimeAsync(MB_REQUEST_SPACING_MS);
+    await vi.advanceTimersByTimeAsync(MB_REQUEST_GAP_MS);
     await Promise.all([first, third, secondFailed]);
     expect(fake.calls.length).toBe(2);
     expect(fake.calls[1]).toContain("22222222-2222-4222-8222-222222222222");
-    expect(starts).toEqual([t0, t0 + MB_REQUEST_SPACING_MS]);
+    expect(starts).toEqual([t0, t0 + MB_REQUEST_GAP_MS]);
   });
 
   it("sends nothing for a signal that is already aborted", async () => {
     const { fetchFn, calls } = fakeFetch([]);
-    await expect(lookupWork(LEMON, { fetchFn, scheduler: createScheduler(), signal: AbortSignal.abort() })).rejects.toThrow();
+    await expect(lookupWork(LEMON, { fetchFn, queue: createRequestQueue(), signal: AbortSignal.abort() })).rejects.toThrow();
     expect(calls).toEqual([]);
   });
 });

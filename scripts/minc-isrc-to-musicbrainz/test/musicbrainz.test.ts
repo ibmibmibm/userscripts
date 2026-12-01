@@ -1,17 +1,16 @@
+import { createRequestQueue, MB_REQUEST_GAP_MS } from "../../../lib/musicbrainz-queue";
 import { loadFixture, mbJson as mb } from "./helpers";
 import { parseProductModal } from "../src/parser";
 import {
   buildQueries,
   catnoForQuery,
-  createScheduler,
-  MB_REQUEST_SPACING_MS,
   mbSearchUrl,
   searchReleases,
   toReleaseHit,
 } from "../src/musicbrainz";
 
 // Starts requests without spacing, for tests that do not check timing.
-const unspaced = createScheduler(0);
+const unspaced = createRequestQueue({ gap: 0 });
 
 function fakeFetch(responses: Record<string, unknown>, status = 200): typeof fetch {
   const calls: string[] = [];
@@ -151,20 +150,20 @@ describe("request spacing", () => {
   it("waits the spacing before the catalog-number fallback", async () => {
     const r = parseProductModal(loadFixture("two-cd-dvd"))!;
     const { f, starts } = timedFetch({ 'catno:"TFCC-86851"': mb("catno-multi") });
-    const search = searchReleases(r, f, createScheduler());
+    const search = searchReleases(r, f, createRequestQueue());
     await vi.advanceTimersByTimeAsync(0);
     expect(starts).toHaveLength(1);
-    await vi.advanceTimersByTimeAsync(MB_REQUEST_SPACING_MS - 1);
+    await vi.advanceTimersByTimeAsync(MB_REQUEST_GAP_MS - 1);
     expect(starts).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(starts).toHaveLength(2);
     expect(await search).toHaveLength(2);
-    expect(starts[1] - starts[0]).toBeGreaterThanOrEqual(MB_REQUEST_SPACING_MS);
+    expect(starts[1] - starts[0]).toBeGreaterThanOrEqual(MB_REQUEST_GAP_MS);
   });
 
   it("spaces a retry after a failed search", async () => {
     const r = parseProductModal(loadFixture("single-cd"))!;
-    const schedule = createScheduler();
+    const schedule = createRequestQueue();
     const failing = timedFetch({}, 503);
     const first = searchReleases(r, failing.f, schedule);
     const failed = expect(first).rejects.toThrow(/503/);
@@ -172,11 +171,11 @@ describe("request spacing", () => {
     await failed;
     const ok = timedFetch({ "barcode:4988021823012": mb("barcode-single-cd") });
     const retry = searchReleases(r, ok.f, schedule);
-    await vi.advanceTimersByTimeAsync(MB_REQUEST_SPACING_MS - 1);
+    await vi.advanceTimersByTimeAsync(MB_REQUEST_GAP_MS - 1);
     expect(ok.starts).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(1);
     expect(await retry).toHaveLength(1);
-    expect(ok.starts[0] - failing.starts[0]).toBeGreaterThanOrEqual(MB_REQUEST_SPACING_MS);
+    expect(ok.starts[0] - failing.starts[0]).toBeGreaterThanOrEqual(MB_REQUEST_GAP_MS);
   });
 
   it("spaces searches started at the same time", async () => {
@@ -186,23 +185,23 @@ describe("request spacing", () => {
       "barcode:4988021823012": mb("barcode-single-cd"),
       'catno:"RRCX 21017"': mb("catno-rrcx-21017"),
     });
-    const schedule = createScheduler();
+    const schedule = createRequestQueue();
     const both = Promise.all([searchReleases(a, f, schedule), searchReleases(b, f, schedule)]);
-    await vi.advanceTimersByTimeAsync(MB_REQUEST_SPACING_MS);
+    await vi.advanceTimersByTimeAsync(MB_REQUEST_GAP_MS);
     await both;
     expect(starts).toHaveLength(2);
-    expect(starts[1] - starts[0]).toBeGreaterThanOrEqual(MB_REQUEST_SPACING_MS);
+    expect(starts[1] - starts[0]).toBeGreaterThanOrEqual(MB_REQUEST_GAP_MS);
   });
 
   it("keeps the spacing when the system clock jumps forward", async () => {
     const r = parseProductModal(loadFixture("single-cd"))!;
-    const schedule = createScheduler();
+    const schedule = createRequestQueue();
     const first = timedFetch({ "barcode:4988021823012": mb("barcode-single-cd") });
     await searchReleases(r, first.f, schedule);
     vi.setSystemTime(Date.now() + 60_000);
     const second = timedFetch({ "barcode:4988021823012": mb("barcode-single-cd") });
     const next = searchReleases(r, second.f, schedule);
-    await vi.advanceTimersByTimeAsync(MB_REQUEST_SPACING_MS - 1);
+    await vi.advanceTimersByTimeAsync(MB_REQUEST_GAP_MS - 1);
     expect(second.starts).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(1);
     expect(await next).toHaveLength(1);

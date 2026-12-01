@@ -13,6 +13,30 @@
 // ==/UserScript==
 "use strict";
 (() => {
+  // lib/musicbrainz-queue.ts
+  var MB_REQUEST_GAP_MS = 1e3;
+  var defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  function createRequestQueue(opts = {}) {
+    const gap = opts.gap ?? MB_REQUEST_GAP_MS;
+    const now = opts.now ?? (() => performance.now());
+    const sleep = opts.sleep ?? defaultSleep;
+    let lastStart = -Infinity;
+    let queue = Promise.resolve();
+    return (task, signal) => {
+      const turn = queue.then(async () => {
+        signal?.throwIfAborted();
+        for (let wait = lastStart + gap - now(); wait > 0; wait = lastStart + gap - now()) {
+          await sleep(wait);
+          signal?.throwIfAborted();
+        }
+        lastStart = now();
+      });
+      queue = turn.catch(() => {
+      });
+      return turn.then(task);
+    };
+  }
+
   // scripts/jasrac-minc-work-to-musicbrainz/src/musicbrainz.ts
   var WS = "https://musicbrainz.org/ws/2/";
   var UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -22,31 +46,8 @@
       this.name = "MbNotFound";
     }
   };
-  var MB_REQUEST_SPACING_MS = 1e3;
-  var defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  function createScheduler(opts = {}) {
-    const spacing = opts.spacing ?? MB_REQUEST_SPACING_MS;
-    const now = opts.now ?? (() => performance.now());
-    const sleep = opts.sleep ?? defaultSleep;
-    let last = -Infinity;
-    let queue = Promise.resolve();
-    return {
-      wait(signal) {
-        const turn = queue.then(async () => {
-          signal?.throwIfAborted();
-          for (let delay = last + spacing - now(); delay > 0; delay = last + spacing - now()) {
-            await sleep(delay);
-            signal?.throwIfAborted();
-          }
-          last = now();
-        });
-        queue = turn.catch(() => {
-        });
-        return turn;
-      }
-    };
-  }
-  var shared = createScheduler();
+  var defaultSleep2 = (ms) => new Promise((r) => setTimeout(r, ms));
+  var shared = createRequestQueue();
   function str(v) {
     return typeof v === "string" && v.length > 0 ? v : null;
   }
@@ -55,11 +56,10 @@
   }
   async function request(path, opts) {
     const fetchFn = opts.fetchFn ?? fetch;
-    const sleep = opts.sleep ?? defaultSleep;
-    const scheduler = opts.scheduler ?? shared;
+    const sleep = opts.sleep ?? defaultSleep2;
+    const queue = opts.queue ?? shared;
     for (let attempt = 0; ; attempt++) {
-      await scheduler.wait(opts.signal);
-      const res = await fetchFn(WS + path, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15e3) });
+      const res = await queue(() => fetchFn(WS + path, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15e3) }), opts.signal);
       if (res.status === 503 && attempt < 2) {
         await sleep(2e3);
         continue;

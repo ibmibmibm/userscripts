@@ -1,0 +1,48 @@
+/** The MusicBrainz web service allows an average of one request per second per IP address. */
+export const MB_REQUEST_GAP_MS = 1000;
+
+/**
+ * Runs `task` when its turn comes. If `signal` has aborted by the time the turn comes, or while the
+ * turn waits for the gap, it rejects with the abort reason, does not run `task`, and gives the turn
+ * to the next request.
+ */
+export type RequestQueue = <T>(task: () => Promise<T>, signal?: AbortSignal) => Promise<T>;
+
+export interface RequestQueueOptions {
+  /** Least time in ms between the starts of two tasks. */
+  gap?: number;
+  /** A monotonic clock in ms. The default is performance.now, which a change of the system clock does not move. */
+  now?: () => number;
+  /** Waits `ms` ms. */
+  sleep?: (ms: number) => Promise<void>;
+}
+
+const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * Makes a queue that starts tasks one after the other, in call order, each at least `gap` ms after
+ * the previous task actually started. A timer can wake early or late, so the wait is measured again
+ * after each sleep instead of trusting a planned start time. The next turn does not wait for a task
+ * to finish, and a task that fails does not block the queue. Make one per script instance and send
+ * every web service request through it. It cannot see the requests of other tabs or programs, so it
+ * cannot hold the per-IP limit across them.
+ */
+export function createRequestQueue(opts: RequestQueueOptions = {}): RequestQueue {
+  const gap = opts.gap ?? MB_REQUEST_GAP_MS;
+  const now = opts.now ?? (() => performance.now());
+  const sleep = opts.sleep ?? defaultSleep;
+  let lastStart = -Infinity;
+  let queue: Promise<void> = Promise.resolve();
+  return (task, signal) => {
+    const turn = queue.then(async () => {
+      signal?.throwIfAborted();
+      for (let wait = lastStart + gap - now(); wait > 0; wait = lastStart + gap - now()) {
+        await sleep(wait);
+        signal?.throwIfAborted();
+      }
+      lastStart = now();
+    });
+    queue = turn.catch(() => {});
+    return turn.then(task);
+  };
+}
