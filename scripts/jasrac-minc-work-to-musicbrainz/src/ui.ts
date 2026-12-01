@@ -1,3 +1,4 @@
+import { el, statusRegion } from "../../../lib/dom";
 import { diffWork, isEmpty, type WorkDiff } from "./diff";
 import { mapCredits, relLabel, workKind, type SeedRel, type SkippedCredit, type WorkKind } from "./mapping";
 import { MbNotFound, parseWorkRef } from "./musicbrainz";
@@ -16,18 +17,6 @@ export interface UiDeps {
   lookupWork: (mbid: string, signal?: AbortSignal) => Promise<MbWork>;
   /** Opens the URL in a new tab. Returns null only when the browser blocked the popup. */
   open: (url: string) => Window | null;
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(
-  doc: Document,
-  tag: K,
-  className = "",
-  text = "",
-): HTMLElementTagNameMap[K] {
-  const e = doc.createElement(tag);
-  if (className) e.className = `${MARKER}-${className}`;
-  if (text) e.textContent = text;
-  return e;
 }
 
 type SearchKind = "iswc" | "title";
@@ -95,22 +84,22 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
     lookup: null,
   };
 
-  const panel = el(doc, "div", "panel");
+  const panel = el(doc, "div", `${MARKER}-panel`);
   panel.classList.add(MARKER);
   panel.style.cssText = PANEL_STYLE;
 
-  const heading = el(doc, "div", "heading", `MusicBrainz (${deps.version})`);
+  const heading = el(doc, "div", `${MARKER}-heading`, `MusicBrainz (${deps.version})`);
   heading.style.fontWeight = "bold";
 
-  const summary = el(doc, "div", "summary");
-  const relsTable = el(doc, "table", "rels");
+  const summary = el(doc, "div", `${MARKER}-summary`);
+  const relsTable = el(doc, "table", `${MARKER}-rels`);
   const thead = el(doc, "thead");
   const hr = el(doc, "tr");
   for (const h of ["Relationship", "Target", "From"]) hr.appendChild(el(doc, "th", "", h));
   thead.appendChild(hr);
   const tbody = el(doc, "tbody");
   relsTable.append(thead, tbody);
-  const skippedLine = el(doc, "div", "skipped");
+  const skippedLine = el(doc, "div", `${MARKER}-skipped`);
 
   /** Works out the relationships from the credits of `info` and shows them with the summary. */
   const renderInfo = () => {
@@ -137,41 +126,37 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
   };
   renderInfo();
 
-  const targetRow = el(doc, "div", "target");
-  const refLabel = el(doc, "label", "ref-label", "MusicBrainz work ");
-  const ref = el(doc, "input", "ref");
+  const targetRow = el(doc, "div", `${MARKER}-target`);
+  const refLabel = el(doc, "label", `${MARKER}-ref-label`, "MusicBrainz work ");
+  const ref = el(doc, "input", `${MARKER}-ref`);
   ref.type = "text";
   ref.placeholder = "MusicBrainz work URL or MBID";
   ref.style.width = "24em";
-  const searchIswc = el(doc, "button", "search-iswc", "Search by ISWC");
+  const searchIswc = el(doc, "button", `${MARKER}-search-iswc`, "Search by ISWC");
   searchIswc.type = "button";
-  const search = el(doc, "button", "search", "Search by title");
+  const search = el(doc, "button", `${MARKER}-search`, "Search by title");
   search.type = "button";
   refLabel.appendChild(ref);
   // Messages about the lookup and the search. A Retry button goes right after it, outside the live region.
-  const status = el(doc, "span", "status");
-  status.setAttribute("role", "status");
-  status.setAttribute("aria-live", "polite");
+  const status = statusRegion(doc, `${MARKER}-status`);
   status.style.marginLeft = "8px";
   let retryButton: HTMLButtonElement | null = null;
   targetRow.append(refLabel, " ");
   if (info.iswc) targetRow.append(searchIswc, " ");
   targetRow.append(search, status);
 
-  const picker = el(doc, "div", "picker");
-  const diffBox = el(doc, "div", "diff");
-  const actions = el(doc, "div", "actions");
-  const create = el(doc, "button", "create", "Create work in MusicBrainz");
+  const picker = el(doc, "div", `${MARKER}-picker`);
+  const diffBox = el(doc, "div", `${MARKER}-diff`);
+  const actions = el(doc, "div", `${MARKER}-actions`);
+  const create = el(doc, "button", `${MARKER}-create`, "Create work in MusicBrainz");
   create.type = "button";
-  const update = el(doc, "button", "update", "Update");
+  const update = el(doc, "button", `${MARKER}-update`, "Update");
   update.type = "button";
   update.disabled = true;
-  const pageChangedLine = el(doc, "span", "page-changed");
-  pageChangedLine.setAttribute("role", "status");
-  pageChangedLine.setAttribute("aria-live", "polite");
+  const pageChangedLine = statusRegion(doc, `${MARKER}-page-changed`);
   pageChangedLine.style.marginLeft = "8px";
   actions.append(create, " ", update, pageChangedLine);
-  const notice = el(doc, "div", "notice");
+  const notice = el(doc, "div", `${MARKER}-notice`);
   // The link offered when the browser blocked the popup. It holds the URL of that click, so it is
   // removed once the work on the page or the selected MusicBrainz work changes.
   let fallbackLink: HTMLAnchorElement | null = null;
@@ -188,7 +173,7 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
     retryButton?.remove();
     retryButton = null;
     if (retry) {
-      retryButton = el(doc, "button", "retry", "Retry");
+      retryButton = el(doc, "button", `${MARKER}-retry`, "Retry");
       retryButton.type = "button";
       retryButton.style.marginLeft = "4px";
       retryButton.addEventListener("click", retry);
@@ -226,7 +211,7 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
     }
     if (d.mismatches.length > 0) {
       // Same type and name, other attributes: left for the user to decide, never seeded as a duplicate.
-      const box = el(doc, "div", "mismatch");
+      const box = el(doc, "div", `${MARKER}-mismatch`);
       box.appendChild(el(doc, "div", "", "Not added, MusicBrainz has these with other attributes (check by hand):"));
       const ul = el(doc, "ul");
       for (const m of d.mismatches) {
@@ -243,7 +228,7 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
     for (const h of state.hits) {
       // The link sits next to the label, not inside it, so choosing the result and opening the link
       // stay separate actions.
-      const row = el(doc, "div", "hit");
+      const row = el(doc, "div", `${MARKER}-hit`);
       const label = el(doc, "label");
       const radio = el(doc, "input");
       radio.type = "radio";
@@ -413,7 +398,7 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
     if (dropped.length > 0) notice.textContent = `Edit note shortened: ${dropped.join(", ")}`;
     const win = deps.open(url);
     if (win === null) {
-      const a = el(doc, "a", "link", "Popup blocked, open this link");
+      const a = el(doc, "a", `${MARKER}-link`, "Popup blocked, open this link");
       a.href = url;
       a.target = "_blank";
       a.rel = "noopener";

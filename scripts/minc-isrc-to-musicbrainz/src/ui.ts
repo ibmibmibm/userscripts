@@ -1,3 +1,4 @@
+import { el } from "../../../lib/dom";
 import { analyze, type Analysis } from "./analyze";
 import { buildEditNote, buildMagicIsrcUrl, collectEntries } from "./magicisrc";
 import { defaultMapping, mappingMarks, sharedMedia, type DiscMapping } from "./mapping";
@@ -11,18 +12,6 @@ export interface UiDeps {
   /** Searches MusicBrainz. The panel aborts `signal` when it is replaced or goes stale. */
   search: (release: MincRelease, signal: AbortSignal) => Promise<MbReleaseHit[]>;
   open: (url: string) => void;
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(
-  doc: Document,
-  tag: K,
-  className = "",
-  text = "",
-): HTMLElementTagNameMap[K] {
-  const e = doc.createElement(tag);
-  if (className) e.className = className;
-  if (text) e.textContent = text;
-  return e;
 }
 
 function mediaSummary(hit: MbReleaseHit): string {

@@ -1,4 +1,4 @@
-import { isJson, luceneQuote, MBID_PATTERN, objects, strings, type Json } from "../../../lib/musicbrainz-json";
+import { isJson, luceneQuote, MBID_PATTERN, objects, str, strings, type Json } from "../../../lib/musicbrainz-json";
 import { createRequestQueue, type RequestQueue } from "../../../lib/musicbrainz-queue";
 import { mbGetJson } from "../../../lib/musicbrainz-request";
 import type { MbRelation, MbWork, WorkHit } from "./types";
@@ -24,10 +24,6 @@ export interface MbOptions {
   queue?: RequestQueue;
   /** Abort to drop a request that is no longer needed. It sends nothing if it aborts before its turn. */
   signal?: AbortSignal;
-}
-
-function str(v: unknown): string | null {
-  return typeof v === "string" && v.length > 0 ? v : null;
 }
 
 /** GETs JSON; retries twice after two seconds on 503, and rejects a 404 with MbNotFound. */

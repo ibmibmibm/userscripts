@@ -638,6 +638,20 @@
   var SITES = [jLyric, utaten, utaNet, kashinavi, petitlyrics, joysound];
   var MUSIXMATCH_SEARCH = "https://www.musixmatch.com/search";
 
+  // lib/dom.ts
+  function el(doc, tag, className = "", text2 = "") {
+    const e = doc.createElement(tag);
+    if (className) e.className = className;
+    if (text2) e.textContent = text2;
+    return e;
+  }
+  function statusRegion(doc, className) {
+    const e = el(doc, "span", className);
+    e.setAttribute("role", "status");
+    e.setAttribute("aria-live", "polite");
+    return e;
+  }
+
   // scripts/musicbrainz-work-lyrics-search/src/normalize.ts
   var STRIP = /[\s　・･·,，、]/g;
   function fold(s) {
@@ -750,33 +764,21 @@ fieldset.${MARKER} .${MARKER}-rows {
   list-style: disc outside;
 }
 `;
-  function el(doc, tag, className = "", text2 = "") {
-    const e = doc.createElement(tag);
-    if (className) e.className = `${MARKER}-${className}`;
-    if (text2) e.textContent = text2;
-    return e;
-  }
-  function statusRegion(doc, className) {
-    const e = el(doc, "span", className);
-    e.setAttribute("role", "status");
-    e.setAttribute("aria-live", "polite");
-    return e;
-  }
   function enhancePage(doc, info, deps) {
     const editor = doc.querySelector("#external-links-editor");
     const anchor = editor?.closest("fieldset");
     if (!anchor) return null;
-    const panel = el(doc, "fieldset", "panel");
+    const panel = el(doc, "fieldset", `${MARKER}-panel`);
     panel.classList.add(MARKER);
-    panel.appendChild(el(doc, "legend", "legend", `Lyrics search (${deps.version})`));
-    panel.appendChild(el(doc, "style", "style", STYLE));
-    const fields = el(doc, "div", "fields");
+    panel.appendChild(el(doc, "legend", `${MARKER}-legend`, `Lyrics search (${deps.version})`));
+    panel.appendChild(el(doc, "style", `${MARKER}-style`, STYLE));
+    const fields = el(doc, "div", `${MARKER}-fields`);
     const inputs = {};
     for (const f of FIELDS) {
       const id = `${MARKER}-field-${f}`;
       const label = el(doc, "label", "", `${LABELS[f]}:`);
       label.htmlFor = id;
-      const input = el(doc, "input", f);
+      const input = el(doc, "input", `${MARKER}-${f}`);
       input.type = "text";
       input.id = id;
       fields.append(label, input);
@@ -784,14 +786,14 @@ fieldset.${MARKER} .${MARKER}-rows {
     }
     inputs.title.value = info.title;
     panel.appendChild(fields);
-    const controls = el(doc, "div", "controls");
-    const search = el(doc, "button", "search", "Search lyrics");
+    const controls = el(doc, "div", `${MARKER}-controls`);
+    const search = el(doc, "button", `${MARKER}-search`, "Search lyrics");
     search.type = "button";
-    const musixmatch = el(doc, "a", "musixmatch", "Search on Musixmatch");
+    const musixmatch = el(doc, "a", `${MARKER}-musixmatch`, "Search on Musixmatch");
     musixmatch.target = "_blank";
     musixmatch.rel = "noreferrer";
-    const status = statusRegion(doc, "status");
-    const lookupRetry = el(doc, "button", "lookup-retry", "Retry lookup");
+    const status = statusRegion(doc, `${MARKER}-status`);
+    const lookupRetry = el(doc, "button", `${MARKER}-lookup-retry`, "Retry lookup");
     lookupRetry.type = "button";
     lookupRetry.hidden = true;
     controls.append(search, musixmatch, status, lookupRetry);
@@ -829,14 +831,14 @@ fieldset.${MARKER} .${MARKER}-rows {
     };
     updateMusixmatch();
     const views = deps.sites.map((site) => {
-      const box = el(doc, "div", "site");
+      const box = el(doc, "div", `${MARKER}-site`);
       box.dataset.site = site.id;
-      const name = el(doc, "span", "site-name", site.name);
-      const siteStatus = statusRegion(doc, "site-status");
-      const retry = el(doc, "button", "retry", "Retry");
+      const name = el(doc, "span", `${MARKER}-site-name`, site.name);
+      const siteStatus = statusRegion(doc, `${MARKER}-site-status`);
+      const retry = el(doc, "button", `${MARKER}-retry`, "Retry");
       retry.type = "button";
       retry.hidden = true;
-      const rows = el(doc, "ul", "rows");
+      const rows = el(doc, "ul", `${MARKER}-rows`);
       box.append(name, siteStatus, retry, rows);
       panel.appendChild(box);
       const view = { site, status: siteStatus, retry, rows, seq: 0 };
@@ -844,8 +846,8 @@ fieldset.${MARKER} .${MARKER}-rows {
       return view;
     });
     function renderRow(scored, links) {
-      const li = el(doc, "li", "row");
-      const link = el(doc, "a", "link");
+      const li = el(doc, "li", `${MARKER}-row`);
+      const link = el(doc, "a", `${MARKER}-link`);
       link.href = scored.row.url;
       link.target = "_blank";
       link.rel = "noreferrer";
@@ -862,15 +864,15 @@ fieldset.${MARKER} .${MARKER}-rows {
         if (!first) link.append(" — ");
         first = false;
         if (prefix) link.append(prefix);
-        if (scored.matched.includes(field)) link.appendChild(el(doc, "b", "hit", value));
+        if (scored.matched.includes(field)) link.appendChild(el(doc, "b", `${MARKER}-hit`, value));
         else link.append(value);
       }
       li.appendChild(link);
       li.append(" ");
       if (links.has(scored.row.url)) {
-        li.appendChild(el(doc, "span", "added", "added"));
+        li.appendChild(el(doc, "span", `${MARKER}-added`, "added"));
       } else {
-        const add = el(doc, "button", "add", "Add");
+        const add = el(doc, "button", `${MARKER}-add`, "Add");
         add.type = "button";
         add.addEventListener("click", async () => {
           const hadFocus = doc.activeElement === add;
@@ -880,7 +882,7 @@ fieldset.${MARKER} .${MARKER}-rows {
           const now = doc.activeElement;
           const giveBack = hadFocus && (now === add || now === null || now === doc.body || inLinksEditor(now));
           if (result === "added") {
-            const done = el(doc, "span", "added", "added");
+            const done = el(doc, "span", `${MARKER}-added`, "added");
             done.tabIndex = -1;
             add.replaceWith(done);
             status.textContent = `Added ${scored.row.url}`;

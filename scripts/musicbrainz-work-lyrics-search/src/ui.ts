@@ -1,3 +1,4 @@
+import { el, statusRegion } from "../../../lib/dom";
 import { type AddResult, inLinksEditor, type LinkSet } from "./links";
 import { searchQuery } from "./query";
 import { rankRows } from "./rank";
@@ -74,24 +75,6 @@ fieldset.${MARKER} .${MARKER}-rows {
 }
 `;
 
-function el<K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
-  const e = doc.createElement(tag);
-  if (className) e.className = `${MARKER}-${className}`;
-  if (text) e.textContent = text;
-  return e;
-}
-
-/**
- * A status line that stays in the panel and that screen readers announce when its text changes,
- * without moving the focus: the results of requests arrive later than the click that started them.
- */
-function statusRegion(doc: Document, className: string): HTMLSpanElement {
-  const e = el(doc, "span", className);
-  e.setAttribute("role", "status");
-  e.setAttribute("aria-live", "polite");
-  return e;
-}
-
 interface SiteView {
   site: Site;
   status: HTMLElement;
@@ -105,19 +88,19 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
   const anchor = editor?.closest("fieldset");
   if (!anchor) return null;
 
-  const panel = el(doc, "fieldset", "panel");
+  const panel = el(doc, "fieldset", `${MARKER}-panel`);
   panel.classList.add(MARKER);
   // The legend stays the first child; a browser reads only that one as the caption of the fieldset.
-  panel.appendChild(el(doc, "legend", "legend", `Lyrics search (${deps.version})`));
-  panel.appendChild(el(doc, "style", "style", STYLE));
+  panel.appendChild(el(doc, "legend", `${MARKER}-legend`, `Lyrics search (${deps.version})`));
+  panel.appendChild(el(doc, "style", `${MARKER}-style`, STYLE));
 
-  const fields = el(doc, "div", "fields");
+  const fields = el(doc, "div", `${MARKER}-fields`);
   const inputs = {} as Record<Field, HTMLInputElement>;
   for (const f of FIELDS) {
     const id = `${MARKER}-field-${f}`;
     const label = el(doc, "label", "", `${LABELS[f]}:`);
     label.htmlFor = id;
-    const input = el(doc, "input", f);
+    const input = el(doc, "input", `${MARKER}-${f}`);
     input.type = "text";
     input.id = id;
     fields.append(label, input);
@@ -126,15 +109,15 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
   inputs.title.value = info.title;
   panel.appendChild(fields);
 
-  const controls = el(doc, "div", "controls");
-  const search = el(doc, "button", "search", "Search lyrics");
+  const controls = el(doc, "div", `${MARKER}-controls`);
+  const search = el(doc, "button", `${MARKER}-search`, "Search lyrics");
   search.type = "button";
-  const musixmatch = el(doc, "a", "musixmatch", "Search on Musixmatch");
+  const musixmatch = el(doc, "a", `${MARKER}-musixmatch`, "Search on Musixmatch");
   musixmatch.target = "_blank";
   musixmatch.rel = "noreferrer";
   /** Lookup and Add feedback. */
-  const status = statusRegion(doc, "status");
-  const lookupRetry = el(doc, "button", "lookup-retry", "Retry lookup");
+  const status = statusRegion(doc, `${MARKER}-status`);
+  const lookupRetry = el(doc, "button", `${MARKER}-lookup-retry`, "Retry lookup");
   lookupRetry.type = "button";
   lookupRetry.hidden = true;
   controls.append(search, musixmatch, status, lookupRetry);
@@ -186,14 +169,14 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
   updateMusixmatch();
 
   const views: SiteView[] = deps.sites.map((site) => {
-    const box = el(doc, "div", "site");
+    const box = el(doc, "div", `${MARKER}-site`);
     box.dataset.site = site.id;
-    const name = el(doc, "span", "site-name", site.name);
-    const siteStatus = statusRegion(doc, "site-status");
-    const retry = el(doc, "button", "retry", "Retry");
+    const name = el(doc, "span", `${MARKER}-site-name`, site.name);
+    const siteStatus = statusRegion(doc, `${MARKER}-site-status`);
+    const retry = el(doc, "button", `${MARKER}-retry`, "Retry");
     retry.type = "button";
     retry.hidden = true;
-    const rows = el(doc, "ul", "rows");
+    const rows = el(doc, "ul", `${MARKER}-rows`);
     box.append(name, siteStatus, retry, rows);
     panel.appendChild(box);
     const view: SiteView = { site, status: siteStatus, retry, rows, seq: 0 };
@@ -203,8 +186,8 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
 
   /** One row; `links` is the editor as read once for the whole result list. */
   function renderRow(scored: ScoredRow, links: LinkSet): HTMLLIElement {
-    const li = el(doc, "li", "row");
-    const link = el(doc, "a", "link");
+    const li = el(doc, "li", `${MARKER}-row`);
+    const link = el(doc, "a", `${MARKER}-link`);
     link.href = scored.row.url;
     link.target = "_blank";
     link.rel = "noreferrer";
@@ -221,15 +204,15 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
       if (!first) link.append(" — ");
       first = false;
       if (prefix) link.append(prefix);
-      if (scored.matched.includes(field)) link.appendChild(el(doc, "b", "hit", value));
+      if (scored.matched.includes(field)) link.appendChild(el(doc, "b", `${MARKER}-hit`, value));
       else link.append(value);
     }
     li.appendChild(link);
     li.append(" ");
     if (links.has(scored.row.url)) {
-      li.appendChild(el(doc, "span", "added", "added"));
+      li.appendChild(el(doc, "span", `${MARKER}-added`, "added"));
     } else {
-      const add = el(doc, "button", "add", "Add");
+      const add = el(doc, "button", `${MARKER}-add`, "Add");
       add.type = "button";
       add.addEventListener("click", async () => {
         // Adding types into the external links editor, which takes the focus. A keyboard user gets it back,
@@ -242,7 +225,7 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
         const now = doc.activeElement;
         const giveBack = hadFocus && (now === add || now === null || now === doc.body || inLinksEditor(now));
         if (result === "added") {
-          const done = el(doc, "span", "added", "added");
+          const done = el(doc, "span", `${MARKER}-added`, "added");
           done.tabIndex = -1;
           add.replaceWith(done);
           status.textContent = `Added ${scored.row.url}`;

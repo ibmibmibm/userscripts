@@ -1,4 +1,4 @@
-import { arr, artistCreditPhrase, isJson, luceneQuote, MBID_PATTERN, objects, strings } from "../musicbrainz-json";
+import { arr, artistCreditPhrase, isJson, luceneQuote, MBID_PATTERN, objects, str, strings } from "../musicbrainz-json";
 
 describe("luceneQuote", () => {
   it("quotes the text", () => {
@@ -44,6 +44,16 @@ describe("objects", () => {
     expect(objects([a, null, "s", 1, [], undefined, b])).toEqual([a, b]);
     expect(objects(undefined)).toEqual([]);
     expect(objects({ x: 1 })).toEqual([]);
+  });
+});
+
+describe("str", () => {
+  it("gives a non-empty string as is and null for anything else", () => {
+    expect(str("a")).toBe("a");
+    expect(str("")).toBe(null);
+    expect(str(1)).toBe(null);
+    expect(str(null)).toBe(null);
+    expect(str(undefined)).toBe(null);
   });
 });
 

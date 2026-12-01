@@ -1,4 +1,4 @@
-import { arr, artistCreditPhrase, isJson, luceneQuote, objects, type Json } from "../../../lib/musicbrainz-json";
+import { arr, artistCreditPhrase, isJson, luceneQuote, objects, str, type Json } from "../../../lib/musicbrainz-json";
 import { createRequestQueue, type RequestQueue } from "../../../lib/musicbrainz-queue";
 import { mbGetJson } from "../../../lib/musicbrainz-request";
 import { throwIfAborted } from "../../../lib/timeout-signal";
@@ -19,10 +19,6 @@ export function buildQueries(release: MincRelease): string[] {
   const catno = catnoForQuery(release.catalogNumber);
   if (catno.length > 0) queries.push(`catno:${luceneQuote(catno)}`);
   return queries;
-}
-
-function str(v: unknown): string | null {
-  return typeof v === "string" && v.length > 0 ? v : null;
 }
 
 export function toReleaseHit(json: unknown): MbReleaseHit {

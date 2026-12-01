@@ -14,6 +14,9 @@
 "use strict";
 (() => {
   // lib/musicbrainz-json.ts
+  function str(v) {
+    return typeof v === "string" && v.length > 0 ? v : null;
+  }
   function arr(v) {
     return Array.isArray(v) ? v : [];
   }
@@ -167,9 +170,6 @@
     if (catno.length > 0) queries.push(`catno:${luceneQuote(catno)}`);
     return queries;
   }
-  function str(v) {
-    return typeof v === "string" && v.length > 0 ? v : null;
-  }
   function toReleaseHit(json) {
     const j = json ?? {};
     const artist = artistCreditPhrase(j["artist-credit"]);
@@ -244,6 +244,14 @@
   var PARSED = [MODAL_TITLE, DETAIL, DISC].join(", ");
   var PANEL_CLASS = "minc-isrc-mb-ui";
   var PANEL = `.${PANEL_CLASS}`;
+
+  // lib/dom.ts
+  function el(doc, tag, className = "", text2 = "") {
+    const e = doc.createElement(tag);
+    if (className) e.className = className;
+    if (text2) e.textContent = text2;
+    return e;
+  }
 
   // scripts/minc-isrc-to-musicbrainz/src/analyze.ts
   function analyze(release) {
@@ -465,12 +473,6 @@ via MINC ISRC to MusicBrainz v${version}`;
   }
 
   // scripts/minc-isrc-to-musicbrainz/src/ui.ts
-  function el(doc, tag, className = "", text2 = "") {
-    const e = doc.createElement(tag);
-    if (className) e.className = className;
-    if (text2) e.textContent = text2;
-    return e;
-  }
   function mediaSummary(hit) {
     return hit.media.map((m) => `${m.format ?? "?"} ${m.trackCount}`).join(" + ");
   }

@@ -1,6 +1,11 @@
 /** A JSON object from the MusicBrainz web service. */
 export type Json = Record<string, unknown>;
 
+/** `v` when it is a non-empty string, else null. */
+export function str(v: unknown): string | null {
+  return typeof v === "string" && v.length > 0 ? v : null;
+}
+
 /** `v` when it is an array, else an empty array. Its members are not checked. */
 export function arr(v: unknown): unknown[] {
   return Array.isArray(v) ? v : [];
