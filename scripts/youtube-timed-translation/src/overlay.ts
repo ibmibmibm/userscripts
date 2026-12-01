@@ -1,3 +1,4 @@
+import { el } from "../../../lib/dom";
 import { controlsHeight, ensureStyle, MARKER } from "./dom";
 
 /** The fonts of the box when the configuration names none, and the fallback after a named font. */
@@ -83,13 +84,10 @@ export interface Overlay {
 
 export function mountOverlay(doc: Document, player: HTMLElement): Overlay {
   ensureStyle(doc, `${MARKER}-style`, STYLE);
-  const box = doc.createElement("div");
-  box.className = `${MARKER}-box`;
+  const box = el(doc, "div", `${MARKER}-box`);
   box.hidden = true;
-  const main = doc.createElement("div");
-  main.className = `${MARKER}-main`;
-  const original = doc.createElement("div");
-  original.className = `${MARKER}-original`;
+  const main = el(doc, "div", `${MARKER}-main`);
+  const original = el(doc, "div", `${MARKER}-original`);
   box.append(main, original);
   player.appendChild(box);
 

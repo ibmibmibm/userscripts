@@ -219,6 +219,14 @@
     });
   }
 
+  // lib/dom.ts
+  function el(doc, tag, className = "", text = "") {
+    const e = doc.createElement(tag);
+    if (className) e.className = className;
+    if (text) e.textContent = text;
+    return e;
+  }
+
   // scripts/youtube-timed-translation/src/dom.ts
   var MARKER = "ytt";
   function ensureStyle(doc, id, css) {
@@ -286,13 +294,10 @@
   }
   function mountOverlay(doc, player) {
     ensureStyle(doc, `${MARKER}-style`, STYLE);
-    const box = doc.createElement("div");
-    box.className = `${MARKER}-box`;
+    const box = el(doc, "div", `${MARKER}-box`);
     box.hidden = true;
-    const main = doc.createElement("div");
-    main.className = `${MARKER}-main`;
-    const original = doc.createElement("div");
-    original.className = `${MARKER}-original`;
+    const main = el(doc, "div", `${MARKER}-main`);
+    const original = el(doc, "div", `${MARKER}-original`);
     box.append(main, original);
     player.appendChild(box);
     let lastMain = void 0;
@@ -511,9 +516,8 @@
     const select = doc.createElement("select");
     select.id = id;
     for (const [v, label] of [...items, [OTHER, "Other…"]]) {
-      const option = doc.createElement("option");
+      const option = el(doc, "option", "", label);
       option.value = v;
-      option.textContent = label;
       select.appendChild(option);
     }
     const field = doc.createElement("input");
@@ -543,13 +547,11 @@
     return { elements: [select, field], set };
   }
   function row(doc, label, ...controls) {
-    const el = doc.createElement("div");
-    el.className = `${MARKER}-row`;
-    const text = doc.createElement("label");
+    const line = el(doc, "div", `${MARKER}-row`);
+    const text = el(doc, "label", "", label);
     text.htmlFor = controls[0].id;
-    text.textContent = label;
-    el.append(text, ...controls);
-    return el;
+    line.append(text, ...controls);
+    return line;
   }
   function checkbox(doc, id, checked2, commit) {
     const box = doc.createElement("input");
@@ -561,8 +563,7 @@
   }
   var percent = (scale) => `${Math.round(scale * 100)}%`;
   function iconButton(doc) {
-    const button = doc.createElement("button");
-    button.className = `ytp-button ${MARKER}-button`;
+    const button = el(doc, "button", `ytp-button ${MARKER}-button`);
     button.title = "Timed translation";
     button.setAttribute("aria-label", "Timed translation configuration");
     button.setAttribute("aria-expanded", "false");
@@ -576,7 +577,7 @@
   }
   function mountPanel(doc, player, settings, onChange) {
     ensureStyle(doc, `${MARKER}-panel-style`, STYLE2);
-    const panel = doc.createElement("div");
+    const panel = el(doc, "div", `${MARKER}-panel`);
     const button = iconButton(doc);
     let opener = null;
     function toggle(open = panel.hidden) {
@@ -611,14 +612,12 @@
       opener = null;
       toggle(false);
     }
-    panel.className = `${MARKER}-panel`;
     panel.hidden = true;
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-label", "Timed translation configuration");
     for (const type of STOPPED_EVENTS) panel.addEventListener(type, (e) => e.stopPropagation());
     const enabled = checkbox(doc, `${MARKER}-enabled`, settings.enabled, (on) => onChange({ enabled: on }));
-    const heading = doc.createElement("h2");
-    heading.textContent = "Timed translation";
+    const heading = el(doc, "h2", "", "Timed translation");
     const language = choice(doc, `${MARKER}-language`, "Other language code", LANGUAGES, settings.target, (v) => {
       const target = normalizeTarget(v);
       if (target) onChange({ target });
@@ -646,10 +645,8 @@
       scaleText.textContent = percent(fontScale);
       onChange({ fontScale });
     });
-    const reset = doc.createElement("button");
+    const reset = el(doc, "button", `${MARKER}-reset`, "Reset font");
     reset.type = "button";
-    reset.className = `${MARKER}-reset`;
-    reset.textContent = "Reset font";
     reset.addEventListener("click", () => {
       onChange({ fontFamily: DEFAULTS.fontFamily, fontScale: DEFAULTS.fontScale });
       font.set(DEFAULTS.fontFamily);

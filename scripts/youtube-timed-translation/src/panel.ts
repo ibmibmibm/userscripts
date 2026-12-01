@@ -1,3 +1,4 @@
+import { el } from "../../../lib/dom";
 import { controlsHeight, ensureStyle, MARKER } from "./dom";
 import { DEFAULTS, MAX_SCALE, MIN_SCALE, normalizeFont, normalizeScale, normalizeTarget, type Settings } from "./settings";
 
@@ -158,9 +159,8 @@ function choice(doc: Document, id: string, otherName: string, items: [string, st
   const select = doc.createElement("select");
   select.id = id;
   for (const [v, label] of [...items, [OTHER, "Other…"] as [string, string]]) {
-    const option = doc.createElement("option");
+    const option = el(doc, "option", "", label);
     option.value = v;
-    option.textContent = label;
     select.appendChild(option);
   }
   const field = doc.createElement("input");
@@ -195,13 +195,11 @@ function choice(doc: Document, id: string, otherName: string, items: [string, st
  * controls name themselves, so the row is a plain container and not one label around them all.
  */
 function row(doc: Document, label: string, ...controls: HTMLElement[]): HTMLElement {
-  const el = doc.createElement("div");
-  el.className = `${MARKER}-row`;
-  const text = doc.createElement("label");
+  const line = el(doc, "div", `${MARKER}-row`);
+  const text = el(doc, "label", "", label);
   text.htmlFor = controls[0].id;
-  text.textContent = label;
-  el.append(text, ...controls);
-  return el;
+  line.append(text, ...controls);
+  return line;
 }
 
 function checkbox(doc: Document, id: string, checked: boolean, commit: (on: boolean) => void): HTMLInputElement {
@@ -216,8 +214,7 @@ function checkbox(doc: Document, id: string, checked: boolean, commit: (on: bool
 const percent = (scale: number) => `${Math.round(scale * 100)}%`;
 
 function iconButton(doc: Document): HTMLButtonElement {
-  const button = doc.createElement("button");
-  button.className = `ytp-button ${MARKER}-button`;
+  const button = el(doc, "button", `ytp-button ${MARKER}-button`);
   button.title = "Timed translation";
   button.setAttribute("aria-label", "Timed translation configuration");
   button.setAttribute("aria-expanded", "false");
@@ -240,7 +237,7 @@ function iconButton(doc: Document): HTMLButtonElement {
  */
 export function mountPanel(doc: Document, player: HTMLElement, settings: Settings, onChange: (patch: Partial<Settings>) => void): Panel {
   ensureStyle(doc, `${MARKER}-panel-style`, STYLE);
-  const panel = doc.createElement("div");
+  const panel = el(doc, "div", `${MARKER}-panel`);
   const button = iconButton(doc);
   /** The element that had the focus when the panel opened, or null. */
   let opener: HTMLElement | null = null;
@@ -286,15 +283,13 @@ export function mountPanel(doc: Document, player: HTMLElement, settings: Setting
     toggle(false);
   }
 
-  panel.className = `${MARKER}-panel`;
   panel.hidden = true;
   panel.setAttribute("role", "dialog");
   panel.setAttribute("aria-label", "Timed translation configuration");
   for (const type of STOPPED_EVENTS) panel.addEventListener(type, (e) => e.stopPropagation());
 
   const enabled = checkbox(doc, `${MARKER}-enabled`, settings.enabled, (on) => onChange({ enabled: on }));
-  const heading = doc.createElement("h2");
-  heading.textContent = "Timed translation";
+  const heading = el(doc, "h2", "", "Timed translation");
   const language = choice(doc, `${MARKER}-language`, "Other language code", LANGUAGES, settings.target, (v) => {
     const target = normalizeTarget(v);
     if (target) onChange({ target });
@@ -322,10 +317,8 @@ export function mountPanel(doc: Document, player: HTMLElement, settings: Setting
     scaleText.textContent = percent(fontScale);
     onChange({ fontScale });
   });
-  const reset = doc.createElement("button");
+  const reset = el(doc, "button", `${MARKER}-reset`, "Reset font");
   reset.type = "button";
-  reset.className = `${MARKER}-reset`;
-  reset.textContent = "Reset font";
   reset.addEventListener("click", () => {
     onChange({ fontFamily: DEFAULTS.fontFamily, fontScale: DEFAULTS.fontScale });
     font.set(DEFAULTS.fontFamily);
