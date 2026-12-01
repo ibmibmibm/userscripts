@@ -600,21 +600,35 @@
   function hasAttribute(mb, type, value) {
     return value !== null && mb.attributes.some((a) => a.type === type && a.value === value);
   }
-  function sameTarget(r, seed) {
-    const want = seed.target.toLowerCase();
-    return r.linkTypeId === seed.linkType && [targetName(r.name), targetName(r.sortName)].some((n) => n.toLowerCase() === want);
+  function relKey(linkType, name) {
+    return `${linkType}
+${name.toLowerCase()}`;
   }
   function relAttributes(r) {
     return attributeKeys([...r.attributes, ...r.attributeIds]).join(" ");
   }
+  function indexRels(mb) {
+    const index = /* @__PURE__ */ new Map();
+    for (const rel of mb.relations) {
+      const entry = { rel, attributes: relAttributes(rel) };
+      const keys = /* @__PURE__ */ new Set([relKey(rel.linkTypeId, targetName(rel.name)), relKey(rel.linkTypeId, targetName(rel.sortName))]);
+      for (const key of keys) {
+        const list = index.get(key);
+        if (list) list.push(entry);
+        else index.set(key, [entry]);
+      }
+    }
+    return index;
+  }
   function compareRels(mb, seeds) {
     const rels = [];
     const mismatches = [];
+    const index = indexRels(mb);
     for (const seed of seeds) {
-      const same = mb.relations.filter((r) => sameTarget(r, seed));
+      const same = index.get(relKey(seed.linkType, seed.target)) ?? [];
       const want = attributeKeys(seed.attributes).join(" ");
-      if (same.some((r) => relAttributes(r) === want)) continue;
-      if (same.length > 0) mismatches.push({ seed, existing: same });
+      if (same.some((r) => r.attributes === want)) continue;
+      if (same.length > 0) mismatches.push({ seed, existing: same.map((r) => r.rel) });
       else rels.push(seed);
     }
     return { rels, mismatches };
@@ -642,8 +656,26 @@
   var MAX_PERFORMERS = 10;
   function block(name, lines, omitted) {
     if (omitted) return [`${name} omitted, see source page`, ""];
-    if (lines.length === 0) return [];
-    return [name, ...lines, ""];
+    const l = lines();
+    if (l.length === 0) return [];
+    return [name, ...l, ""];
+  }
+  function creditLines(info) {
+    const lines = /* @__PURE__ */ new Set();
+    for (const c of info.credits) {
+      const prefix = c.source === "NexTone" ? "[NexTone] " : "";
+      const paren = c.trust ?? c.society;
+      lines.add(`${prefix}${c.role}：${c.name}${paren ? `（${paren}）` : ""}`);
+    }
+    return [...lines];
+  }
+  function titleLines(info) {
+    return info.titles.map((t) => `${t.kind}：${[t.title, t.kana, t.romaji].filter((s) => s !== null).join(" ／ ")}`);
+  }
+  function performerLines(info) {
+    const lines = info.artists.slice(0, MAX_PERFORMERS);
+    if (info.artists.length > MAX_PERFORMERS) lines.push(`… (${info.artists.length})`);
+    return lines;
   }
   function buildEditNote(info, version, dropped = /* @__PURE__ */ new Set()) {
     const ids = [];
@@ -651,22 +683,12 @@
     if (info.nextoneCode) ids.push(`NexTone ${info.nextoneCode}`);
     if (info.iswc) ids.push(`ISWC ${info.iswc}`);
     const header = ids.length > 0 ? `${displayTitle(info.title)} (${ids.join(" / ")})` : displayTitle(info.title);
-    const creditLines = [];
-    for (const c of info.credits) {
-      const prefix = c.source === "NexTone" ? "[NexTone] " : "";
-      const paren = c.trust ?? c.society;
-      const line = `${prefix}${c.role}：${c.name}${paren ? `（${paren}）` : ""}`;
-      if (!creditLines.includes(line)) creditLines.push(line);
-    }
-    const titleLines = info.titles.map((t) => `${t.kind}：${[t.title, t.kana, t.romaji].filter((s) => s !== null).join(" ／ ")}`);
-    const performerLines = info.artists.slice(0, MAX_PERFORMERS);
-    if (info.artists.length > MAX_PERFORMERS) performerLines.push(`… (${info.artists.length})`);
     return [
       header,
       "",
-      ...block("CREDITS", creditLines, dropped.has("credits")),
-      ...block("TITLES", titleLines, dropped.has("titles")),
-      ...block("PERFORMERS", performerLines, dropped.has("artists")),
+      ...block("CREDITS", () => creditLines(info), dropped.has("credits")),
+      ...block("TITLES", () => titleLines(info), dropped.has("titles")),
+      ...block("PERFORMERS", () => performerLines(info), dropped.has("artists")),
       info.sourceUrl,
       `${SCRIPT_NAME} v${version}`
     ].join("\n");

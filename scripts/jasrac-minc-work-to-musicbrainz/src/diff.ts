@@ -24,24 +24,47 @@ function hasAttribute(mb: MbWork, type: string, value: string | null): boolean {
   return value !== null && mb.attributes.some((a) => a.type === type && a.value === value);
 }
 
-function sameTarget(r: MbRelation, seed: SeedRel): boolean {
-  const want = seed.target.toLowerCase();
-  return r.linkTypeId === seed.linkType && [targetName(r.name), targetName(r.sortName)].some((n) => n.toLowerCase() === want);
+function relKey(linkType: string, name: string): string {
+  return `${linkType}\n${name.toLowerCase()}`;
 }
 
 function relAttributes(r: MbRelation): string {
   return attributeKeys([...r.attributes, ...r.attributeIds]).join(" ");
 }
 
+interface IndexedRel {
+  rel: MbRelation;
+  attributes: string;
+}
+
+/**
+ * Indexes the relations of the work by link type and target name, under both the name and the sort
+ * name. Each list keeps the order of the work and holds a relation once.
+ */
+function indexRels(mb: MbWork): Map<string, IndexedRel[]> {
+  const index = new Map<string, IndexedRel[]>();
+  for (const rel of mb.relations) {
+    const entry = { rel, attributes: relAttributes(rel) };
+    const keys = new Set([relKey(rel.linkTypeId, targetName(rel.name)), relKey(rel.linkTypeId, targetName(rel.sortName))]);
+    for (const key of keys) {
+      const list = index.get(key);
+      if (list) list.push(entry);
+      else index.set(key, [entry]);
+    }
+  }
+  return index;
+}
+
 /** Splits seeds into those missing from the work and those present only with other attributes. */
 function compareRels(mb: MbWork, seeds: SeedRel[]): { rels: SeedRel[]; mismatches: RelMismatch[] } {
   const rels: SeedRel[] = [];
   const mismatches: RelMismatch[] = [];
+  const index = indexRels(mb);
   for (const seed of seeds) {
-    const same = mb.relations.filter((r) => sameTarget(r, seed));
+    const same = index.get(relKey(seed.linkType, seed.target)) ?? [];
     const want = attributeKeys(seed.attributes).join(" ");
-    if (same.some((r) => relAttributes(r) === want)) continue;
-    if (same.length > 0) mismatches.push({ seed, existing: same });
+    if (same.some((r) => r.attributes === want)) continue;
+    if (same.length > 0) mismatches.push({ seed, existing: same.map((r) => r.rel) });
     else rels.push(seed);
   }
   return { rels, mismatches };

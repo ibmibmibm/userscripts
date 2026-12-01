@@ -70,6 +70,20 @@ describe("buildEditNote", () => {
     );
   });
 
+  it("does not format the lines of a dropped block", () => {
+    const info = parseJwid(jwidDocument("jwid-70342415"))!;
+    let reads = 0;
+    const watched = <T extends object>(items: T[]) =>
+      items.map((item) => new Proxy(item, { get: (t, k) => (reads++, Reflect.get(t, k)) }));
+    const note = buildEditNote(
+      { ...info, credits: watched(info.credits), titles: watched(info.titles) },
+      "1.0.0",
+      new Set(["artists", "titles", "credits"]),
+    );
+    expect(note).toContain("CREDITS omitted, see source page");
+    expect(reads).toBe(0);
+  });
+
   it("writes only the title when no identifier exists", () => {
     const info = { ...parseJwid(jwidDocument("jwid-70342415"))!, jasracCode: null, iswc: null };
     expect(buildEditNote(info, "1.0.0").split("\n")[0]).toBe("YOUTHFUL");

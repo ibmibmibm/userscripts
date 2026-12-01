@@ -51,6 +51,34 @@ describe("diffWork", () => {
     expect(d.rels).toEqual([]);
   });
 
+  it("reads the names of each existing relation once, however many seeds there are", () => {
+    const reads = new Map<number, number>();
+    const relations: MbRelation[] = Array.from({ length: 5 }, (_, n) => {
+      const r = { linkTypeId: LINK.lyricist, attributes: [], attributeIds: [], name: "", sortName: "" } as unknown as MbRelation;
+      for (const key of ["name", "sortName"] as const) {
+        Object.defineProperty(r, key, {
+          get: () => {
+            reads.set(n, (reads.get(n) ?? 0) + 1);
+            return `作家${n}`;
+          },
+        });
+      }
+      return r;
+    });
+    const credits: Credit[] = Array.from({ length: 8 }, (_, n) => ({
+      source: "JASRAC",
+      name: `作家${n}`,
+      role: "作詞",
+      trust: null,
+      society: null,
+      note: null,
+    }));
+    const i = info({ credits });
+    const d = diffWork(i, mapCredits(i.credits).rels, "song", { ...lemon(), relations });
+    expect(d.rels.map((r) => r.target)).toEqual(["作家5", "作家6", "作家7"]);
+    expect([...reads.values()].every((n) => n <= 2)).toBe(true);
+  });
+
   it("keeps a relation of another link type to the same name", () => {
     const i = info({ credits: [{ source: "JASRAC", name: "米津　玄師", role: "編曲", trust: null, society: null, note: null }] });
     const d = diffWork(i, mapCredits(i.credits).rels, "instrumental", lemon());
