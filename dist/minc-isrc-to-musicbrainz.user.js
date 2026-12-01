@@ -284,17 +284,27 @@
     return isVideoFormat(format) ? "video" : "audio";
   }
   function defaultMapping(release, analysis, hit) {
-    const mediaCount = hit ? hit.media.length : 0;
+    const lastMedium = hit && hit.media.length > 0 ? Math.max(...hit.media.map((m) => m.position)) : null;
     return analysis.submittableDiscs.map((discPos) => {
       const disc = release.discs.find((d) => d.position === discPos);
       let medium = discPos;
       let included = disc.kind === "audio";
-      if (hit) {
-        medium = mediaCount === 0 ? discPos : Math.min(discPos, mediaCount);
-        if (mediaCount > 0 && discPos > mediaCount) included = false;
+      if (lastMedium !== null && discPos > lastMedium) {
+        medium = lastMedium;
+        included = false;
       }
       return { disc: discPos, included, medium };
     });
+  }
+  function unknownMedia(mapping, hit) {
+    if (!hit) return [];
+    return mapping.filter((m) => m.included && !hit.media.some((x) => x.position === m.medium));
+  }
+  function unknownMediumMessage({ disc, medium }) {
+    return `Disc ${disc} is mapped to medium ${medium}, which the MusicBrainz release does not have; choose another medium`;
+  }
+  function mappingErrors(mapping, hit) {
+    return [...sharedMedia(mapping).map(sharedMediumMessage), ...unknownMedia(mapping, hit).map(unknownMediumMessage)];
   }
   function sharedMedia(mapping) {
     const includedByMedium = /* @__PURE__ */ new Map();
@@ -319,7 +329,7 @@
       const plural = hit.media.length === 1 ? "medium" : "media";
       marks.push(`MusicBrainz release has ${hit.media.length} ${plural} but minc has ${needed} discs with ISRCs`);
     }
-    marks.push(...sharedMedia(mapping).map(sharedMediumMessage));
+    marks.push(...mappingErrors(mapping, hit));
     for (const m of mapping) {
       if (!m.included) continue;
       const disc = release.discs.find((d) => d.position === m.disc);
@@ -556,7 +566,7 @@ via MINC ISRC to MusicBrainz v${version}`;
       renderWarnings();
     };
     const renderWarnings = () => {
-      open.disabled = panel.stale || sharedMedia(state.mapping).length > 0;
+      open.disabled = panel.stale || mappingErrors(state.mapping, state.hit).length > 0;
       warnings.textContent = "";
       const lines = [];
       if (release.unshownDiscs.length > 0) {
@@ -597,14 +607,22 @@ via MINC ISRC to MusicBrainz v${version}`;
         const isrcCount = disc.tracks.filter((t) => t.isrc !== null).length;
         const tdDisc = el(doc, "td", "", `Disc ${disc.position} ${disc.format}, ${disc.tracks.length} tracks, ${isrcCount} ISRCs`);
         const tdMed = el(doc, "td");
-        if (state.hit && state.hit.media.length > 0) {
+        if (state.hit) {
           const sel = el(doc, "select");
           sel.setAttribute("aria-label", `MusicBrainz medium for Disc ${m.disc}`);
-          for (const med of state.hit.media) {
+          const options = state.hit.media.map((med) => {
             const opt = el(doc, "option", "", `Medium ${med.position}: ${med.format ?? "?"}, ${med.trackCount} tracks`);
             opt.value = String(med.position);
-            sel.appendChild(opt);
+            return { position: med.position, opt };
+          });
+          if (!state.hit.media.some((med) => med.position === m.medium)) {
+            const opt = el(doc, "option", "", `Medium ${m.medium}: not on this release`);
+            opt.value = String(m.medium);
+            opt.disabled = true;
+            options.push({ position: m.medium, opt });
           }
+          options.sort((a, b) => a.position - b.position);
+          for (const { opt } of options) sel.appendChild(opt);
           sel.value = String(m.medium);
           sel.addEventListener("change", () => updateMapping(m.disc, { medium: Number(sel.value) }));
           tdMed.appendChild(sel);

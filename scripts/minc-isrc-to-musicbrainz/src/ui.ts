@@ -1,7 +1,7 @@
 import { el } from "../../../lib/dom";
 import { analyze, type Analysis } from "./analyze";
 import { buildEditNote, buildMagicIsrcUrl, collectEntries } from "./magicisrc";
-import { defaultMapping, mappingMarks, sharedMedia, type DiscMapping } from "./mapping";
+import { defaultMapping, mappingErrors, mappingMarks, type DiscMapping } from "./mapping";
 import { mbSearchUrl } from "./musicbrainz";
 import { parseProductModal } from "./parser";
 import { DETAIL, MODAL, MODAL_BODY, MODAL_OPEN, PANEL, PANEL_CLASS } from "./selectors";
@@ -149,8 +149,8 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
   };
 
   const renderWarnings = () => {
-    // The same rule that gives the shared-medium warning blocks export.
-    open.disabled = panel.stale || sharedMedia(state.mapping).length > 0;
+    // The same rules that give the shared-medium and unknown-medium warnings block export.
+    open.disabled = panel.stale || mappingErrors(state.mapping, state.hit).length > 0;
     warnings.textContent = "";
     const lines: string[] = [];
     if (release.unshownDiscs.length > 0) {
@@ -192,14 +192,23 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
       const isrcCount = disc.tracks.filter((t) => t.isrc !== null).length;
       const tdDisc = el(doc, "td", "", `Disc ${disc.position} ${disc.format}, ${disc.tracks.length} tracks, ${isrcCount} ISRCs`);
       const tdMed = el(doc, "td");
-      if (state.hit && state.hit.media.length > 0) {
+      if (state.hit) {
         const sel = el(doc, "select");
         sel.setAttribute("aria-label", `MusicBrainz medium for Disc ${m.disc}`);
-        for (const med of state.hit.media) {
+        const options = state.hit.media.map((med) => {
           const opt = el(doc, "option", "", `Medium ${med.position}: ${med.format ?? "?"}, ${med.trackCount} tracks`);
           opt.value = String(med.position);
-          sel.appendChild(opt);
+          return { position: med.position, opt };
+        });
+        // A stored medium that the release does not have stays visible, so the control shows what export uses.
+        if (!state.hit.media.some((med) => med.position === m.medium)) {
+          const opt = el(doc, "option", "", `Medium ${m.medium}: not on this release`);
+          opt.value = String(m.medium);
+          opt.disabled = true;
+          options.push({ position: m.medium, opt });
         }
+        options.sort((a, b) => a.position - b.position);
+        for (const { opt } of options) sel.appendChild(opt);
         sel.value = String(m.medium);
         sel.addEventListener("change", () => updateMapping(m.disc, { medium: Number(sel.value) }));
         tdMed.appendChild(sel);

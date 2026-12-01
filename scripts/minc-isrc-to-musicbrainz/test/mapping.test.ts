@@ -2,7 +2,7 @@ import { loadFixture, mbHits } from "./helpers";
 import { parseProductModal } from "../src/parser";
 import { analyze } from "../src/analyze";
 import { toReleaseHit } from "../src/musicbrainz";
-import { defaultMapping, mappingMarks, isVideoFormat, sharedMedia } from "../src/mapping";
+import { defaultMapping, mappingErrors, mappingMarks, isVideoFormat, sharedMedia, unknownMedia } from "../src/mapping";
 
 const hit = (name: string) => mbHits(name, toReleaseHit)[0];
 
@@ -46,6 +46,39 @@ describe("defaultMapping", () => {
       { disc: 1, included: true, medium: 1 },
       { disc: 2, included: false, medium: 1 },
     ]);
+  });
+
+  it("uses the positions of the media that MusicBrainz gives, not their number", () => {
+    const r = parseProductModal(loadFixture("two-cd-duplicate"))!;
+    const h = toReleaseHit({ id: "x", media: [null, { format: "CD", "track-count": 13 }] });
+    expect(defaultMapping(r, analyze(r), h)).toEqual([
+      { disc: 1, included: true, medium: 1 },
+      { disc: 2, included: true, medium: 2 },
+    ]);
+  });
+});
+
+describe("unknownMedia", () => {
+  const nullThenCd = () => toReleaseHit({ id: "x", media: [null, { format: "CD", "track-count": 3 }] });
+
+  it("lists the included discs mapped to a medium that the release does not have", () => {
+    const r = parseProductModal(loadFixture("single-cd"))!;
+    const h = nullThenCd();
+    const m = defaultMapping(r, analyze(r), h);
+    expect(m).toEqual([{ disc: 1, included: true, medium: 1 }]);
+    expect(unknownMedia(m, h)).toEqual([{ disc: 1, included: true, medium: 1 }]);
+    expect(unknownMedia([{ disc: 1, included: false, medium: 1 }], h)).toEqual([]);
+    expect(unknownMedia([{ disc: 1, included: true, medium: 2 }], h)).toEqual([]);
+    expect(unknownMedia(m, null)).toEqual([]);
+  });
+
+  it("gives the unknown medium as a mark and in the errors that block export", () => {
+    const r = parseProductModal(loadFixture("single-cd"))!;
+    const h = nullThenCd();
+    const m = defaultMapping(r, analyze(r), h);
+    const message = "Disc 1 is mapped to medium 1, which the MusicBrainz release does not have; choose another medium";
+    expect(mappingMarks(r, m, h)).toContain(message);
+    expect(mappingErrors(m, h)).toEqual([message]);
   });
 });
 

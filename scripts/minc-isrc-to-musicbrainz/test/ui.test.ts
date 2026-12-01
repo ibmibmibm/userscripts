@@ -123,6 +123,36 @@ describe("enhanceModalBody", () => {
     ]);
   });
 
+  it("warns and disables export while an included disc is mapped to a medium the release does not have", async () => {
+    const body = loadFixture("single-cd");
+    const h = toReleaseHit({ id: "x", title: "T", media: [null, { format: "CD", "track-count": 3 }] });
+    const { d, opened } = deps({ search: async () => [h] });
+    enhanceModalBody(body, d);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+
+    const warnings = body.querySelector(".minc-isrc-mb-warnings")!;
+    expect(warnings.textContent).toContain("Disc 1 is mapped to medium 1, which the MusicBrainz release does not have");
+    const open = body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!;
+    expect(open.disabled).toBe(true);
+    open.click();
+    expect(opened).toHaveLength(0);
+    // The picker shows the stored medium, so what it shows is what export would use.
+    const sel = body.querySelector<HTMLSelectElement>(".minc-isrc-mb-mapping select")!;
+    expect(sel.value).toBe("1");
+    expect(Array.from(sel.options).map((o) => [o.value, o.disabled])).toEqual([
+      ["1", true],
+      ["2", false],
+    ]);
+
+    sel.value = "2";
+    sel.dispatchEvent(new (body.ownerDocument.defaultView as Window & typeof globalThis).Event("change"));
+    expect(warnings.textContent).not.toContain("does not have");
+    expect(open.disabled).toBe(false);
+    open.click();
+    expect(new URL(opened[0]).searchParams.get("isrc2-1")).toBe("JPVP01106901");
+  });
+
   it("lets the user change the medium", async () => {
     const body = loadFixture("cd-bluray");
     const { d, opened } = deps({ search: async () => [hit("barcode-cd-bluray")] });

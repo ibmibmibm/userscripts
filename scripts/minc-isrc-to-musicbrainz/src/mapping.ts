@@ -15,18 +15,39 @@ function mbKind(format: string | null): DiscKind {
   return isVideoFormat(format) ? "video" : "audio";
 }
 
+/**
+ * Maps each disc to the medium at its position. A disc after the release's last medium goes to that medium
+ * and is not included. The decoder skips malformed media and keeps the positions of the others, so the last
+ * position can be higher than the number of media, and a disc can map to a medium that is not there;
+ * `unknownMedia` finds such a disc.
+ */
 export function defaultMapping(release: MincRelease, analysis: Analysis, hit: MbReleaseHit | null): DiscMapping[] {
-  const mediaCount = hit ? hit.media.length : 0;
+  const lastMedium = hit && hit.media.length > 0 ? Math.max(...hit.media.map((m) => m.position)) : null;
   return analysis.submittableDiscs.map((discPos) => {
     const disc = release.discs.find((d) => d.position === discPos)!;
     let medium = discPos;
     let included = disc.kind === "audio";
-    if (hit) {
-      medium = mediaCount === 0 ? discPos : Math.min(discPos, mediaCount);
-      if (mediaCount > 0 && discPos > mediaCount) included = false;
+    if (lastMedium !== null && discPos > lastMedium) {
+      medium = lastMedium;
+      included = false;
     }
     return { disc: discPos, included, medium };
   });
+}
+
+/** The included discs mapped to a medium that the chosen release does not have. Export must not run then. */
+export function unknownMedia(mapping: DiscMapping[], hit: MbReleaseHit | null): DiscMapping[] {
+  if (!hit) return [];
+  return mapping.filter((m) => m.included && !hit.media.some((x) => x.position === m.medium));
+}
+
+export function unknownMediumMessage({ disc, medium }: DiscMapping): string {
+  return `Disc ${disc} is mapped to medium ${medium}, which the MusicBrainz release does not have; choose another medium`;
+}
+
+/** The problems that block export: shared media and media that the release does not have. */
+export function mappingErrors(mapping: DiscMapping[], hit: MbReleaseHit | null): string[] {
+  return [...sharedMedia(mapping).map(sharedMediumMessage), ...unknownMedia(mapping, hit).map(unknownMediumMessage)];
 }
 
 export interface SharedMedium {
@@ -68,7 +89,7 @@ export function mappingMarks(release: MincRelease, mapping: DiscMapping[], hit: 
     marks.push(`MusicBrainz release has ${hit.media.length} ${plural} but minc has ${needed} discs with ISRCs`);
   }
 
-  marks.push(...sharedMedia(mapping).map(sharedMediumMessage));
+  marks.push(...mappingErrors(mapping, hit));
 
   for (const m of mapping) {
     if (!m.included) continue;
