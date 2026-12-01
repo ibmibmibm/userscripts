@@ -2,7 +2,7 @@ import { loadFixture, mbHits } from "./helpers";
 import { parseProductModal } from "../src/parser";
 import { analyze } from "../src/analyze";
 import { toReleaseHit } from "../src/musicbrainz";
-import { checkMapping, defaultMapping, mappingErrors, mappingMarks, isVideoFormat, sharedMedia, unknownMedia } from "../src/mapping";
+import { checkMapping, defaultMapping, mappingErrors, isVideoFormat, sharedMedia, unknownMedia } from "../src/mapping";
 
 const hit = (name: string) => mbHits(name, toReleaseHit)[0];
 
@@ -110,16 +110,16 @@ describe("unknownMedia", () => {
     const h = nullThenCd();
     const m = defaultMapping(r, analyze(r), h);
     const message = "Disc 1 is mapped to medium 1, which the MusicBrainz release does not have; choose another medium";
-    expect(mappingMarks(r, m, h)).toContain(message);
+    expect(checkMapping(r, m, h).marks).toContain(message);
     expect(mappingErrors(m, h)).toEqual([message]);
   });
 });
 
-describe("mappingMarks", () => {
+describe("checkMapping marks", () => {
   it("is empty when everything lines up", () => {
     const r = parseProductModal(loadFixture("thirteen-discs"))!;
     const h = hit("barcode-thirteen-discs");
-    expect(mappingMarks(r, defaultMapping(r, analyze(r), h), h)).toEqual([]);
+    expect(checkMapping(r, defaultMapping(r, analyze(r), h), h).marks).toEqual([]);
   });
 
   it("flags a track count difference and a kind difference", () => {
@@ -129,7 +129,7 @@ describe("mappingMarks", () => {
       { disc: 1, included: true, medium: 2 },
       { disc: 2, included: true, medium: 1 },
     ];
-    const marks = mappingMarks(r, m, h);
+    const marks = checkMapping(r, m, h).marks;
     expect(marks).toEqual([
       "Disc 1 (CD12cm, 13 tracks) is mapped to medium 2 (Blu-ray, 10 tracks): track count differs, kind differs",
       "Disc 2 (Blu-rayDisc Video, 10 tracks) is mapped to medium 1 (CD, 13 tracks): track count differs, kind differs",
@@ -139,13 +139,13 @@ describe("mappingMarks", () => {
   it("flags fewer media on MusicBrainz", () => {
     const r = parseProductModal(loadFixture("two-cd-duplicate"))!;
     const h = hit("barcode-single-cd");
-    const marks = mappingMarks(r, defaultMapping(r, analyze(r), h), h);
+    const marks = checkMapping(r, defaultMapping(r, analyze(r), h), h).marks;
     expect(marks[0]).toBe("MusicBrainz release has 1 medium but minc has 2 discs with ISRCs");
   });
 
   it("returns nothing without a MusicBrainz release", () => {
     const r = parseProductModal(loadFixture("cd-bluray"))!;
-    expect(mappingMarks(r, defaultMapping(r, analyze(r), null), null)).toEqual([]);
+    expect(checkMapping(r, defaultMapping(r, analyze(r), null), null).marks).toEqual([]);
   });
 
   it("flags two included discs mapped to the same medium", () => {
@@ -155,7 +155,7 @@ describe("mappingMarks", () => {
       { disc: 1, included: true, medium: 1 },
       { disc: 2, included: true, medium: 1 },
     ];
-    const marks = mappingMarks(r, m, h);
+    const marks = checkMapping(r, m, h).marks;
     expect(marks).toContain("Disc 1 and Disc 2 are both mapped to medium 1; only one disc's ISRCs can be sent per medium");
   });
 
@@ -174,7 +174,7 @@ describe("mappingMarks", () => {
     const r = parseProductModal(loadFixture("two-cd-duplicate"))!;
     const h = hit("barcode-single-cd");
     const m = defaultMapping(r, analyze(r), h);
-    const marks = mappingMarks(r, m, h);
+    const marks = checkMapping(r, m, h).marks;
     expect(marks.join("\n")).not.toContain("both mapped to medium");
   });
 
@@ -185,7 +185,7 @@ describe("mappingMarks", () => {
       { disc: 1, included: true, medium: 1 },
       { disc: 2, included: true, medium: 1 },
     ];
-    const marks = mappingMarks(r, m, h);
+    const marks = checkMapping(r, m, h).marks;
     expect(marks[0]).toBe("MusicBrainz release has 1 medium but minc has 2 discs with ISRCs");
     expect(marks[1]).toBe("Disc 1 and Disc 2 are both mapped to medium 1; only one disc's ISRCs can be sent per medium");
   });

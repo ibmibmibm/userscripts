@@ -117,7 +117,3 @@ export function checkMapping(release: MincRelease, mapping: DiscMapping[], hit: 
   }
   return { errors, marks };
 }
-
-export function mappingMarks(release: MincRelease, mapping: DiscMapping[], hit: MbReleaseHit | null): string[] {
-  return checkMapping(release, mapping, hit).marks;
-}
