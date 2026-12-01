@@ -164,6 +164,28 @@ describe("observeHostPage", () => {
     observer.disconnect();
   });
 
+  it("retires a panel whose body loses the modal-body class, so it does not export stale ISRCs", async () => {
+    const doc = page({ name: "two-cd-dvd", open: true });
+    const opened: string[] = [];
+    const d = { ...deps, open: (u: string) => opened.push(u) };
+    const observer = observeHostPage(doc, (modals) => enhanceModals(modals, d));
+    enhanceOpenModals(doc, d);
+    doc.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+    doc.querySelector<HTMLButtonElement>(".minc-isrc-mb-nombid")!.click();
+
+    doc.querySelector(".modal-body")!.classList.remove("modal-body");
+    await tick();
+    doc.querySelector('td[data-th="ISRC"]')!.textContent = "JPVP01106909";
+    await tick();
+    const open = doc.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!;
+    expect(open.disabled).toBe(true);
+    expect(doc.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.disabled).toBe(true);
+    open.click();
+    expect(opened).toHaveLength(0);
+    observer.disconnect();
+  });
+
   it("ignores attribute changes outside the parsed parts and in the panel", async () => {
     const doc = page({ name: "single-cd", open: true });
     const observer = observeHostPage(doc, (modals) => enhanceModals(modals, deps));

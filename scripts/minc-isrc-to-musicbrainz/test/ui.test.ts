@@ -302,6 +302,34 @@ describe("enhanceModalBody", () => {
     expect(u.searchParams.get("isrc2-1")).toBe("JPTF02202501");
   });
 
+  it("does not search or export when the panel is no longer in the open modal's body", async () => {
+    const body = loadFixture("single-cd");
+    let searches = 0;
+    const { d, opened } = deps({
+      search: async () => {
+        searches += 1;
+        return [hit("barcode-single-cd")];
+      },
+    });
+    enhanceModalBody(body, d);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+    expect(searches).toBe(1);
+
+    // No observer runs here; the click handlers check the owner themselves.
+    body.classList.remove("modal-body");
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!.click();
+    expect(opened).toHaveLength(0);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+    expect(searches).toBe(1);
+
+    body.classList.add("modal-body");
+    body.closest(".modal")!.classList.remove("in");
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!.click();
+    expect(opened).toHaveLength(0);
+  });
+
   it("drops a search result that arrives after the panel went stale", async () => {
     const body = loadFixture("single-cd");
     let resolve!: (v: MbReleaseHit[]) => void;

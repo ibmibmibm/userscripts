@@ -1,6 +1,6 @@
 import { searchReleases } from "./musicbrainz";
 import { CELL_ATTRIBUTE, CLASS, MODAL, MODAL_BODY, MODAL_OPEN, PANEL, PARSED } from "./selectors";
-import { enhanceModalBody, type UiDeps } from "./ui";
+import { enhanceModalBody, retireStrayPanels, type UiDeps } from "./ui";
 
 declare const __VERSION__: string;
 
@@ -20,10 +20,14 @@ export function enhanceOpenModals(doc: Document, deps: UiDeps): number {
   return count;
 }
 
-/** Adds or rebuilds the panel in the given modals, skipping the ones that are not open. Returns how many it built. */
+/**
+ * Adds or rebuilds the panel in the given modals, skipping the ones that are not open, and disables the
+ * panels that are no longer in their modal body. Returns how many panels it built.
+ */
 export function enhanceModals(modals: Iterable<Element>, deps: UiDeps): number {
   let count = 0;
   for (const modal of modals) {
+    retireStrayPanels(modal);
     if (!modal.matches(MODAL_OPEN)) continue;
     for (const body of Array.from(modal.querySelectorAll(MODAL_BODY))) {
       if (body.closest(MODAL) === modal && enhanceModalBody(body, deps)) count += 1;

@@ -3,7 +3,7 @@ import { buildEditNote, buildMagicIsrcUrl, collectEntries } from "./magicisrc";
 import { defaultMapping, mappingMarks, type DiscMapping } from "./mapping";
 import { mbSearchUrl } from "./musicbrainz";
 import { parseProductModal } from "./parser";
-import { DETAIL, PANEL, PANEL_CLASS } from "./selectors";
+import { DETAIL, MODAL, MODAL_BODY, MODAL_OPEN, PANEL, PANEL_CLASS } from "./selectors";
 import type { MbReleaseHit, MincRelease } from "./types";
 
 export interface UiDeps {
@@ -39,11 +39,28 @@ interface Panel {
   /** The parsed MINC data the panel was built from, as JSON. */
   key: string;
   stale: boolean;
-  disable: () => void;
+  /** True while the panel is in the modal body it was built for, and that element is still a modal body. */
+  inOwnBody: () => boolean;
+  /** Makes the panel stale: search and export stop, and the status shows the message. */
+  disable: (message: string) => void;
 }
 
 /** The state of each panel element. */
 const panels = new WeakMap<Element, Panel>();
+
+const RELOADING = "MINC is reloading the track list, wait for it";
+const RETIRED = "This product view changed; close and open the product again";
+
+/**
+ * Disables each panel in `root` that is no longer in the modal body it was built for, for example because
+ * that element lost its modal-body class. Such a panel gets no more updates, so its data can be stale.
+ */
+export function retireStrayPanels(root: Element): void {
+  for (const e of Array.from(root.querySelectorAll(PANEL))) {
+    const panel = panels.get(e);
+    if (panel && !panel.inOwnBody()) panel.disable(RETIRED);
+  }
+}
 
 /**
  * Adds the panel to a product modal body. It skips a body that already holds a panel built from the same
@@ -58,7 +75,7 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
   const old = existing ? panels.get(existing) : undefined;
   // A missing disc means a partial reload. A panel built from it could export ISRCs to the wrong medium.
   if (!release || !detail || release.missingDiscs.length > 0) {
-    old?.disable();
+    old?.disable(RELOADING);
     return false;
   }
   const key = JSON.stringify(release);
@@ -88,15 +105,19 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
   const panel: Panel = {
     key,
     stale: false,
-    disable: () => {
+    inOwnBody: () => ui.isConnected && body.matches(MODAL_BODY) && ui.closest(MODAL_BODY) === body,
+    disable: (message) => {
       if (panel.stale) return;
       panel.stale = true;
       submit.disabled = true;
       open.disabled = true;
-      status.textContent = "MINC is reloading the track list, wait for it";
+      status.textContent = message;
     },
   };
   panels.set(ui, panel);
+
+  /** True when search and export may use the panel's data: it is current and in the open modal's body. */
+  const isLive = () => !panel.stale && panel.inOwnBody() && body.closest(MODAL)?.matches(MODAL_OPEN) === true;
 
   if (analysis.submittableDiscs.length === 0) {
     submit.disabled = true;
@@ -104,8 +125,8 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
     return true;
   }
 
-  /** True once the panel is stale or no longer in the page; such a panel shows no more search results. */
-  const isDropped = () => panel.stale || !ui.isConnected;
+  /** True once the panel is stale or out of its modal body; such a panel shows no more search results. */
+  const isDropped = () => panel.stale || !panel.inOwnBody();
 
   const setStatus = (msg: string) => {
     if (!panel.stale) status.textContent = msg;
@@ -222,6 +243,7 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
   };
 
   submit.addEventListener("click", async () => {
+    if (!isLive()) return;
     submit.disabled = true;
     open.hidden = true;
     mappingBox.hidden = true;
@@ -251,7 +273,7 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
   });
 
   open.addEventListener("click", () => {
-    if (panel.stale) return;
+    if (!isLive()) return;
     const entries = collectEntries(release, state.mapping);
     try {
       const url = buildMagicIsrcUrl({ mbid: state.hit?.mbid ?? null, editNote: buildEditNote(release, deps.version), entries });

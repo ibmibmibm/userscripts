@@ -447,13 +447,21 @@ via MINC ISRC to MusicBrainz v${version}`;
     return hit.media.map((m) => `${m.format ?? "?"} ${m.trackCount}`).join(" + ");
   }
   var panels = /* @__PURE__ */ new WeakMap();
+  var RELOADING = "MINC is reloading the track list, wait for it";
+  var RETIRED = "This product view changed; close and open the product again";
+  function retireStrayPanels(root) {
+    for (const e of Array.from(root.querySelectorAll(PANEL))) {
+      const panel = panels.get(e);
+      if (panel && !panel.inOwnBody()) panel.disable(RETIRED);
+    }
+  }
   function enhanceModalBody(body, deps) {
     const release = parseProductModal(body);
     const detail = body.querySelector(DETAIL);
     const existing = body.querySelector(PANEL);
     const old = existing ? panels.get(existing) : void 0;
     if (!release || !detail || release.missingDiscs.length > 0) {
-      old?.disable();
+      old?.disable(RELOADING);
       return false;
     }
     const key = JSON.stringify(release);
@@ -481,21 +489,23 @@ via MINC ISRC to MusicBrainz v${version}`;
     const panel = {
       key,
       stale: false,
-      disable: () => {
+      inOwnBody: () => ui.isConnected && body.matches(MODAL_BODY) && ui.closest(MODAL_BODY) === body,
+      disable: (message) => {
         if (panel.stale) return;
         panel.stale = true;
         submit.disabled = true;
         open.disabled = true;
-        status.textContent = "MINC is reloading the track list, wait for it";
+        status.textContent = message;
       }
     };
     panels.set(ui, panel);
+    const isLive = () => !panel.stale && panel.inOwnBody() && body.closest(MODAL)?.matches(MODAL_OPEN) === true;
     if (analysis.submittableDiscs.length === 0) {
       submit.disabled = true;
       status.textContent = "No ISRC in this product";
       return true;
     }
-    const isDropped = () => panel.stale || !ui.isConnected;
+    const isDropped = () => panel.stale || !panel.inOwnBody();
     const setStatus = (msg) => {
       if (!panel.stale) status.textContent = msg;
     };
@@ -603,6 +613,7 @@ via MINC ISRC to MusicBrainz v${version}`;
       picker.hidden = false;
     };
     submit.addEventListener("click", async () => {
+      if (!isLive()) return;
       submit.disabled = true;
       open.hidden = true;
       mappingBox.hidden = true;
@@ -630,7 +641,7 @@ via MINC ISRC to MusicBrainz v${version}`;
       }
     });
     open.addEventListener("click", () => {
-      if (panel.stale) return;
+      if (!isLive()) return;
       const entries = collectEntries(release, state.mapping);
       try {
         const url = buildMagicIsrcUrl({ mbid: state.hit?.mbid ?? null, editNote: buildEditNote(release, deps.version), entries });
@@ -655,6 +666,7 @@ via MINC ISRC to MusicBrainz v${version}`;
   function enhanceModals(modals, deps) {
     let count = 0;
     for (const modal of modals) {
+      retireStrayPanels(modal);
       if (!modal.matches(MODAL_OPEN)) continue;
       for (const body of Array.from(modal.querySelectorAll(MODAL_BODY))) {
         if (body.closest(MODAL) === modal && enhanceModalBody(body, deps)) count += 1;
