@@ -167,6 +167,9 @@ export class TimedTranslation {
 
   private onCaptionRequest(requestUrl: string, initiatorType: string): void {
     if (initiatorType === "fetch" && this.takeOwnRequest(requestUrl)) return;
+    // The player can request the captions of a new video before yt-navigate-finish. The page URL
+    // already names that video, so take the navigation now and keep the request.
+    this.onNavigate();
     if (!this.videoId) return;
     const url = originalTrackUrl(requestUrl, this.videoId);
     if (!url) return;

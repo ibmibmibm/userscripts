@@ -528,6 +528,19 @@ describe("TimedTranslation", () => {
     expect(shown()).toBe(`zh-TW:${SENTENCE}`);
   });
 
+  it("keeps a caption request of a new video that comes before yt-navigate-finish", async () => {
+    const { doc, report, answers, fetched, shown } = setup();
+    const other = "otherVideo1";
+    doc.defaultView!.history.pushState({}, "", `/watch?v=${other}`);
+    report(REQUEST.replace(VIDEO, other));
+    expect(fetched).toHaveLength(1);
+    expect(fetched[0]).toContain(`v=${other}`);
+    doc.dispatchEvent(new doc.defaultView!.Event("yt-navigate-finish"));
+    answers[0]();
+    await settle();
+    expect(shown()).toBe(`zh-TW:${SENTENCE}`);
+  });
+
   it("loads a track again after an empty answer, for a new player request", async () => {
     const { report, answers, fetched, active, shown } = setup();
     report(REQUEST);

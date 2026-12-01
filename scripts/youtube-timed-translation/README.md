@@ -38,7 +38,8 @@ the first word of the sentence to its last word.
 
 The script runs on every `www.youtube.com` page, because YouTube moves between pages without a page load, and acts on
 video pages only: `/watch?v=<id>` and `/live/<id>`, where live streams and their archives open. It follows
-`yt-navigate-finish` and resets its state for each video ID.
+`yt-navigate-finish` and resets its state for each video ID. A caption request that comes before
+`yt-navigate-finish` is compared with the video ID of the page URL, which already names the new video.
 
 YouTube answers a plain request for a caption track with an empty body, because the request needs a proof token
 (`pot`). The player's own request carries the token, so the script watches the timedtext requests with a

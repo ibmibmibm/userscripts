@@ -939,6 +939,7 @@
     }
     onCaptionRequest(requestUrl, initiatorType) {
       if (initiatorType === "fetch" && this.takeOwnRequest(requestUrl)) return;
+      this.onNavigate();
       if (!this.videoId) return;
       const url = originalTrackUrl(requestUrl, this.videoId);
       if (!url) return;
