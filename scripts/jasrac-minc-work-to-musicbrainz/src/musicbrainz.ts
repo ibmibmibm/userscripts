@@ -20,6 +20,8 @@ export interface MbOptions {
   fetchFn?: typeof fetch;
   /** Wait between 503 retries. */
   sleep?: (ms: number) => Promise<void>;
+  /** Sets the random part of the 503 retry wait; see mbGetJson. Tests pass `() => 0`. */
+  random?: () => number;
   queue?: RequestQueue;
   /** Abort to drop a request that is no longer needed. It sends nothing if it aborts before its turn. */
   signal?: AbortSignal;
@@ -35,6 +37,7 @@ function request(path: string, opts: MbOptions): Promise<unknown> {
     queue: opts.queue ?? shared,
     fetchFn: opts.fetchFn,
     sleep: opts.sleep,
+    random: opts.random,
     retries503: 2,
     retryDelayMs: 2000,
     signal: opts.signal,

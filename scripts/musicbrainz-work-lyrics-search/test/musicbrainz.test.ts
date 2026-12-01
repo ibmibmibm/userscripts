@@ -212,7 +212,7 @@ describe("fetchJson with a request queue", () => {
   it("gives a retry a turn of its own after the retry delay", async () => {
     const schedule = createRequestQueue();
     const { fetchFn, starts } = timedFetch(["a"]);
-    const all = Promise.all(["a", "b", "c"].map((u) => fetchJson(u, { schedule, fetchFn })));
+    const all = Promise.all(["a", "b", "c"].map((u) => fetchJson(u, { schedule, fetchFn, random: () => 0 })));
     await vi.advanceTimersByTimeAsync(10000);
     await expect(all).resolves.toEqual([{ url: "a" }, { url: "b" }, { url: "c" }]);
     // The retry of a waits two seconds, then for the turn after c.

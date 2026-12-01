@@ -187,7 +187,7 @@
     const sleep = opts.sleep ?? defaultSleep3;
     const retries = opts.retries503 ?? 0;
     const delay = opts.retryDelayMs ?? 2e3;
-    const random = opts.random ?? (opts.sleep ? () => 0 : Math.random);
+    const random = opts.random ?? Math.random;
     for (let attempt = 0; ; attempt++) {
       const res = await opts.queue(
         () => fetchFn(url, { headers: { Accept: "application/json" }, signal: timeoutSignal(TIMEOUT_MS, opts.signal) }),
@@ -221,7 +221,7 @@
     return m ? m[1].toLowerCase() : null;
   }
   function fetchJson(url, opts) {
-    return mbGetJson(url, { queue: opts.schedule, fetchFn: opts.fetchFn, sleep: opts.sleep, retries503: 1, retryDelayMs: 2e3 });
+    return mbGetJson(url, { queue: opts.schedule, fetchFn: opts.fetchFn, sleep: opts.sleep, random: opts.random, retries503: 1, retryDelayMs: 2e3 });
   }
   function unique(names) {
     return names.filter((n, i) => n.length > 0 && names.indexOf(n) === i);

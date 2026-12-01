@@ -39,7 +39,7 @@ describe("mbGetJson", () => {
   it("retries a 503 retries503 times, waiting retryDelayMs each time", async () => {
     const f = fakeFetch([503, 503, 503]);
     const sleep = vi.fn(async (_ms: number) => {});
-    await expect(mbGetJson("x", { queue: direct, fetchFn: f.fetchFn, sleep, retries503: 2, retryDelayMs: 1234 })).rejects.toThrow(
+    await expect(mbGetJson("x", { queue: direct, fetchFn: f.fetchFn, sleep, random: () => 0, retries503: 2, retryDelayMs: 1234 })).rejects.toThrow(
       "MusicBrainz responded with HTTP 503",
     );
     expect(f.calls).toHaveLength(3);
@@ -75,7 +75,7 @@ describe("mbGetJson", () => {
   it("waits 2000 ms by default and resolves when a retry succeeds", async () => {
     const f = fakeFetch([503, 200]);
     const sleep = vi.fn(async (_ms: number) => {});
-    await expect(mbGetJson("x", { queue: direct, fetchFn: f.fetchFn, sleep, retries503: 1 })).resolves.toEqual({ ok: true });
+    await expect(mbGetJson("x", { queue: direct, fetchFn: f.fetchFn, sleep, random: () => 0, retries503: 1 })).resolves.toEqual({ ok: true });
     expect(sleep.mock.calls).toEqual([[2000]]);
   });
 

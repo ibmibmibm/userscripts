@@ -30,11 +30,13 @@ export interface FetchOptions {
   schedule: RequestQueue;
   fetchFn?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
+  /** Sets the random part of the 503 retry wait; see mbGetJson. Tests pass `() => 0`. */
+  random?: () => number;
 }
 
 /** GET JSON from the web service; retries once after two seconds on 503. */
 export function fetchJson(url: string, opts: FetchOptions): Promise<unknown> {
-  return mbGetJson(url, { queue: opts.schedule, fetchFn: opts.fetchFn, sleep: opts.sleep, retries503: 1, retryDelayMs: 2000 });
+  return mbGetJson(url, { queue: opts.schedule, fetchFn: opts.fetchFn, sleep: opts.sleep, random: opts.random, retries503: 1, retryDelayMs: 2000 });
 }
 
 function unique(names: string[]): string[] {

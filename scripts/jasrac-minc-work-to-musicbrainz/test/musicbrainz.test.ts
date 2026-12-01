@@ -101,12 +101,12 @@ describe("searchByIswc", () => {
       waits.push(ms);
     };
     const { fetchFn, calls } = fakeFetch([{ status: 503 }, { status: 503 }, { status: 200, body: mbJson("mb-work-search-iswc") }]);
-    const hits = await searchByIswc("T-924.390.287-6", { fetchFn, sleep, queue: noWait });
+    const hits = await searchByIswc("T-924.390.287-6", { fetchFn, sleep, random: () => 0, queue: noWait });
     expect(hits.length).toBe(1);
     expect(calls.length).toBe(3);
     expect(waits).toEqual([2000, 2000]);
     const bad = fakeFetch([{ status: 503 }, { status: 503 }, { status: 503 }]);
-    await expect(searchByIswc("T-924.390.287-6", { fetchFn: bad.fetchFn, sleep, queue: noWait })).rejects.toThrow("MusicBrainz responded with HTTP 503");
+    await expect(searchByIswc("T-924.390.287-6", { fetchFn: bad.fetchFn, sleep, random: () => 0, queue: noWait })).rejects.toThrow("MusicBrainz responded with HTTP 503");
     expect(bad.calls.length).toBe(3);
   });
 });

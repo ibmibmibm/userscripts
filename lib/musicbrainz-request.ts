@@ -21,8 +21,8 @@ export interface MbGetOptions {
   retryDelayMs?: number;
   /**
    * Gives a number from 0 up to 1 that sets the jitter: up to 1000 ms more on each 503 retry wait, so
-   * that tabs that got a 503 together do not all retry at the same time. The default is Math.random,
-   * but when `sleep` is given and `random` is not, the jitter is 0, so a test sees exact waits.
+   * that tabs that got a 503 together do not all retry at the same time. The default is Math.random.
+   * A test that checks exact waits passes `() => 0`.
    */
   random?: () => number;
   /** Abort to drop a request that is no longer needed. It sends nothing if it aborts before its turn. */
@@ -42,7 +42,7 @@ export async function mbGetJson(url: string, opts: MbGetOptions): Promise<unknow
   const sleep = opts.sleep ?? defaultSleep;
   const retries = opts.retries503 ?? 0;
   const delay = opts.retryDelayMs ?? 2000;
-  const random = opts.random ?? (opts.sleep ? () => 0 : Math.random);
+  const random = opts.random ?? Math.random;
   for (let attempt = 0; ; attempt++) {
     const res = await opts.queue(
       () => fetchFn(url, { headers: { Accept: "application/json" }, signal: timeoutSignal(TIMEOUT_MS, opts.signal) }),
