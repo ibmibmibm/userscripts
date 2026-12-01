@@ -871,15 +871,32 @@
   var RECHECK_DELAY_MS = 1e3;
   function watch(doc, site, deps) {
     let pending = false;
+    let panel = null;
+    let shown = "";
     const check = () => {
       pending = false;
-      enhance(doc, site, deps);
+      const info = site === "jwid" ? parseJwid(doc) : parseMinc(doc);
+      if (!info) {
+        if (!panel?.isConnected && !warned.has(doc)) {
+          warned.add(doc);
+          console.warn(`[${MARKER}] no work found on this ${site} page`);
+        }
+        return;
+      }
+      const key = JSON.stringify(info);
+      if (panel?.isConnected && key === shown) return;
+      panel?.remove();
+      panel = enhancePage(doc, info, deps);
+      shown = key;
     };
     check();
-    const observer = new doc.defaultView.MutationObserver(() => {
-      if (pending || doc.querySelector(`.${MARKER}`)) return;
+    const observer = new doc.defaultView.MutationObserver((records) => {
+      if (pending || records.every((r) => panel !== null && panel.contains(r.target))) return;
       pending = true;
-      setTimeout(check, RECHECK_DELAY_MS);
+      setTimeout(() => {
+        check();
+        observer.takeRecords();
+      }, RECHECK_DELAY_MS);
     });
     observer.observe(doc.body, { childList: true, subtree: true });
     return observer;

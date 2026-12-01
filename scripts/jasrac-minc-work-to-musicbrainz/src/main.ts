@@ -29,25 +29,45 @@ export function enhance(doc: Document, site: Site, deps: UiDeps): "added" | "pre
   return "added";
 }
 
-/** Wait after a page change before looking for the work again, so a burst of changes costs one parse. */
+/** Wait after a page change before reading the work again, so a burst of changes costs one parse. */
 export const RECHECK_DELAY_MS = 1000;
 
 /**
- * Adds the panel now, then watches the page instead of polling. While a panel is on the page, a change
- * costs one selector lookup. When the page has no panel (the work was not there yet, or the host
- * replaced the content and took the panel with it), the next change schedules one more try.
+ * Adds the panel now, then watches the page instead of polling. The host can fill the work in parts
+ * (the title first, the credits later), so a page change does not end the watch: after a quiet
+ * moment the work is parsed again, and the panel is built again only when the parsed work differs
+ * from the one it shows, or when the host took the panel away. Changes inside the panel, and the
+ * insertion or removal of the panel by this function, start no recheck.
  */
 export function watch(doc: Document, site: Site, deps: UiDeps): MutationObserver {
   let pending = false;
+  let panel: HTMLElement | null = null;
+  let shown = "";
   const check = () => {
     pending = false;
-    enhance(doc, site, deps);
+    const info = site === "jwid" ? parseJwid(doc) : parseMinc(doc);
+    if (!info) {
+      if (!panel?.isConnected && !warned.has(doc)) {
+        warned.add(doc);
+        console.warn(`[${MARKER}] no work found on this ${site} page`);
+      }
+      return;
+    }
+    const key = JSON.stringify(info);
+    if (panel?.isConnected && key === shown) return;
+    panel?.remove();
+    panel = enhancePage(doc, info, deps);
+    shown = key;
   };
   check();
-  const observer = new doc.defaultView!.MutationObserver(() => {
-    if (pending || doc.querySelector(`.${MARKER}`)) return;
+  const observer = new doc.defaultView!.MutationObserver((records) => {
+    if (pending || records.every((r) => panel !== null && panel.contains(r.target))) return;
     pending = true;
-    setTimeout(check, RECHECK_DELAY_MS);
+    setTimeout(() => {
+      check();
+      // Drop the records of the panel this check added or removed.
+      observer.takeRecords();
+    }, RECHECK_DELAY_MS);
   });
   observer.observe(doc.body, { childList: true, subtree: true });
   return observer;

@@ -52,13 +52,48 @@ describe("watch", () => {
 
   const flush = () => vi.advanceTimersByTimeAsync(0);
 
-  it("adds the panel at once and sets no timer while the panel stays", async () => {
+  it.each([
+    ["jwid", () => jwidDocument("jwid-70342415")],
+    ["minc", () => mincDocument("minc-25707965-N00913658")],
+  ] as const)("adds the panel at once and keeps it when a page change leaves the %s work data alone", async (site, load) => {
+    const doc = load();
+    const observer = watch(doc, site, deps);
+    const panel = doc.querySelector(".jasrac-minc-mb");
+    expect(panel).not.toBeNull();
+    doc.body.appendChild(doc.createElement("div"));
+    await vi.advanceTimersByTimeAsync(RECHECK_DELAY_MS);
+    expect(doc.querySelectorAll(".jasrac-minc-mb").length).toBe(1);
+    expect(doc.querySelector(".jasrac-minc-mb")).toBe(panel);
+    observer.disconnect();
+  });
+
+  it("refreshes the panel when credits load after the title", async () => {
+    const doc = jwidDocument("jwid-70342415");
+    // The credits arrive later: take the rows out of the credit table and put them back after the panel is up.
+    const table = doc.querySelector("div#tab-def .PC table.detail")!;
+    const rowsOf = Array.from(table.querySelectorAll("tr"));
+    const homes = rowsOf.map((tr) => tr.parentNode!);
+    for (const tr of rowsOf) tr.remove();
+    const observer = watch(doc, "jwid", deps);
+    const rows = () => doc.querySelectorAll(".jasrac-minc-mb-rels tbody tr").length;
+    expect(doc.querySelectorAll(".jasrac-minc-mb").length).toBe(1);
+    expect(rows()).toBe(0);
+    rowsOf.forEach((tr, i) => homes[i].appendChild(tr));
+    await vi.advanceTimersByTimeAsync(RECHECK_DELAY_MS);
+    expect(doc.querySelectorAll(".jasrac-minc-mb").length).toBe(1);
+    expect(rows()).toBe(5);
+    observer.disconnect();
+  });
+
+  it("does not recheck the page for changes the panel makes to itself", async () => {
     const doc = jwidDocument("jwid-70342415");
     const observer = watch(doc, "jwid", deps);
-    expect(doc.querySelectorAll(".jasrac-minc-mb").length).toBe(1);
-    doc.body.appendChild(doc.createElement("div"));
+    const panel = doc.querySelector(".jasrac-minc-mb")!;
+    panel.querySelector(".jasrac-minc-mb-status")!.textContent = "Loading work…";
+    panel.querySelector(".jasrac-minc-mb-picker")!.appendChild(doc.createElement("label"));
     await flush();
     expect(vi.getTimerCount()).toBe(0);
+    expect(doc.querySelector(".jasrac-minc-mb")).toBe(panel);
     observer.disconnect();
   });
 
