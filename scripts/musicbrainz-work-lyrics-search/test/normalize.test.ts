@@ -1,4 +1,4 @@
-import { fold, namesMatch, namesOverlap, splitNames, titlesMatch } from "../src/normalize";
+import { fold, namesMatch, namesOverlap, prepareNames, preparedNamesOverlap, splitNames, titlesMatch } from "../src/normalize";
 
 describe("fold", () => {
   it("applies NFKC, lower case, and strips spaces and separators", () => {
@@ -46,5 +46,15 @@ describe("titlesMatch", () => {
     expect(titlesMatch("SPINDLE STORY", "spindle story")).toBe(true);
     expect(titlesMatch("Lemon Tang", "Tang Lemon")).toBe(false);
     expect(titlesMatch("Lemon", "Lemon(ドラマ 「アンナチュラル」 主題歌)")).toBe(false);
+  });
+});
+
+describe("preparedNamesOverlap", () => {
+  it("gives the same answer as namesOverlap with the first side prepared once", () => {
+    const names = ["畑亜貴 / 伊藤真澄", "伊藤 真澄", "Aki Hata", "Hata Aki", "hata aki / KENZIE", "Rouno / no2zcat / KENZIE", "畑亜貴", " / ", "", "a b c", "c b a"];
+    for (const a of names) {
+      const prepared = prepareNames(a);
+      for (const b of names) expect([a, b, preparedNamesOverlap(prepared, b)]).toEqual([a, b, namesOverlap(a, b)]);
+    }
   });
 });

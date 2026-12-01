@@ -41,3 +41,16 @@ describe("rankRows", () => {
     expect(ranked).toEqual(expected);
   });
 });
+
+describe("rankRows and scoreRow", () => {
+  it("score each row the same way", () => {
+    const query: Query = { title: " Ｌｅｍｏｎ ", artist: "Kenshi Yonezu / 米津玄師", lyricist: "", composer: "Yonezu Kenshi" };
+    const rows = [
+      row({ url: "a", title: "lemon", artist: "米津 玄師", composer: "Kenshi Yonezu" }),
+      row({ url: "b", title: "Lemon!", artist: "Yonezu Kenshi", lyricist: "米津玄師" }),
+      row({ url: "c", title: "LEMON", artist: "someone", composer: "kenshi yonezu / other" }),
+    ];
+    const byUrl = new Map(rows.map((r) => [r.url, scoreRow(query, r)]));
+    for (const s of rankRows(query, rows)) expect(s).toEqual(byUrl.get(s.row.url));
+  });
+});

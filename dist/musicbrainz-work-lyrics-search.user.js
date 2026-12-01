@@ -589,22 +589,19 @@
     const parts = s.normalize("NFKC").trim().split(/\s+/);
     return parts.length === 2 ? `${parts[1]} ${parts[0]}` : null;
   }
-  function namesMatch(a, b) {
-    const fa = fold(a);
-    const fb = fold(b);
-    if (!fa || !fb) return false;
-    if (fa === fb) return true;
-    const sa = swapped(a);
-    const sb = swapped(b);
-    return sa !== null && fold(sa) === fb || sb !== null && fold(sb) === fa;
+  function prepareNames(s) {
+    return splitNames(s).map((n) => {
+      const sw = swapped(n);
+      return { folded: fold(n), swapped: sw === null ? null : fold(sw) };
+    });
   }
-  function namesOverlap(a, b) {
-    const bs = splitNames(b);
-    return splitNames(a).some((x) => bs.some((y) => namesMatch(x, y)));
+  function preparedMatch(a, b) {
+    if (!a.folded || !b.folded) return false;
+    return a.folded === b.folded || a.swapped !== null && a.swapped === b.folded || b.swapped !== null && b.swapped === a.folded;
   }
-  function titlesMatch(a, b) {
-    const fa = fold(a);
-    return fa.length > 0 && fa === fold(b);
+  function preparedNamesOverlap(a, b) {
+    const bs = prepareNames(b);
+    return a.some((x) => bs.some((y) => preparedMatch(x, y)));
   }
 
   // scripts/musicbrainz-work-lyrics-search/src/types.ts
@@ -620,16 +617,25 @@
   }
 
   // scripts/musicbrainz-work-lyrics-search/src/rank.ts
-  function fieldMatches(field, query, value) {
-    if (!query.trim() || !value.trim()) return false;
-    return field === "title" ? titlesMatch(query, value) : namesOverlap(query, value);
+  function prepareQuery(query) {
+    return {
+      blank: { title: !query.title.trim(), artist: !query.artist.trim(), lyricist: !query.lyricist.trim(), composer: !query.composer.trim() },
+      title: fold(query.title),
+      names: { artist: prepareNames(query.artist), lyricist: prepareNames(query.lyricist), composer: prepareNames(query.composer) }
+    };
   }
-  function scoreRow(query, row2) {
-    const matched = FIELDS.filter((f) => fieldMatches(f, query[f], row2[f]));
+  function fieldMatches(field, query, value) {
+    if (query.blank[field] || !value.trim()) return false;
+    if (field === "title") return query.title.length > 0 && query.title === fold(value);
+    return preparedNamesOverlap(query.names[field], value);
+  }
+  function scorePrepared(query, row2) {
+    const matched = FIELDS.filter((f) => fieldMatches(f, query, row2[f]));
     return { row: row2, score: matched.length, matched };
   }
   function rankRows(query, rows) {
-    return rows.map((row2) => scoreRow(query, row2)).sort((a, b) => b.score - a.score);
+    const prepared = prepareQuery(query);
+    return rows.map((row2) => scorePrepared(prepared, row2)).sort((a, b) => b.score - a.score);
   }
 
   // scripts/musicbrainz-work-lyrics-search/src/ui.ts
