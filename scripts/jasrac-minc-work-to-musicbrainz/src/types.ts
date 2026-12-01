@@ -25,7 +25,6 @@ export interface WorkInfo {
   jasracCode: string | null; // "703-4241-5"
   nextoneCode: string | null; // "N00913658"
   iswc: string | null; // "T-102.054.195-9"
-  domestic: boolean | null;
   titles: TitleLine[];
   artists: string[];
   credits: Credit[];

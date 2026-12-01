@@ -20,7 +20,7 @@ function identityOf(info: WorkInfo): string {
   return JSON.stringify([info.site, info.sourceUrl, info.jasracCode, info.nextoneCode, info.iswc]);
 }
 
-/** The fields that the panel shows or that go into an edit. J-WID's domestic/foreign status is not one of them. */
+/** The fields that the panel shows or that go into an edit. */
 function contentOf(info: WorkInfo): string {
   return JSON.stringify([info.title, info.titles, info.artists, info.credits]);
 }

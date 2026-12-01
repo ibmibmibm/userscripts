@@ -13,7 +13,6 @@ const info = (over: Partial<WorkInfo> = {}): WorkInfo => ({
   jasracCode: "720-5540-5",
   nextoneCode: "N12345678",
   iswc: "T-924.390.287-6",
-  domestic: true,
   titles: [],
   artists: [],
   credits: [

@@ -101,6 +101,10 @@ describe("watch", () => {
     expect(update.disabled).toBe(false);
     const dd = Array.from(doc.querySelectorAll(".baseinfo--status dd")).find((e) => e.textContent!.includes("内国作品"))!;
     dd.textContent = "外国作品";
+    dd.parentElement!.parentElement!.className = "";
+    await flush();
+    // The parser does not read the domestic/foreign status, so its changes start no recheck.
+    expect(vi.getTimerCount()).toBe(0);
     await vi.advanceTimersByTimeAsync(RECHECK_DELAY_MS);
     expect(doc.querySelector(".jasrac-minc-mb") === panel).toBe(true);
     expect(panel.querySelector<HTMLInputElement>(".jasrac-minc-mb-ref")!.value).toBe(LEMON);

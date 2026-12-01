@@ -11,7 +11,7 @@ describe("parseJwid", () => {
     expect(info.jasracCode).toBe("703-4241-5");
     expect(info.nextoneCode).toBeNull();
     expect(info.iswc).toBe("T-102.054.195-9");
-    expect(info.domestic).toBe(true);
+    expect("domestic" in info).toBe(false);
     expect(info.credits).toEqual([
       { source: "JASRAC", name: "堀内　孝太", role: "作詞", trust: null, society: null, note: null },
       { source: "JASRAC", name: "堀内　孝平", role: "作詞", trust: null, society: null, note: null },
@@ -141,7 +141,7 @@ describe("parseJwid", () => {
     expect(info.title).toBe("X");
     expect(info.jasracCode).toBeNull();
     expect(info.iswc).toBeNull();
-    expect(info.domestic).toBeNull();
+    expect("domestic" in info).toBe(false);
     expect(info.sourceUrl).toBe("https://www2.jasrac.or.jp/eJwid/main?trxID=F20101");
     expect(info.credits).toEqual([]);
     expect(info.titles).toEqual([]);
@@ -157,7 +157,7 @@ describe("parseMinc", () => {
     expect(info.jasracCode).toBe("703-4241-5");
     expect(info.nextoneCode).toBeNull();
     expect(info.iswc).toBe("T-102.054.195-9");
-    expect(info.domestic).toBeNull();
+    expect("domestic" in info).toBe(false);
     expect(info.titles).toEqual([
       { kind: "正題", title: "ＹＯＵＴＨＦＵＬ", kana: null, romaji: null, searchName: false },
       { kind: "副題", title: "オープニング／ちはやふる（ＮＴＶ系アニメ）", kana: null, romaji: null, searchName: false },

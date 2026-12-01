@@ -19,13 +19,12 @@ export const PARSED_PARTS: Record<Site, ParsedParts> = {
       ".baseinfo--name",
       ".baseinfo--code",
       ".baseinfo--iswc",
-      ".baseinfo--status",
       "table.detail",
       "div#tab-def",
       "section.content-block",
       "section[data-role='artist']",
     ].join(", "),
-    classes: ["baseinfo--name", "baseinfo--code", "baseinfo--iswc", "baseinfo--status", "detail", "auto", "PC", "content-block"],
+    classes: ["baseinfo--name", "baseinfo--code", "baseinfo--iswc","detail", "auto", "PC", "content-block"],
     ids: ["tab-def"],
     dataRoles: ["artist"],
   },
@@ -133,12 +132,6 @@ export function parseJwid(doc: Document): WorkInfo | null {
   if (!nameEl) return null;
   const jasracCode = jasracCodeOf(textOf(doc.querySelector(".baseinfo--code strong")));
   const iswc = jwidIswc(doc);
-  let domestic: boolean | null = null;
-  for (const dl of Array.from(doc.querySelectorAll(".baseinfo--status dl"))) {
-    if (textOf(dl.querySelector("dt")) !== "内外") continue;
-    const v = textOf(dl.querySelector("dd"));
-    domestic = v === "内国作品" ? true : v === "外国作品" ? false : null;
-  }
   const table =
     doc.querySelector("div#tab-def .PC table.detail") ?? doc.querySelector("section.content-block .PC table.detail");
   const credits: Credit[] = [];
@@ -164,7 +157,6 @@ export function parseJwid(doc: Document): WorkInfo | null {
     jasracCode,
     nextoneCode: null,
     iswc,
-    domestic,
     titles: jwidTitles(doc),
     artists: jwidArtists(doc),
     credits,
@@ -256,7 +248,6 @@ export function parseMinc(doc: Document): WorkInfo | null {
     jasracCode,
     nextoneCode,
     iswc,
-    domestic: null,
     titles,
     artists,
     credits,
