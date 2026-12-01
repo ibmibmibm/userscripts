@@ -157,9 +157,16 @@
     const work = await fetchJsonFn(`${WS}work/${mbid}?inc=artist-rels&fmt=json`);
     const recordings = [];
     let total = 0;
+    let error = null;
     for (let page = 0; page < MAX_RECORDING_PAGES; page++) {
       const offset = page * RECORDINGS_PAGE_SIZE;
-      const json = await fetchJsonFn(`${WS}recording?work=${mbid}&inc=artist-credits&fmt=json&limit=${RECORDINGS_PAGE_SIZE}&offset=${offset}`);
+      let json;
+      try {
+        json = await fetchJsonFn(`${WS}recording?work=${mbid}&inc=artist-credits&fmt=json&limit=${RECORDINGS_PAGE_SIZE}&offset=${offset}`);
+      } catch (e) {
+        error = e instanceof Error ? e.message : String(e);
+        break;
+      }
       const got = arr(json?.recordings);
       recordings.push(...got);
       const count = json?.["recording-count"];
@@ -167,7 +174,12 @@
       if (got.length === 0 || recordings.length >= total) break;
     }
     const people = { artist: artistFromRecordings({ recordings }), ...peopleFromWork(work) };
-    if (recordings.length < total) people.artistSampled = true;
+    if (error !== null) {
+      people.artistIncomplete = true;
+      people.artistError = error;
+    } else if (recordings.length < total) {
+      people.artistSampled = true;
+    }
     return people;
   }
 
@@ -579,10 +591,10 @@ fieldset.${MARKER} .${MARKER}-rows {
       lyricist: inputs.lyricist.value.trim(),
       composer: inputs.composer.value.trim()
     });
-    let sampledArtist = null;
+    let partialArtist = null;
     const siteQuery = (q) => {
       const out = searchQuery(q);
-      if (sampledArtist !== null && q.artist === sampledArtist) out.artist = "";
+      if (partialArtist !== null && q.artist === partialArtist) out.artist = "";
       return out;
     };
     const updateMusixmatch = () => {
@@ -689,13 +701,20 @@ fieldset.${MARKER} .${MARKER}-rows {
       status.textContent = "Looking up MusicBrainz…";
       try {
         const people = await deps.lookupPeople(mbid);
-        for (const f of ["artist", "lyricist", "composer"]) {
-          if (!inputs[f].value) {
-            inputs[f].value = people[f];
-            if (f === "artist" && people.artistSampled) sampledArtist = people.artist.trim();
-          }
+        for (const f of ["lyricist", "composer"]) {
+          if (!inputs[f].value) inputs[f].value = people[f];
         }
-        status.textContent = "";
+        const artist = inputs.artist.value;
+        if (!artist || partialArtist !== null && artist.trim() === partialArtist) {
+          inputs.artist.value = people.artist;
+          partialArtist = people.artistSampled || people.artistIncomplete ? people.artist.trim() : null;
+        }
+        if (people.artistIncomplete) {
+          status.textContent = `Some recordings could not be read, the artist list is incomplete: ${people.artistError ?? ""}`;
+          lookupRetry.hidden = false;
+        } else {
+          status.textContent = "";
+        }
         updateMusixmatch();
       } catch (e) {
         status.textContent = `MusicBrainz lookup failed: ${e instanceof Error ? e.message : String(e)}`;

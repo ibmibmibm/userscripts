@@ -107,9 +107,51 @@ describe("lookupWorkPeople", () => {
     expect(offsets).toEqual(Array.from({ length: MAX_RECORDING_PAGES }, (_, i) => i * 100));
     expect(people).toEqual({ artist: "A", lyricist: "畑亜貴", composer: "伊藤真澄", artistSampled: true });
   });
+
+  /** pagedFake whose recordings page at `failOffset` throws. */
+  function failingFake(total: number, artistAt: (i: number) => string, failOffset: number) {
+    const paged = pagedFake(total, artistAt);
+    const fake = async (url: string) => {
+      if (url.includes("/recording?") && Number(new URL(url).searchParams.get("offset")) === failOffset) throw new Error("MusicBrainz responded with HTTP 503");
+      return paged.fake(url);
+    };
+    return { fake, offsets: paged.offsets };
+  }
+
+  it("keeps the work and the artists of the pages read when a later page fails, and marks the artist incomplete", async () => {
+    const { fake, offsets } = failingFake(250, (i) => (i < 100 ? "A" : "C"), 100);
+    const people = await lookupWorkPeople(MBID, fake);
+    expect(offsets).toEqual([0]);
+    expect(people).toEqual({
+      artist: "A",
+      lyricist: "畑亜貴",
+      composer: "伊藤真澄",
+      artistIncomplete: true,
+      artistError: "MusicBrainz responded with HTTP 503",
+    });
+  });
+
+  it("keeps the work when the first recordings page fails", async () => {
+    const { fake } = failingFake(50, () => "A", 0);
+    await expect(lookupWorkPeople(MBID, fake)).resolves.toEqual({
+      artist: "",
+      lyricist: "畑亜貴",
+      composer: "伊藤真澄",
+      artistIncomplete: true,
+      artistError: "MusicBrainz responded with HTTP 503",
+    });
+  });
+
+  it("fails when the work request fails", async () => {
+    const fake = async (url: string) => {
+      if (url.includes("/work/")) throw new Error("HTTP 503");
+      return mbJson("mb-recordings-by-work");
+    };
+    await expect(lookupWorkPeople(MBID, fake)).rejects.toThrow("HTTP 503");
+  });
 });
 
-const now = () => Date.now();
+const now = () => performance.now();
 const direct: Schedule = (request) => request();
 
 describe("fetchJson", () => {

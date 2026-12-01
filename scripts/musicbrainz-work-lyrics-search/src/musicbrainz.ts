@@ -104,15 +104,24 @@ export const MAX_RECORDING_PAGES = 5;
 
 /**
  * The work's people. The artist comes from up to MAX_RECORDING_PAGES pages of recordings; when the
- * work has more recordings, artistSampled is true.
+ * work has more recordings, artistSampled is true. When a recordings page fails, the work's people
+ * and the artists of the pages read so far are kept, artistIncomplete is true, and artistError
+ * tells why. Only a failed work request rejects.
  */
 export async function lookupWorkPeople(mbid: string, fetchJsonFn: FetchJson): Promise<WorkPeople> {
   const work = await fetchJsonFn(`${WS}work/${mbid}?inc=artist-rels&fmt=json`);
   const recordings: Json[] = [];
   let total = 0;
+  let error: string | null = null;
   for (let page = 0; page < MAX_RECORDING_PAGES; page++) {
     const offset = page * RECORDINGS_PAGE_SIZE;
-    const json = (await fetchJsonFn(`${WS}recording?work=${mbid}&inc=artist-credits&fmt=json&limit=${RECORDINGS_PAGE_SIZE}&offset=${offset}`)) as Json;
+    let json: Json;
+    try {
+      json = (await fetchJsonFn(`${WS}recording?work=${mbid}&inc=artist-credits&fmt=json&limit=${RECORDINGS_PAGE_SIZE}&offset=${offset}`)) as Json;
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+      break;
+    }
     const got = arr(json?.recordings);
     recordings.push(...got);
     const count = json?.["recording-count"];
@@ -120,6 +129,11 @@ export async function lookupWorkPeople(mbid: string, fetchJsonFn: FetchJson): Pr
     if (got.length === 0 || recordings.length >= total) break;
   }
   const people: WorkPeople = { artist: artistFromRecordings({ recordings }), ...peopleFromWork(work) };
-  if (recordings.length < total) people.artistSampled = true;
+  if (error !== null) {
+    people.artistIncomplete = true;
+    people.artistError = error;
+  } else if (recordings.length < total) {
+    people.artistSampled = true;
+  }
   return people;
 }

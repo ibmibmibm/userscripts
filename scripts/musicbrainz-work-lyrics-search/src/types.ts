@@ -40,6 +40,10 @@ export interface WorkPeople {
   composer: string;
   /** True when the artist comes from only some of the work's recordings. */
   artistSampled?: boolean;
+  /** True when a recordings request failed, so the artist comes from only the pages read before it. */
+  artistIncomplete?: boolean;
+  /** Why the artist is incomplete. */
+  artistError?: string;
 }
 
 export interface PageInfo {

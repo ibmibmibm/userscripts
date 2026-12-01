@@ -178,6 +178,54 @@ describe("enhancePage", () => {
     expect(fetched[2]).toBe("https://a.invalid/s?t=Lemon&ar=%E5%B3%B6%E6%B4%A5%E4%BA%9C%E7%9F%A2");
   });
 
+  it("keeps the people of an incomplete lookup, sends the partial artist to no site, and retries for the rest", async () => {
+    const doc = editDocument();
+    let complete = false;
+    const { d, fetched } = deps({
+      lookupPeople: async () =>
+        complete
+          ? { artist: "米津玄師 / 島津亜矢", lyricist: "L", composer: "C" }
+          : { artist: "米津玄師", lyricist: "L", composer: "C", artistIncomplete: true, artistError: "HTTP 503" },
+    });
+    const panel = enhancePage(doc, editInfo, d)!;
+    await settle();
+    expect(q<HTMLInputElement>(panel, "artist").value).toBe("米津玄師");
+    expect(q<HTMLInputElement>(panel, "lyricist").value).toBe("L");
+    expect(q<HTMLInputElement>(panel, "composer").value).toBe("C");
+    expect(q(panel, "status").textContent).toBe("Some recordings could not be read, the artist list is incomplete: HTTP 503");
+    expect(q<HTMLButtonElement>(panel, "lookup-retry").hidden).toBe(false);
+    expect(q<HTMLAnchorElement>(panel, "musixmatch").href).toBe("https://www.musixmatch.com/search?query=Lemon");
+    q<HTMLButtonElement>(panel, "search").click();
+    await settle();
+    expect(fetched[0]).toBe("https://a.invalid/s?t=Lemon&ar=");
+    complete = true;
+    q<HTMLButtonElement>(panel, "lookup-retry").click();
+    await settle();
+    expect(q(panel, "status").textContent).toBe("");
+    expect(q<HTMLButtonElement>(panel, "lookup-retry").hidden).toBe(true);
+    expect(q<HTMLInputElement>(panel, "artist").value).toBe("米津玄師 / 島津亜矢");
+    expect(q<HTMLInputElement>(panel, "lyricist").value).toBe("L");
+  });
+
+  it("keeps an artist the user typed when the retry of an incomplete lookup completes", async () => {
+    const doc = editDocument();
+    let complete = false;
+    const { d, fetched } = deps({
+      lookupPeople: async () =>
+        complete ? { artist: "A / B", lyricist: "L", composer: "C" } : { artist: "A", lyricist: "L", composer: "C", artistIncomplete: true, artistError: "HTTP 503" },
+    });
+    const panel = enhancePage(doc, editInfo, d)!;
+    await settle();
+    q<HTMLInputElement>(panel, "artist").value = "米津玄師";
+    complete = true;
+    q<HTMLButtonElement>(panel, "lookup-retry").click();
+    await settle();
+    expect(q<HTMLInputElement>(panel, "artist").value).toBe("米津玄師");
+    q<HTMLButtonElement>(panel, "search").click();
+    await settle();
+    expect(fetched[0]).toBe("https://a.invalid/s?t=Lemon&ar=%E7%B1%B3%E6%B4%A5%E7%8E%84%E5%B8%AB");
+  });
+
   it("searches every site with the current fields, ranks rows, and marks matched fields", async () => {
     const doc = editDocument();
     const { d, fetched } = deps();

@@ -133,13 +133,14 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
     composer: inputs.composer.value.trim(),
   });
   /**
-   * An artist read from only some of the recordings may miss the singer a site lists, so while the
-   * field still holds that prefilled value it ranks the results but goes to no site.
+   * An artist read from only some of the recordings (a sample of a large work, or the pages read
+   * before a request failed) may miss the singer a site lists, so while the field still holds that
+   * prefilled value it ranks the results but goes to no site.
    */
-  let sampledArtist: string | null = null;
+  let partialArtist: string | null = null;
   const siteQuery = (q: Query): Query => {
     const out = searchQuery(q);
-    if (sampledArtist !== null && q.artist === sampledArtist) out.artist = "";
+    if (partialArtist !== null && q.artist === partialArtist) out.artist = "";
     return out;
   };
   const updateMusixmatch = () => {
@@ -246,19 +247,29 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
     }
   });
 
-  /** Fills the empty people fields from the web service; on failure offers a retry. */
+  /**
+   * Fills the empty people fields from the web service, and replaces an artist that an earlier
+   * incomplete lookup prefilled; on failure, or when the artist is incomplete, offers a retry.
+   */
   async function lookup(mbid: string): Promise<void> {
     lookupRetry.hidden = true;
     status.textContent = "Looking up MusicBrainz…";
     try {
       const people = await deps.lookupPeople(mbid);
-      for (const f of ["artist", "lyricist", "composer"] as const) {
-        if (!inputs[f].value) {
-          inputs[f].value = people[f];
-          if (f === "artist" && people.artistSampled) sampledArtist = people.artist.trim();
-        }
+      for (const f of ["lyricist", "composer"] as const) {
+        if (!inputs[f].value) inputs[f].value = people[f];
       }
-      status.textContent = "";
+      const artist = inputs.artist.value;
+      if (!artist || (partialArtist !== null && artist.trim() === partialArtist)) {
+        inputs.artist.value = people.artist;
+        partialArtist = people.artistSampled || people.artistIncomplete ? people.artist.trim() : null;
+      }
+      if (people.artistIncomplete) {
+        status.textContent = `Some recordings could not be read, the artist list is incomplete: ${people.artistError ?? ""}`;
+        lookupRetry.hidden = false;
+      } else {
+        status.textContent = "";
+      }
       updateMusixmatch();
     } catch (e) {
       status.textContent = `MusicBrainz lookup failed: ${e instanceof Error ? e.message : String(e)}`;
