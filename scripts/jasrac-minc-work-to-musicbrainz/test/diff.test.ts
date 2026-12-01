@@ -33,7 +33,6 @@ describe("diffWork", () => {
     expect(d.jasracCode).toBeNull();
     expect(d.nextoneCode).toBe("N12345678");
     expect(d.typeId).toBeNull();
-    expect(d.languageId).toBeNull();
     expect(d.iswcIndex).toBe(1);
     expect(d.attributeIndex).toBe(12);
     expect(d.rels.map((r) => [r.label, r.target])).toEqual([["publisher", "ホリプロ"]]);
@@ -81,31 +80,26 @@ describe("diffWork", () => {
 
   it("keeps a relation of another link type to the same name", () => {
     const i = info({ credits: [{ source: "JASRAC", name: "米津　玄師", role: "編曲", trust: null, society: null, note: null }] });
-    const d = diffWork(i, mapCredits(i.credits).rels, "instrumental", lemon());
+    const d = diffWork(i, mapCredits(i.credits).rels, "unknown", lemon());
     expect(d.rels.map((r) => r.linkType)).toEqual([LINK.arranger]);
   });
 
-  it("adds ISWC, JASRAC code, type, and language to a bare work", () => {
+  it("adds ISWC, JASRAC code, and type to a bare work, but never a language", () => {
     const bare: MbWork = { mbid: "x", title: "X", type: null, languages: [], iswcs: [], attributes: [], relations: [] };
     const i = info();
     const song = diffWork(i, [], "song", bare);
     expect(song.iswc).toBe("T-924.390.287-6");
     expect(song.jasracCode).toBe("720-5540-5");
     expect(song.typeId).toBe(17);
-    expect(song.languageId).toBeNull();
     expect(song.iswcIndex).toBe(0);
     expect(song.attributeIndex).toBe(0);
-    const inst = diffWork(i, [], "instrumental", bare);
-    expect(inst.typeId).toBeNull();
-    expect(inst.languageId).toBe(486);
     const unknown = diffWork(i, [], "unknown", bare);
     expect(unknown.typeId).toBeNull();
-    expect(unknown.languageId).toBeNull();
+    expect("languageId" in unknown).toBe(false);
   });
 
-  it("does not set language when the work has one, nor type when it has one", () => {
-    const d = diffWork(info(), [], "instrumental", lemon());
-    expect(d.languageId).toBeNull();
+  it("does not set type when the work has one", () => {
+    const d = diffWork(info(), [], "song", lemon());
     expect(d.typeId).toBeNull();
   });
 

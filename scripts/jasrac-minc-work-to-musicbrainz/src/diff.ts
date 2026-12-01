@@ -1,4 +1,4 @@
-import { attributeKeys, LANG_NO_LYRICS, WORK_TYPE_SONG, type SeedRel, type WorkKind } from "./mapping";
+import { attributeKeys, WORK_TYPE_SONG, type SeedRel, type WorkKind } from "./mapping";
 import { targetName } from "./normalize";
 import type { MbRelation, MbWork, WorkInfo } from "./types";
 
@@ -13,7 +13,6 @@ export interface WorkDiff {
   jasracCode: string | null;
   nextoneCode: string | null;
   typeId: number | null;
-  languageId: number | null;
   rels: SeedRel[];
   mismatches: RelMismatch[];
   iswcIndex: number;
@@ -77,7 +76,6 @@ export function diffWork(info: WorkInfo, seeds: SeedRel[], kind: WorkKind, mb: M
     jasracCode: info.jasracCode !== null && !hasAttribute(mb, "JASRAC ID", info.jasracCode) ? info.jasracCode : null,
     nextoneCode: info.nextoneCode !== null && !hasAttribute(mb, "NexTone ID", info.nextoneCode) ? info.nextoneCode : null,
     typeId: kind === "song" && mb.type === null ? WORK_TYPE_SONG : null,
-    languageId: kind === "instrumental" && mb.languages.length === 0 ? LANG_NO_LYRICS : null,
     rels,
     mismatches,
     iswcIndex: mb.iswcs.length,
@@ -92,7 +90,6 @@ export function isEmpty(diff: WorkDiff): boolean {
     diff.jasracCode === null &&
     diff.nextoneCode === null &&
     diff.typeId === null &&
-    diff.languageId === null &&
     diff.rels.length === 0
   );
 }

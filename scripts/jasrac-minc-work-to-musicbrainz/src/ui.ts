@@ -202,7 +202,6 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
       if (d.jasracCode) lines.push(`JASRAC ID ${d.jasracCode}`);
       if (d.nextoneCode) lines.push(`NexTone ID ${d.nextoneCode}`);
       if (d.typeId !== null) lines.push("type Song");
-      if (d.languageId !== null) lines.push("language [No lyrics]");
       for (const r of d.rels) lines.push(`${r.label}: ${r.target}`);
       diffBox.appendChild(el(doc, "div", "", "Will add:"));
       const ul = el(doc, "ul");

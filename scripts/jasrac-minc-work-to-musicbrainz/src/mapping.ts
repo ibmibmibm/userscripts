@@ -27,7 +27,6 @@ export function attributeKeys(attributes: string[]): string[] {
 
 export const WORK_ATTR ={ jasrac: 3, nextone: 33 } as const;
 export const WORK_TYPE_SONG = 17;
-export const LANG_NO_LYRICS = 486;
 
 export type TargetType = "artist" | "label";
 
@@ -126,12 +125,13 @@ export function mapCredits(credits: Credit[]): { rels: SeedRel[]; skipped: Skipp
   return { rels, skipped };
 }
 
-export type WorkKind = "song" | "instrumental" | "unknown";
+export type WorkKind = "song" | "unknown";
 
+/**
+ * A work is a song when a credit writes words. Credits without a lyricist do not make it instrumental: the
+ * source may leave the lyricist out, and JASRAC and MINC have no mark for a work without lyrics.
+ */
 export function workKind(credits: Credit[]): WorkKind {
   const roles = credits.map((c) => fold(c.role));
-  if (roles.some((r) => r.includes("詞"))) return "song";
-  if (roles.some((r) => r === "不明")) return "unknown";
-  if (roles.some((r) => r === "作曲" || r === "編曲")) return "instrumental";
-  return "unknown";
+  return roles.some((r) => r.includes("詞")) ? "song" : "unknown";
 }

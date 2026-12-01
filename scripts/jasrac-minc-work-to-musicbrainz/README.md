@@ -21,7 +21,7 @@ in a new tab with the fields prefilled. You review and submit on MusicBrainz.
 3. When the work has an ISWC, click "Search by ISWC" to search MusicBrainz for it. One hit is preselected. Use
    "Search by title" or paste a MusicBrainz work URL or MBID to pick another work.
 4. Click "Create work in MusicBrainz" to open a prefilled new-work form, or "Update …" to open the edit form of the
-   selected work with only the missing ISWC, codes, type or language, and relationships added.
+   selected work with only the missing ISWC, codes, type, and relationships added.
    A relationship that the work already has with the same type and name but other attributes (for example a plain
    lyricist where JASRAC lists 補詞, or a publisher where it lists サブ出版) is not added. The panel lists it under
    "Not added" with what MusicBrainz has, so you can fix it by hand.

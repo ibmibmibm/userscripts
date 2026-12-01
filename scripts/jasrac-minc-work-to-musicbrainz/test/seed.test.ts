@@ -35,15 +35,21 @@ describe("buildCreateUrl", () => {
     ]);
   });
 
-  it("seeds language for instrumental works and attributes for 補詞 and サブ出版", () => {
+  it("seeds no language for a work without a lyric credit", () => {
+    const info = parseJwid(jwidDocument("jwid-70417750"))!;
+    const kind = workKind(info.credits);
+    expect(kind).toBe("unknown");
+    const p = params(buildCreateUrl(info, mapCredits(info.credits).rels, kind, "N"));
+    expect(p.some(([k]) => k.startsWith("edit-work.languages") || k === "edit-work.type_id")).toBe(false);
+  });
+
+  it("seeds attributes for 補詞 and サブ出版", () => {
     const info = parseJwid(jwidDocument("jwid-70417750"))!;
     info.credits.push({ source: "JASRAC", name: "補詞者", role: "補詞", trust: null, society: null, note: null });
     info.credits.push({ source: "JASRAC", name: "サブ社", role: "サブ出版", trust: null, society: null, note: null });
     const { rels } = mapCredits(info.credits);
-    const url = buildCreateUrl(info, rels, "instrumental", "N");
+    const url = buildCreateUrl(info, rels, "unknown", "N");
     const p = params(url);
-    expect(p).toContainEqual(["edit-work.languages.0", "486"]);
-    expect(p.some(([k]) => k === "edit-work.type_id")).toBe(false);
     expect(p).toContainEqual(["rels.2.attributes.0.type", ATTR.additional]);
     expect(p).toContainEqual(["rels.3.attributes.0.type", ATTR.sub]);
     expect(p.filter(([k]) => k.startsWith("edit-work.attributes")).length).toBe(2);

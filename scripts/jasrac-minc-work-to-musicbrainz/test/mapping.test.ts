@@ -85,9 +85,9 @@ describe("workKind", () => {
     expect(workKind([c("訳詞", "B")])).toBe("song");
     expect(workKind([c("作曲作詞", "B")])).toBe("song");
   });
-  it("is instrumental when only 作曲 or 編曲 and publishers", () => {
-    expect(workKind([c("作曲", "A"), c("出版者", "P")])).toBe("instrumental");
-    expect(workKind([c("編曲", "A")])).toBe("instrumental");
+  it("is unknown without a lyric credit, even with only 作曲 or 編曲", () => {
+    expect(workKind([c("作曲", "A"), c("出版者", "P")])).toBe("unknown");
+    expect(workKind([c("編曲", "A")])).toBe("unknown");
   });
   it("is unknown for 不明, publishers only, or no credits", () => {
     expect(workKind([c("不明", "A"), c("作曲", "B")])).toBe("unknown");

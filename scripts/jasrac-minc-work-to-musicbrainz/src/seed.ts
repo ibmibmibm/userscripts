@@ -1,5 +1,5 @@
 import type { WorkDiff } from "./diff";
-import { LANG_NO_LYRICS, WORK_ATTR, WORK_TYPE_SONG, type SeedRel, type WorkKind } from "./mapping";
+import { WORK_ATTR, WORK_TYPE_SONG, type SeedRel, type WorkKind } from "./mapping";
 import { displayTitle } from "./normalize";
 import { buildEditNote, type NoteBlock } from "./note";
 import type { WorkInfo } from "./types";
@@ -29,7 +29,6 @@ export function buildCreateUrl(info: WorkInfo, seeds: SeedRel[], kind: WorkKind,
   if (info.jasracCode) i = addAttribute(p, i, WORK_ATTR.jasrac, info.jasracCode);
   if (info.nextoneCode) i = addAttribute(p, i, WORK_ATTR.nextone, info.nextoneCode);
   if (kind === "song") p.append("edit-work.type_id", String(WORK_TYPE_SONG));
-  if (kind === "instrumental") p.append("edit-work.languages.0", String(LANG_NO_LYRICS));
   addRels(p, seeds);
   p.append("edit-work.edit_note", note);
   return `${MB}/work/create?${p.toString()}`;
@@ -42,7 +41,6 @@ export function buildEditUrl(mbid: string, diff: WorkDiff, note: string): string
   if (diff.jasracCode) i = addAttribute(p, i, WORK_ATTR.jasrac, diff.jasracCode);
   if (diff.nextoneCode) i = addAttribute(p, i, WORK_ATTR.nextone, diff.nextoneCode);
   if (diff.typeId !== null) p.append("edit-work.type_id", String(diff.typeId));
-  if (diff.languageId !== null) p.append("edit-work.languages.0", String(diff.languageId));
   addRels(p, diff.rels);
   p.append("edit-work.edit_note", note);
   return `${MB}/work/${mbid}/edit?${p.toString()}`;
