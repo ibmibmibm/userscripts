@@ -510,6 +510,17 @@ via MINC ISRC to MusicBrainz v${version}`;
   var MODAL = ".modal";
   var MODAL_OPEN = ".modal.in";
   var PARSED = ".modal-title, .detail_data, .table_wrapper";
+  var WATCHED_ATTRIBUTES = ["class", "data-th"];
+  var WATCHED_CLASSES = [
+    "modal",
+    "in",
+    "modal-body",
+    "modal-title",
+    "detail_data",
+    "table_wrapper",
+    "cd-detail2-track-list",
+    "disk_data"
+  ];
   function enhanceOpenModals(doc, deps) {
     let count = 0;
     for (const body of Array.from(doc.querySelectorAll(".modal.in .modal-body"))) {
@@ -549,10 +560,25 @@ via MINC ISRC to MusicBrainz v${version}`;
     if (e.matches(MODAL)) out.add(e);
     for (const m of Array.from(e.querySelectorAll(MODAL))) out.add(m);
   }
+  function watchedClasses(value, watched) {
+    return (value ?? "").split(/\s+/).filter((c) => watched.includes(c)).sort().join(" ");
+  }
+  function collectAttributeChange(record, out) {
+    const target = record.target;
+    if (isPanelNode(target)) return;
+    const modal = target.matches(MODAL) ? target : target.closest(MODAL);
+    if (!modal) return;
+    if (record.attributeName === "class") {
+      const watched = modal === target ? WATCHED_CLASSES : WATCHED_CLASSES.filter((c) => c !== "in");
+      const before = watchedClasses(record.oldValue, watched);
+      if (before !== watchedClasses(target.getAttribute("class"), watched)) out.add(modal);
+      return;
+    }
+    if (isInParsedPart(target) || holdsParsedPart(target)) out.add(modal);
+  }
   function collectAffectedModals(record, out) {
     if (record.type === "attributes") {
-      const target = record.target;
-      if (target.matches(MODAL)) out.add(target);
+      collectAttributeChange(record, out);
       return;
     }
     if (isPanelNode(record.target)) return;
@@ -576,7 +602,8 @@ via MINC ISRC to MusicBrainz v${version}`;
       childList: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ["class"]
+      attributeOldValue: true,
+      attributeFilter: WATCHED_ATTRIBUTES
     });
     return observer;
   }

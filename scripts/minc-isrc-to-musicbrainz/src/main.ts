@@ -8,6 +8,19 @@ const MODAL = ".modal";
 const MODAL_OPEN = ".modal.in";
 /** The parts of a modal that parseProductModal reads: the title, the product details, and the track lists. */
 const PARSED = ".modal-title, .detail_data, .table_wrapper";
+/** The attributes that the selectors in main.ts and parser.ts read. */
+const WATCHED_ATTRIBUTES = ["class", "data-th"];
+/** The classes those selectors read. An element that gains or loses one can change what the parser finds. */
+const WATCHED_CLASSES = [
+  "modal",
+  "in",
+  "modal-body",
+  "modal-title",
+  "detail_data",
+  "table_wrapper",
+  "cd-detail2-track-list",
+  "disk_data",
+];
 
 /** Adds or rebuilds the panel in every open product modal. Returns how many panels it built. */
 export function enhanceOpenModals(doc: Document, deps: UiDeps): number {
@@ -62,6 +75,36 @@ function addModalsIn(node: Node, out: Set<Element>): void {
   for (const m of Array.from(e.querySelectorAll(MODAL))) out.add(m);
 }
 
+/** The watched classes in a class attribute value, sorted, so that two values can be compared. */
+function watchedClasses(value: string | null, watched: readonly string[]): string {
+  return (value ?? "")
+    .split(/\s+/)
+    .filter((c) => watched.includes(c))
+    .sort()
+    .join(" ");
+}
+
+/**
+ * Adds to `out` the modal whose parsed data an attribute change may have changed: a modal that opens or
+ * closes, an element that gains or loses a class the selectors read, or a `data-th` change in a parsed
+ * part. The old class value shows an element that matched a selector before the change but no longer
+ * does. Other class changes, such as the panel's marker class on the modal body, add nothing.
+ */
+function collectAttributeChange(record: MutationRecord, out: Set<Element>): void {
+  const target = record.target as Element;
+  if (isPanelNode(target)) return;
+  const modal = target.matches(MODAL) ? target : target.closest(MODAL);
+  if (!modal) return;
+  if (record.attributeName === "class") {
+    // "in" matters only on the modal itself, where it means open.
+    const watched = modal === target ? WATCHED_CLASSES : WATCHED_CLASSES.filter((c) => c !== "in");
+    const before = watchedClasses(record.oldValue, watched);
+    if (before !== watchedClasses(target.getAttribute("class"), watched)) out.add(modal);
+    return;
+  }
+  if (isInParsedPart(target) || holdsParsedPart(target)) out.add(modal);
+}
+
 /**
  * Adds to `out` the modals whose parsed data a host page change may have changed. A modal counts when it
  * opens, when it is inserted, or when its title, product details, or track list changes. Changes elsewhere,
@@ -69,9 +112,7 @@ function addModalsIn(node: Node, out: Set<Element>): void {
  */
 function collectAffectedModals(record: MutationRecord, out: Set<Element>): void {
   if (record.type === "attributes") {
-    // Only a modal opening or closing matters.
-    const target = record.target as Element;
-    if (target.matches(MODAL)) out.add(target);
+    collectAttributeChange(record, out);
     return;
   }
   if (isPanelNode(record.target)) return;
@@ -102,7 +143,8 @@ export function observeHostPage(doc: Document, run: (modals: Element[]) => void)
     childList: true,
     characterData: true,
     attributes: true,
-    attributeFilter: ["class"],
+    attributeOldValue: true,
+    attributeFilter: WATCHED_ATTRIBUTES,
   });
   return observer;
 }

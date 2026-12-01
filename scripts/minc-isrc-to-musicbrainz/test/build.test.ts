@@ -18,7 +18,7 @@ describe("build", () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
   it("writes one user.js file with the header and version", () => {
-    execFileSync("node", ["build.mjs", "minc-isrc-to-musicbrainz", "--out", dir], { stdio: "pipe" });
+    execFileSync(process.execPath,["build.mjs", "minc-isrc-to-musicbrainz", "--out", dir], { stdio: "pipe" });
     const out = readFileSync(join(dir, "minc-isrc-to-musicbrainz.user.js"), "utf8");
     const header = readFileSync("scripts/minc-isrc-to-musicbrainz/header.txt", "utf8");
     const version = versionFromHeader(header);

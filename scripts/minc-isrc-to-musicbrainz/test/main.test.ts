@@ -135,6 +135,52 @@ describe("observeHostPage", () => {
     observer.disconnect();
   });
 
+  it("rebuilds the panel when MINC renames an ISRC cell's data-th, so the old ISRC is not exported", async () => {
+    const doc = page({ name: "single-cd", open: true });
+    const opened: string[] = [];
+    const d = { ...deps, open: (u: string) => opened.push(u) };
+    const observer = observeHostPage(doc, (modals) => enhanceModals(modals, d));
+    enhanceOpenModals(doc, d);
+    const cell = doc.querySelector('td[data-th="ISRC"]')!;
+    const oldIsrc = cell.textContent!.trim();
+    cell.setAttribute("data-th", "備考");
+    await tick();
+    expect(doc.querySelectorAll(".minc-isrc-mb-ui").length).toBe(1);
+    doc.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+    doc.querySelector<HTMLButtonElement>(".minc-isrc-mb-nombid")!.click();
+    doc.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!.click();
+    expect(opened.join(" ")).not.toContain(oldIsrc);
+    observer.disconnect();
+  });
+
+  it("disables export when MINC removes the class of a track list wrapper", async () => {
+    const doc = page({ name: "single-cd", open: true });
+    const observer = observeHostPage(doc, (modals) => enhanceModals(modals, deps));
+    enhanceOpenModals(doc, deps);
+    doc.querySelector(".table_wrapper")!.removeAttribute("class");
+    await tick();
+    expect(doc.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.disabled).toBe(true);
+    expect(doc.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!.disabled).toBe(true);
+    observer.disconnect();
+  });
+
+  it("ignores attribute changes outside the parsed parts and in the panel", async () => {
+    const doc = page({ name: "single-cd", open: true });
+    const observer = observeHostPage(doc, (modals) => enhanceModals(modals, deps));
+    enhanceOpenModals(doc, deps);
+    await tick();
+    const before = parseCalls();
+    doc.querySelector(".table_wrapper tr")!.classList.add("hover");
+    await tick();
+    doc.querySelector('td[data-th="ISRC"]')!.setAttribute("title", "x");
+    await tick();
+    doc.querySelector(".minc-isrc-mb-ui")!.classList.add("busy");
+    await tick();
+    expect(parseCalls()).toBe(before);
+    observer.disconnect();
+  });
+
   it("does not parse again for changes outside the modal's title, details, or track list", async () => {
     const doc = page({ name: "thirteen-discs", open: true }, { name: "single-cd", open: true });
     const outside = doc.createElement("div");
