@@ -36,27 +36,30 @@
       }
       let control = void 0;
       let done = false;
-      const onAbort = () => {
-        control?.abort?.();
-        reject(abortReason(signal));
-      };
       const settle = () => {
+        if (done) return false;
         done = true;
         signal?.removeEventListener("abort", onAbort);
+        return true;
+      };
+      const onAbort = () => {
+        if (!settle()) return;
+        reject(abortReason(signal));
+        control?.abort?.();
       };
       control = request({
         ...details,
         onload: (r) => {
-          settle();
-          resolve({ status: r.status, responseText: r.responseText });
+          if (settle()) resolve({ status: r.status, responseText: r.responseText });
         },
         onerror: () => {
-          settle();
-          reject(new Error("Request failed"));
+          if (settle()) reject(new Error("Request failed"));
         },
         ontimeout: () => {
-          settle();
-          reject(new Error("Timed out"));
+          if (settle()) reject(new Error("Timed out"));
+        },
+        onabort: () => {
+          if (settle()) reject(new DOMException("The request was aborted.", "AbortError"));
         }
       });
       if (!done) signal?.addEventListener("abort", onAbort, { once: true });

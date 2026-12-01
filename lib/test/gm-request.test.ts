@@ -43,6 +43,22 @@ describe("gmRequest", () => {
     expect(started).toBe(0);
   });
 
+  it("rejects with the abort reason when the abort handle calls back at once", async () => {
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    const request = (d: GmDetails) => ({
+      abort: () => {
+        d.onerror();
+        d.onabort?.();
+        d.onload({ status: 200, responseText: "late" });
+        d.ontimeout();
+      },
+    });
+    const promise = gmRequest({ method: "GET", url: "u", timeout: 1 }, request, controller.signal);
+    controller.abort(reason);
+    await expect(promise).rejects.toBe(reason);
+  });
+
   it("does not abort a request that has an answer", async () => {
     let aborted = 0;
     const controller = new AbortController();

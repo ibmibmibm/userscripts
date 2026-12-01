@@ -16,6 +16,8 @@ export interface GmDetails {
   onload: (r: GmResponse) => void;
   onerror: () => void;
   ontimeout: () => void;
+  /** Called when the request is aborted. */
+  onabort?: () => void;
 }
 
 /** What GM_xmlhttpRequest returns. Tampermonkey and Violentmonkey give an abort function. */
@@ -49,7 +51,7 @@ function abortReason(signal: AbortSignal): unknown {
  * manager gave an abort function. An aborted signal starts no request.
  */
 export function gmRequest(
-  details: Omit<GmDetails, "onload" | "onerror" | "ontimeout">,
+  details: Omit<GmDetails, "onload" | "onerror" | "ontimeout" | "onabort">,
   request: GmRequest,
   signal?: AbortSignal,
 ): Promise<GmResponse> {
@@ -60,28 +62,32 @@ export function gmRequest(
     }
     let control: GmControl | void = undefined;
     let done = false;
-    const onAbort = () => {
-      control?.abort?.();
-      reject(abortReason(signal!));
-    };
-    // Each answer ends the request, so a later abort has nothing to stop.
-    const settle = () => {
+    // The first answer or abort settles the promise; every later callback does nothing.
+    const settle = (): boolean => {
+      if (done) return false;
       done = true;
       signal?.removeEventListener("abort", onAbort);
+      return true;
+    };
+    const onAbort = () => {
+      // Reject first: an abort function can call onerror or onabort at once.
+      if (!settle()) return;
+      reject(abortReason(signal!));
+      control?.abort?.();
     };
     control = request({
       ...details,
       onload: (r) => {
-        settle();
-        resolve({ status: r.status, responseText: r.responseText });
+        if (settle()) resolve({ status: r.status, responseText: r.responseText });
       },
       onerror: () => {
-        settle();
-        reject(new Error("Request failed"));
+        if (settle()) reject(new Error("Request failed"));
       },
       ontimeout: () => {
-        settle();
-        reject(new Error("Timed out"));
+        if (settle()) reject(new Error("Timed out"));
+      },
+      onabort: () => {
+        if (settle()) reject(new DOMException("The request was aborted.", "AbortError"));
       },
     });
     // A fake can answer inside the call; then no listener is needed.
