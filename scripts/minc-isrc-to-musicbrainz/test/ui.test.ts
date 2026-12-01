@@ -105,6 +105,24 @@ describe("enhanceModalBody", () => {
     expect(new URL(opened[1]).searchParams.get("isrc2-1")).toBe("JPU981201583");
   });
 
+  it("gives each mapping control a disc-specific name and makes the lookup message a status region", async () => {
+    const body = loadFixture("cd-bluray");
+    const { d } = deps({ search: async () => [hit("barcode-cd-bluray")] });
+    enhanceModalBody(body, d);
+    const status = body.querySelector(".minc-isrc-mb-status")!;
+    expect(status.getAttribute("role")).toBe("status");
+    expect(status.getAttribute("aria-live")).toBe("polite");
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+    const boxes = body.querySelectorAll(".minc-isrc-mb-mapping input[type=checkbox]");
+    expect(Array.from(boxes).map((b) => b.getAttribute("aria-label"))).toEqual(["Include Disc 1", "Include Disc 2"]);
+    const selects = body.querySelectorAll(".minc-isrc-mb-mapping select");
+    expect(Array.from(selects).map((s) => s.getAttribute("aria-label"))).toEqual([
+      "MusicBrainz medium for Disc 1",
+      "MusicBrainz medium for Disc 2",
+    ]);
+  });
+
   it("lets the user change the medium", async () => {
     const body = loadFixture("cd-bluray");
     const { d, opened } = deps({ search: async () => [hit("barcode-cd-bluray")] });

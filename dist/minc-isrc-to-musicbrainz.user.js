@@ -482,6 +482,8 @@ via MINC ISRC to MusicBrainz v${version}`;
     submit.type = "button";
     const status = el(doc, "span", "minc-isrc-mb-status");
     status.style.marginLeft = "8px";
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
     const picker = el(doc, "div", "minc-isrc-mb-picker");
     picker.hidden = true;
     const mappingBox = el(doc, "div", "minc-isrc-mb-mapping");
@@ -557,6 +559,7 @@ via MINC ISRC to MusicBrainz v${version}`;
         const box = el(doc, "input");
         box.type = "checkbox";
         box.checked = m.included;
+        box.setAttribute("aria-label", `Include Disc ${m.disc}`);
         box.addEventListener("change", () => updateMapping(m.disc, { included: box.checked }));
         tdInc.appendChild(box);
         const isrcCount = disc.tracks.filter((t) => t.isrc !== null).length;
@@ -564,6 +567,7 @@ via MINC ISRC to MusicBrainz v${version}`;
         const tdMed = el(doc, "td");
         if (state.hit && state.hit.media.length > 0) {
           const sel = el(doc, "select");
+          sel.setAttribute("aria-label", `MusicBrainz medium for Disc ${m.disc}`);
           for (const med of state.hit.media) {
             const opt = el(doc, "option", "", `Medium ${med.position}: ${med.format ?? "?"}, ${med.trackCount} tracks`);
             opt.value = String(med.position);
