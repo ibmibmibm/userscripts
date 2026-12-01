@@ -52,9 +52,13 @@ A word starts at `tStartMs + tOffsetMs` and ends at the start of the next word, 
 latest. A sentence ends at end punctuation, at a silence longer than 0.8 s, or at 20 words. A manual track has no word
 timing, so each caption event counts as one word.
 
-The sentences go to the free Google Translate endpoint in batches of up to 100 lines, one sentence for each line. If
-an answer has a different number of lines, each half of the batch is translated again, down to single sentences, with
-at most 16 extra requests for each batch; a sentence that gets no translation within them fails. A failed request is tried
+The sentences go to the free Google Translate endpoint in batches of up to 100 lines, one sentence for each line.
+Google splits the text into segments and returns the source text of each segment next to its translation. A
+translation counts only for a line whose segments hold its own source text and no newline inside, so a sentence that
+Google joins with the next line is never shown at the wrong time. If an answer matches only some lines, the other
+lines are translated again as one batch; if it matches none, each half of the batch is translated again, down to
+single sentences. These make at most 16 extra requests for each batch; a sentence that gets no translation within them
+fails. A failed request is tried
 again once, then the original text stays until the next translation of the track, for example after a language change
 or after the script is turned off and on again. The successful translations stay in memory for the 20 most recently
 used combinations of video, track, and target language. The translation step sits behind the `Translator` interface in `src/translate.ts`, so another

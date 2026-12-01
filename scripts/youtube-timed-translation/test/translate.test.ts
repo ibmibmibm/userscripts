@@ -10,21 +10,46 @@ import {
   type Translator,
 } from "../src/translate";
 
+/** A translate_a/single answer with these [translation, source] segments. */
+const google = (segments: [string, string][]) => JSON.stringify([segments.map(([t, o]) => [t, o, null, null, 10]), null, "en"]);
+
 describe("parseGoogleAnswer", () => {
-  it("joins the parts and splits them into lines", () => {
-    const answer = JSON.stringify([
-      [
-        ["那你是如何進入數學領域的呢？\n", "So how did you get into mathematics?\n", null, null, 10],
-        ["我一開始是做物理的，然後我意識到我更喜歡證明。", "I was doing physics at first and then I realized I liked the proofs more.", null, null, 10],
-      ],
-      null,
-      "en",
+  it("gives each line the translations of the segments of its source text", () => {
+    const answer = google([
+      ["那你是如何進入數學領域的呢？\n", "So how did you get into mathematics?\n"],
+      ["我一開始是做物理的，", "I was doing physics at first, "],
+      ["然後我意識到我更喜歡證明。", "then I realized I liked the proofs more."],
     ]);
-    expect(parseGoogleAnswer(answer)).toEqual(["那你是如何進入數學領域的呢？", "我一開始是做物理的，然後我意識到我更喜歡證明。"]);
+    const lines = ["So how did you get into mathematics?", "I was doing physics at first, then I realized I liked the proofs more."];
+    expect(parseGoogleAnswer(answer, lines)).toEqual(["那你是如何進入數學領域的呢？", "我一開始是做物理的，然後我意識到我更喜歡證明。"]);
+  });
+
+  it("matches no line that a segment joins with another, also when the newline count is right", () => {
+    // Google joined "so we" and "went home." into one sentence and put its newline elsewhere.
+    const answer = google([
+      ["你好。\n", "Hello.\n"],
+      ["所以我們回家\n了。\n", "so we\nwent home.\n"],
+      ["再見。", "Bye."],
+    ]);
+    expect(parseGoogleAnswer(answer, ["Hello.", "so we", "went home.", "Bye."])).toEqual(["你好。", null, null, "再見。"]);
+  });
+
+  it("matches no line whose source text in the answer is another text", () => {
+    const answer = google([
+      ["一二\n", "one two\n"],
+      ["三", "three"],
+    ]);
+    expect(parseGoogleAnswer(answer, ["one", "two three"])).toEqual([null, null]);
+    expect(parseGoogleAnswer(google([["一\n", "one\n"], ["二\n", "two\n"], ["三", "three"]]), ["one", "two"])).toEqual([null, null]);
+    expect(parseGoogleAnswer(JSON.stringify([[["一\n二", null]]]), ["one", "two"])).toEqual([null, null]);
+  });
+
+  it("gives a single line the whole translation", () => {
+    expect(parseGoogleAnswer(google([["一\n", "one "], ["二", "two"]]), ["one two"])).toEqual(["一 二"]);
   });
 
   it("rejects an answer of another shape", () => {
-    expect(() => parseGoogleAnswer("{}")).toThrow("Unexpected answer");
+    expect(() => parseGoogleAnswer("{}", ["a"])).toThrow("Unexpected answer");
   });
 });
 
@@ -33,17 +58,28 @@ describe("googleTranslator", () => {
     const calls: [string, Record<string, string>][] = [];
     const t = googleTranslator(async (url, form) => {
       calls.push([url, form]);
-      return JSON.stringify([[["一\n二", "one\ntwo"]]]);
+      return google([["一\n", "one\n"], ["二", "two"]]);
     });
     await expect(t.translate(["one", "two"], "zh-TW")).resolves.toEqual(["一", "二"]);
     expect(calls).toEqual([["https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-TW&dt=t", { q: "one\ntwo" }]]);
+  });
+
+  it("translates the lines of a joined segment again, and returns only matched lines", async () => {
+    const forms: string[] = [];
+    const t = googleTranslator(async (_url, form) => {
+      forms.push(form.q);
+      if (form.q === "Hello.\nso we\nwent home.") return google([["你好。\n", "Hello.\n"], ["所以我們回家\n了。", "so we\nwent home."]]);
+      return google([["所以我們\n", "so we\n"], ["回家了。", "went home."]]);
+    });
+    await expect(translateBatch(["Hello.", "so we", "went home."], "zh-TW", t)).resolves.toEqual(["你好。", "所以我們", "回家了。"]);
+    expect(forms).toEqual(["Hello.\nso we\nwent home.", "so we\nwent home."]);
   });
 
   it("passes the signal on to the request", async () => {
     const seen: (AbortSignal | undefined)[] = [];
     const t = googleTranslator(async (_url, _form, signal) => {
       seen.push(signal);
-      return JSON.stringify([[["一", "one"]]]);
+      return google([["一", "one"]]);
     });
     const signal = new AbortController().signal;
     await t.translate(["one"], "zh-TW", signal);
@@ -61,7 +97,7 @@ describe("batches", () => {
   });
 });
 
-function fake(answer: (lines: string[]) => string[] | Error): Translator & { calls: string[][]; signals: (AbortSignal | undefined)[] } {
+function fake(answer: (lines: string[]) => (string | null)[] | Error): Translator & { calls: string[][]; signals: (AbortSignal | undefined)[] } {
   const calls: string[][] = [];
   const signals: (AbortSignal | undefined)[] = [];
   return {
@@ -116,6 +152,26 @@ describe("translateBatch", () => {
     const t = fake((l) => (l.length > 1 ? ["merged"] : new Error("HTTP 500")));
     await expect(translateBatch(lines, "ja", t)).resolves.toEqual(lines.map(() => null));
     expect(t.calls).toHaveLength(1 + SPLIT_REQUESTS);
+  });
+
+  it("translates the unmatched lines again as one batch, and halves them when none matches", async () => {
+    const t = fake((lines) => lines.map((l) => (lines.length > 2 && (l === "b" || l === "c") ? null : `<${l}>`)));
+    await expect(translateBatch(["a", "b", "c", "d"], "ja", t)).resolves.toEqual(["<a>", "<b>", "<c>", "<d>"]);
+    expect(t.calls).toEqual([["a", "b", "c", "d"], ["b", "c"]]);
+    const none = fake((lines) => lines.map((l) => (lines.length > 1 ? null : `<${l}>`)));
+    await expect(translateBatch(["a", "b"], "ja", none)).resolves.toEqual(["<a>", "<b>"]);
+    expect(none.calls).toEqual([["a", "b"], ["a"], ["b"]]);
+  });
+
+  it("marks a line failed when it stays unmatched alone, and stops at the budget", async () => {
+    const lines = Array.from({ length: BATCH_LINES }, (_, i) => `${i}`);
+    const one = fake((l) => l.map((x) => (x === "0" ? null : `<${x}>`)));
+    const result = await translateBatch(lines, "ja", one);
+    expect(one.calls).toEqual([lines, ["0"]]);
+    expect(result).toEqual([null, ...lines.slice(1).map((l) => `<${l}>`)]);
+    const never = fake((l) => l.map(() => null));
+    expect(await translateBatch(lines, "ja", never)).toEqual(lines.map(() => null));
+    expect(never.calls).toHaveLength(1 + SPLIT_REQUESTS);
   });
 
   it("marks a blank translation of a nonempty line as failed", async () => {

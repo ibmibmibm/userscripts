@@ -735,17 +735,36 @@
 
   // scripts/youtube-timed-translation/src/translate.ts
   var GOOGLE_URL = "https://translate.googleapis.com/translate_a/single";
-  function parseGoogleAnswer(json) {
+  var squeeze = (text) => text.replace(/\s+/g, " ").trim();
+  function parseGoogleAnswer(json, lines) {
     const answer = JSON.parse(json);
     if (!Array.isArray(answer) || !Array.isArray(answer[0])) throw new Error("Unexpected answer");
-    const text = answer[0].map((part) => Array.isArray(part) && typeof part[0] === "string" ? part[0] : "").join("");
-    return text.replace(/\n$/, "").split("\n");
+    const segments = answer[0].filter((part) => Array.isArray(part) && typeof part[0] === "string");
+    if (lines.length === 1) return [segments.map((part) => part[0]).join("").replace(/\s*\n\s*/g, " ")];
+    const source = lines.map(() => "");
+    const translation = lines.map(() => "");
+    const joined = /* @__PURE__ */ new Set();
+    let line = 0;
+    for (const [text, orig] of segments) {
+      if (typeof orig !== "string") return lines.map(() => null);
+      const touched = /* @__PURE__ */ new Set();
+      orig.split("\n").forEach((piece, k) => {
+        if (k > 0) line += 1;
+        if (!piece) return;
+        if (line < lines.length) source[line] += piece;
+        touched.add(line);
+      });
+      if ([...touched].some((t) => t >= lines.length)) return lines.map(() => null);
+      if (touched.size === 1) translation[[...touched][0]] += text.replace(/\n/g, "");
+      else for (const t of touched) joined.add(t);
+    }
+    return lines.map((l, i) => joined.has(i) || squeeze(source[i]) !== squeeze(l) ? null : translation[i]);
   }
   function googleTranslator(postForm) {
     return {
       async translate(lines, target, signal) {
         const url = `${GOOGLE_URL}?client=gtx&sl=auto&tl=${encodeURIComponent(target)}&dt=t`;
-        return parseGoogleAnswer(await postForm(url, { q: lines.join("\n") }, signal));
+        return parseGoogleAnswer(await postForm(url, { q: lines.join("\n") }, signal), lines);
       }
     };
   }
@@ -798,9 +817,20 @@
     } catch {
       return failed();
     }
-    if (result.length === lines.length) return result.map((t, i) => checked(lines[i], t));
-    if (lines.length === 1) return [checked(lines[0], result.join(" "))];
+    if (lines.length === 1) {
+      const text = result.includes(null) ? null : result.join(" ");
+      return [text === null ? null : checked(lines[0], text)];
+    }
+    const matched = result.length === lines.length ? result : failed();
+    const out = matched.map((t, i) => t === null ? null : checked(lines[i], t));
+    const unmatched = matched.flatMap((t, i) => t === null ? [i] : []);
+    if (unmatched.length === 0) return out;
     const halves = budget ?? { left: SPLIT_REQUESTS };
+    if (unmatched.length < lines.length) {
+      const again = await translateBatch(unmatched.map((i) => lines[i]), target, translator, signal, halves);
+      unmatched.forEach((i, k) => out[i] = again[k]);
+      return out;
+    }
     const half = Math.ceil(lines.length / 2);
     const head = await translateBatch(lines.slice(0, half), target, translator, signal, halves);
     const tail = await translateBatch(lines.slice(half), target, translator, signal, halves);
