@@ -1,6 +1,6 @@
 import { productionDeps, RECHECK_DELAY_MS, siteOf, watch } from "../src/main";
 import { createRequestQueue } from "../../../lib/musicbrainz-queue";
-import { lookupWork, searchByTitle } from "../src/musicbrainz";
+import { lookupWork, searchByTitle, toMbWork } from "../src/musicbrainz";
 import type { UiDeps } from "../src/ui";
 import { emptyDocument, jwidDocument, mbJson, mincDocument } from "./helpers";
 
@@ -60,7 +60,7 @@ describe("watch", () => {
     doc.body.appendChild(doc.createElement("div"));
     await vi.advanceTimersByTimeAsync(RECHECK_DELAY_MS);
     expect(doc.querySelectorAll(".jasrac-minc-mb").length).toBe(1);
-    expect(doc.querySelector(".jasrac-minc-mb")).toBe(panel);
+    expect(doc.querySelector(".jasrac-minc-mb") === panel).toBe(true);
     observer.disconnect();
   });
 
@@ -82,12 +82,68 @@ describe("watch", () => {
     observer.disconnect();
   });
 
-  it("aborts the queued lookup of a panel that it rebuilds", async () => {
+  /** Pastes the Lemon work into the panel's target field; its lookup returns the fixture at once. */
+  const LEMON = "d69ecd96-bb2c-461f-9762-29102d2b50a1";
+  const lemonDeps: UiDeps = { ...deps, lookupWork: async () => toMbWork(mbJson("mb-work-lookup")) };
+  function pasteTarget(doc: Document) {
+    const input = doc.querySelector<HTMLInputElement>(".jasrac-minc-mb-ref")!;
+    input.value = LEMON;
+    input.dispatchEvent(new (doc.defaultView as Window & typeof globalThis).Event("input"));
+  }
+
+  it("keeps the panel and its target when only a field the panel does not use changes", async () => {
     const doc = jwidDocument("jwid-70342415");
+    const observer = watch(doc, "jwid", lemonDeps);
+    const panel = doc.querySelector(".jasrac-minc-mb")!;
+    pasteTarget(doc);
+    await flush();
+    const update = panel.querySelector<HTMLButtonElement>(".jasrac-minc-mb-update")!;
+    expect(update.disabled).toBe(false);
+    const dd = Array.from(doc.querySelectorAll(".baseinfo--status dd")).find((e) => e.textContent!.includes("内国作品"))!;
+    dd.textContent = "外国作品";
+    await vi.advanceTimersByTimeAsync(RECHECK_DELAY_MS);
+    expect(doc.querySelector(".jasrac-minc-mb") === panel).toBe(true);
+    expect(panel.querySelector<HTMLInputElement>(".jasrac-minc-mb-ref")!.value).toBe(LEMON);
+    expect(update.disabled).toBe(false);
+    observer.disconnect();
+  });
+
+  it("keeps the target and updates the relationships and the diff when the credits change", async () => {
+    const doc = jwidDocument("jwid-70342415");
+    const opened: string[] = [];
+    const observer = watch(doc, "jwid", {
+      ...lemonDeps,
+      open: (url) => {
+        opened.push(url);
+        return {} as Window;
+      },
+    });
+    const panel = doc.querySelector(".jasrac-minc-mb")!;
+    pasteTarget(doc);
+    await flush();
+    const rows = () => panel.querySelectorAll(".jasrac-minc-mb-rels tbody tr").length;
+    expect(rows()).toBe(5);
+    expect(panel.querySelector(".jasrac-minc-mb-diff")!.textContent).not.toContain("新人作家");
     const table = doc.querySelector("div#tab-def .PC table.detail")!;
-    const rowsOf = Array.from(table.querySelectorAll("tr"));
-    const homes = rowsOf.map((tr) => tr.parentNode!);
-    for (const tr of rowsOf) tr.remove();
+    const row = Array.from(table.querySelectorAll("tr")).find((tr) => tr.querySelectorAll("td").length >= 3)!;
+    const added = row.cloneNode(true) as HTMLTableRowElement;
+    added.querySelectorAll("td")[1].textContent = "新人　作家";
+    added.querySelectorAll("td")[2].textContent = "作曲";
+    row.parentNode!.appendChild(added);
+    await vi.advanceTimersByTimeAsync(RECHECK_DELAY_MS);
+    expect(doc.querySelector(".jasrac-minc-mb") === panel).toBe(true);
+    expect(panel.querySelector<HTMLInputElement>(".jasrac-minc-mb-ref")!.value).toBe(LEMON);
+    expect(rows()).toBe(6);
+    expect(panel.querySelector(".jasrac-minc-mb-diff")!.textContent).toContain("composer: 新人作家");
+    panel.querySelector<HTMLButtonElement>(".jasrac-minc-mb-update")!.click();
+    expect(opened.length).toBe(1);
+    expect(opened[0].startsWith(`https://musicbrainz.org/work/${LEMON}/edit?`)).toBe(true);
+    expect(opened[0]).toContain(encodeURIComponent("新人作家"));
+    observer.disconnect();
+  });
+
+  it("aborts the queued lookup of a panel that it rebuilds for another work", async () => {
+    const doc = jwidDocument("jwid-70342415");
     const requested: string[] = [];
     const fetchFn = (async (input: RequestInfo | URL) => {
       requested.push(String(input));
@@ -104,9 +160,10 @@ describe("watch", () => {
     const input = old.querySelector<HTMLInputElement>(".jasrac-minc-mb-ref")!;
     input.value = "d69ecd96-bb2c-461f-9762-29102d2b50a1";
     input.dispatchEvent(new (doc.defaultView as Window & typeof globalThis).Event("input"));
-    rowsOf.forEach((tr, i) => homes[i].appendChild(tr));
+    doc.querySelector(".baseinfo--code strong")!.textContent = "720-5540-5";
     await vi.advanceTimersByTimeAsync(RECHECK_DELAY_MS);
-    expect(doc.querySelector(".jasrac-minc-mb")).not.toBe(old);
+    expect(doc.querySelector(".jasrac-minc-mb") === old).toBe(false);
+    expect(doc.querySelectorAll(".jasrac-minc-mb").length).toBe(1);
     await vi.advanceTimersByTimeAsync(spacing);
     expect(requested).toEqual([]);
     observer.disconnect();
@@ -157,15 +214,25 @@ describe("watch", () => {
     observer.disconnect();
   });
 
-  it("refreshes the panel when the host edits the text of the work", async () => {
+  it("updates the panel in place when the host edits the title of the work", async () => {
     const doc = jwidDocument("jwid-70342415");
-    const observer = watch(doc, "jwid", deps);
+    const opened: string[] = [];
+    const observer = watch(doc, "jwid", {
+      ...deps,
+      open: (url) => {
+        opened.push(url);
+        return {} as Window;
+      },
+    });
     const panel = doc.querySelector(".jasrac-minc-mb")!;
     const text = doc.querySelector(".baseinfo--name")!.firstChild as Text;
     text.data = "ＯＴＨＥＲ";
     await vi.advanceTimersByTimeAsync(RECHECK_DELAY_MS);
-    expect(panel.isConnected).toBe(false);
+    expect(doc.querySelector(".jasrac-minc-mb") === panel).toBe(true);
     expect(doc.querySelectorAll(".jasrac-minc-mb").length).toBe(1);
+    expect(panel.querySelector(".jasrac-minc-mb-summary")!.textContent).toContain("OTHER");
+    panel.querySelector<HTMLButtonElement>(".jasrac-minc-mb-create")!.click();
+    expect(new URL(opened[0]).searchParams.get("edit-work.name")).toBe("OTHER");
     observer.disconnect();
   });
 
@@ -190,7 +257,7 @@ describe("watch", () => {
     panel.querySelector(".jasrac-minc-mb-picker")!.appendChild(doc.createElement("label"));
     await flush();
     expect(vi.getTimerCount()).toBe(0);
-    expect(doc.querySelector(".jasrac-minc-mb")).toBe(panel);
+    expect(doc.querySelector(".jasrac-minc-mb") === panel).toBe(true);
     observer.disconnect();
   });
 

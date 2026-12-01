@@ -47,15 +47,25 @@ interface State {
 
 const PANEL_STYLE = "margin:8px 0;padding:8px;border:1px solid #999;background:#f7f7ff;color:#000;font-size:13px;line-height:1.5";
 
+export interface Panel {
+  element: HTMLElement;
+  /**
+   * Shows a new reading of the same work (same codes and ISWC), for example after the host loaded the
+   * credits. The relationships, the summary and the diff are worked out again; the selected
+   * MusicBrainz work, the search results and the loaded work are kept.
+   */
+  update: (info: WorkInfo) => void;
+}
+
 /**
  * Builds the panel and puts it on the page. Aborting `dispose` retires the panel: its running or
  * queued lookup or search is aborted, so it gives up its place in the request queue, and it starts no new one.
  */
-export function enhancePage(doc: Document, info: WorkInfo, deps: UiDeps, dispose?: AbortSignal): HTMLElement {
-  const { rels, skipped } = mapCredits(info.credits);
+export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, dispose?: AbortSignal): Panel {
+  let info = initial;
   const state: State = {
-    seeds: rels,
-    skipped,
+    seeds: [],
+    skipped: [],
     kind: workKind(info.credits),
     hits: [],
     target: null,
@@ -74,30 +84,39 @@ export function enhancePage(doc: Document, info: WorkInfo, deps: UiDeps, dispose
   heading.style.fontWeight = "bold";
 
   const summary = el(doc, "div", "summary");
-  const ids = [info.jasracCode && `JASRAC ${info.jasracCode}`, info.nextoneCode && `NexTone ${info.nextoneCode}`, info.iswc && `ISWC ${info.iswc}`]
-    .filter((s): s is string => !!s)
-    .join(" / ");
-  summary.textContent = `${displayTitle(info.title)}${ids ? ` (${ids})` : ""} — ${state.kind}`;
-
   const relsTable = el(doc, "table", "rels");
   const thead = el(doc, "thead");
   const hr = el(doc, "tr");
   for (const h of ["Relationship", "Target", "From"]) hr.appendChild(el(doc, "th", "", h));
   thead.appendChild(hr);
   const tbody = el(doc, "tbody");
-  for (const r of state.seeds) {
-    const tr = el(doc, "tr");
-    tr.appendChild(el(doc, "td", "", r.label));
-    tr.appendChild(el(doc, "td", "", r.target));
-    tr.appendChild(el(doc, "td", "", r.from.map((c) => `${c.source} ${c.role} ${c.name}`).join(", ")));
-    tbody.appendChild(tr);
-  }
   relsTable.append(thead, tbody);
-
   const skippedLine = el(doc, "div", "skipped");
-  if (state.skipped.length > 0) {
-    skippedLine.textContent = `Skipped: ${state.skipped.map((s) => `${s.credit.role} ${s.credit.name} (${s.reason})`).join("; ")}`;
-  }
+
+  /** Works out the relationships from the credits of `info` and shows them with the summary. */
+  const renderInfo = () => {
+    const { rels, skipped } = mapCredits(info.credits);
+    state.seeds = rels;
+    state.skipped = skipped;
+    state.kind = workKind(info.credits);
+    const ids = [info.jasracCode && `JASRAC ${info.jasracCode}`, info.nextoneCode && `NexTone ${info.nextoneCode}`, info.iswc && `ISWC ${info.iswc}`]
+      .filter((s): s is string => !!s)
+      .join(" / ");
+    summary.textContent = `${displayTitle(info.title)}${ids ? ` (${ids})` : ""} — ${state.kind}`;
+    tbody.textContent = "";
+    for (const r of state.seeds) {
+      const tr = el(doc, "tr");
+      tr.appendChild(el(doc, "td", "", r.label));
+      tr.appendChild(el(doc, "td", "", r.target));
+      tr.appendChild(el(doc, "td", "", r.from.map((c) => `${c.source} ${c.role} ${c.name}`).join(", ")));
+      tbody.appendChild(tr);
+    }
+    skippedLine.textContent =
+      state.skipped.length > 0
+        ? `Skipped: ${state.skipped.map((s) => `${s.credit.role} ${s.credit.name} (${s.reason})`).join("; ")}`
+        : "";
+  };
+  renderInfo();
 
   const targetRow = el(doc, "div", "target");
   const refLabel = el(doc, "label", "ref-label", "MusicBrainz work ");
@@ -370,5 +389,12 @@ export function enhancePage(doc: Document, info: WorkInfo, deps: UiDeps, dispose
     else doc.body.prepend(panel);
   }
 
-  return panel;
+  const updateInfo = (next: WorkInfo) => {
+    info = next;
+    renderInfo();
+    if (state.work) state.diff = diffWork(info, state.seeds, state.kind, state.work);
+    renderDiff();
+  };
+
+  return { element: panel, update: updateInfo };
 }

@@ -34,17 +34,17 @@ const q = <T extends Element>(root: ParentNode, cls: string) => root.querySelect
 describe("enhancePage", () => {
   it("places the panel after .baseinfo on J-WID and before #jasrac-area on minc", () => {
     const jw = jwidDocument("jwid-70342415");
-    const panel = enhancePage(jw, parseJwid(jw)!, deps().d);
+    const panel = enhancePage(jw, parseJwid(jw)!, deps().d).element;
     expect(panel.classList.contains(MARKER)).toBe(true);
     expect(jw.querySelector(".baseinfo")!.nextElementSibling).toBe(panel);
     const mc = mincDocument("minc-70342415");
-    const panel2 = enhancePage(mc, parseMinc(mc)!, deps().d);
+    const panel2 = enhancePage(mc, parseMinc(mc)!, deps().d).element;
     expect(mc.querySelector("#jasrac-area")!.previousElementSibling).toBe(panel2);
   });
 
   it("labels the target field and makes the message a polite status region", () => {
     const doc = jwidDocument("jwid-70342415");
-    const panel = enhancePage(doc, parseJwid(doc)!, deps().d);
+    const panel = enhancePage(doc, parseJwid(doc)!, deps().d).element;
     const ref = q<HTMLInputElement>(panel, "ref");
     expect(ref.labels?.length).toBe(1);
     expect(ref.labels![0].textContent).toContain("MusicBrainz work");
@@ -57,7 +57,7 @@ describe("enhancePage", () => {
     const doc = jwidDocument("jwid-70342415");
     const info = parseJwid(doc)!;
     info.credits.push({ source: "JASRAC", name: "誰か", role: "演奏", trust: null, society: null, note: null });
-    const panel = enhancePage(doc, info, deps().d);
+    const panel = enhancePage(doc, info, deps().d).element;
     expect(q(panel, "summary").textContent).toContain("YOUTHFUL");
     expect(q(panel, "summary").textContent).toContain("703-4241-5");
     expect(q(panel, "summary").textContent).toContain("T-102.054.195-9");
@@ -81,7 +81,7 @@ describe("enhancePage", () => {
         return [lemonHit()];
       },
     });
-    const panel = enhancePage(doc, parseJwid(doc)!, d);
+    const panel = enhancePage(doc, parseJwid(doc)!, d).element;
     await settle();
     expect(calls).toEqual([]);
     expect(q(panel, "status").textContent).toBe("");
@@ -106,7 +106,7 @@ describe("enhancePage", () => {
 
   it("reports no ISWC hit, clears a pasted target on click, and hides the button when the work has no ISWC", async () => {
     const doc = jwidDocument("jwid-70342415");
-    const panel = enhancePage(doc, parseJwid(doc)!, deps().d);
+    const panel = enhancePage(doc, parseJwid(doc)!, deps().d).element;
     const ref = q<HTMLInputElement>(panel, "ref");
     ref.value = LEMON;
     ref.dispatchEvent(new doc.defaultView!.Event("input"));
@@ -118,7 +118,7 @@ describe("enhancePage", () => {
     expect(q<HTMLButtonElement>(panel, "update").disabled).toBe(true);
     expect(q(panel, "status").textContent).toBe("No work with this ISWC");
     const doc2 = jwidDocument("jwid-15233952");
-    const panel2 = enhancePage(doc2, parseJwid(doc2)!, deps().d);
+    const panel2 = enhancePage(doc2, parseJwid(doc2)!, deps().d).element;
     expect(panel2.querySelector(".jasrac-minc-mb-search-iswc")).toBeNull();
     expect(q(panel2, "status").textContent).toBe("");
   });
@@ -134,7 +134,7 @@ describe("enhancePage", () => {
         return new Promise<WorkHit[]>((r) => (resolve = r));
       },
     });
-    const panel = enhancePage(doc, parseJwid(doc)!, d);
+    const panel = enhancePage(doc, parseJwid(doc)!, d).element;
     q<HTMLButtonElement>(panel, "search").click();
     q<HTMLButtonElement>(panel, "search").click();
     expect(calls).toBe(1);
@@ -151,7 +151,7 @@ describe("enhancePage", () => {
   it("clears a selected target when a title search starts", async () => {
     const doc = jwidDocument("jwid-70342415");
     const { d } = deps({ searchByIswc: async () => [lemonHit()], searchByTitle: async () => [lemonHit()] });
-    const panel = enhancePage(doc, parseJwid(doc)!, d);
+    const panel = enhancePage(doc, parseJwid(doc)!, d).element;
     q<HTMLButtonElement>(panel, "search-iswc").click();
     await settle();
     expect(q<HTMLButtonElement>(panel, "update").disabled).toBe(false);
@@ -172,7 +172,7 @@ describe("enhancePage", () => {
         return lemonWork();
       },
     });
-    const panel = enhancePage(doc, parseJwid(doc)!, d);
+    const panel = enhancePage(doc, parseJwid(doc)!, d).element;
     q<HTMLButtonElement>(panel, "search-iswc").click();
     await settle();
     const input = q<HTMLInputElement>(panel, "ref");
@@ -195,7 +195,7 @@ describe("enhancePage", () => {
     info.jasracCode = "720-5540-5";
     info.credits = [];
     const { d } = deps({ searchByIswc: async () => [lemonHit()] });
-    const panel = enhancePage(doc, info, d);
+    const panel = enhancePage(doc, info, d).element;
     q<HTMLButtonElement>(panel, "search-iswc").click();
     await settle();
     expect(q(panel, "diff").textContent).toBe("Nothing to add");
@@ -211,7 +211,7 @@ describe("enhancePage", () => {
         throw fail;
       },
     });
-    const panel = enhancePage(doc, parseJwid(doc)!, d);
+    const panel = enhancePage(doc, parseJwid(doc)!, d).element;
     q<HTMLButtonElement>(panel, "search-iswc").click();
     await settle();
     expect(q(panel, "status").textContent).toBe("Work not found");
@@ -239,7 +239,7 @@ describe("enhancePage", () => {
       searchByIswc: async () => [lemonHit()],
       lookupWork: () => new Promise<MbWork>((r) => pending.push(r)),
     });
-    const panel = enhancePage(doc, parseJwid(doc)!, d);
+    const panel = enhancePage(doc, parseJwid(doc)!, d).element;
     q<HTMLButtonElement>(panel, "search-iswc").click();
     await settle();
     const input = q<HTMLInputElement>(panel, "ref");
@@ -265,7 +265,7 @@ describe("enhancePage", () => {
     }) as typeof fetch;
     const queue = createRequestQueue({ gap: 1000, sleep: async () => {} });
     const { d } = deps({ lookupWork: (mbid, signal) => lookupWork(mbid, { fetchFn, queue, signal }) });
-    const panel = enhancePage(doc, parseJwid(doc)!, d);
+    const panel = enhancePage(doc, parseJwid(doc)!, d).element;
     const input = q<HTMLInputElement>(panel, "ref");
     for (const id of ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", LEMON]) {
       input.value = id;
@@ -290,7 +290,7 @@ describe("enhancePage", () => {
     }) as typeof fetch;
     const queue = createRequestQueue({ gap: 0 });
     const { d } = deps({ lookupWork: (mbid, signal) => lookupWork(mbid, { fetchFn, queue, signal }) });
-    const panel = enhancePage(doc, parseJwid(doc)!, d);
+    const panel = enhancePage(doc, parseJwid(doc)!, d).element;
     const input = q<HTMLInputElement>(panel, "ref");
     const Event = (doc.defaultView as Window & typeof globalThis).Event;
     input.value = LEMON;
@@ -316,7 +316,7 @@ describe("enhancePage", () => {
     const queue = createRequestQueue({ gap: 0 });
     const { d } = deps({ lookupWork: (mbid, signal) => lookupWork(mbid, { fetchFn, queue, signal }) });
     const dispose = new AbortController();
-    const panel = enhancePage(doc, parseJwid(doc)!, d, dispose.signal);
+    const panel = enhancePage(doc, parseJwid(doc)!, d, dispose.signal).element;
     const input = q<HTMLInputElement>(panel, "ref");
     input.value = LEMON;
     input.dispatchEvent(new (doc.defaultView as Window & typeof globalThis).Event("input"));
@@ -337,7 +337,7 @@ describe("enhancePage", () => {
         return lemonWork();
       },
     });
-    const panel = enhancePage(doc, parseJwid(doc)!, d);
+    const panel = enhancePage(doc, parseJwid(doc)!, d).element;
     q<HTMLButtonElement>(panel, "search-iswc").click();
     panel.remove();
     pending[0]([lemonHit()]);
@@ -375,7 +375,7 @@ describe("enhancePage", () => {
     const { queue, release } = await heldQueue();
     const { d } = deps({ searchByTitle: (title, signal) => searchByTitle(title, { fetchFn, queue, signal }) });
     const dispose = new AbortController();
-    const panel = enhancePage(doc, parseJwid(doc)!, d, dispose.signal);
+    const panel = enhancePage(doc, parseJwid(doc)!, d, dispose.signal).element;
     q<HTMLButtonElement>(panel, "search").click();
     await settle();
     panel.remove();
@@ -395,7 +395,7 @@ describe("enhancePage", () => {
         return new Promise<WorkHit[]>(() => {});
       },
     });
-    const panel = enhancePage(doc, parseJwid(doc)!, d);
+    const panel = enhancePage(doc, parseJwid(doc)!, d).element;
     q<HTMLButtonElement>(panel, "search").click();
     expect(signals.length).toBe(1);
     const input = q<HTMLInputElement>(panel, "ref");
@@ -410,7 +410,7 @@ describe("enhancePage", () => {
   it("creates with a seeded URL and shows a link when the popup is blocked", () => {
     const doc = mincDocument("minc-25707965-N00913658");
     const { d, opened } = deps({ open: () => null });
-    const panel = enhancePage(doc, parseMinc(doc)!, d);
+    const panel = enhancePage(doc, parseMinc(doc)!, d).element;
     q<HTMLButtonElement>(panel, "create").click();
     expect(opened.length).toBe(0);
     const link = q(panel, "notice").querySelector("a")!;
@@ -425,7 +425,7 @@ describe("enhancePage", () => {
     const info = parseJwid(doc)!;
     info.artists = Array.from({ length: 10 }, (_, i) => `名前${i}`.repeat(300));
     const { d, opened } = deps();
-    const panel = enhancePage(doc, info, d);
+    const panel = enhancePage(doc, info, d).element;
     q<HTMLButtonElement>(panel, "create").click();
     expect(opened[0].length).toBeLessThanOrEqual(8000);
     expect(q(panel, "notice").textContent).toBe("Edit note shortened: artists");
@@ -443,7 +443,7 @@ describe("enhancePage", () => {
       note: null,
     }));
     const { d, opened } = deps();
-    const panel = enhancePage(doc, info, d);
+    const panel = enhancePage(doc, info, d).element;
     q<HTMLButtonElement>(panel, "create").click();
     expect(opened).toEqual([]);
     const text = q(panel, "notice").textContent!;
@@ -461,7 +461,7 @@ describe("enhancePage", () => {
       { source: "JASRAC", name: "ホリプロ", role: "出版者", trust: null, society: null, note: null },
     ];
     const { d, opened } = deps({ searchByIswc: async () => [lemonHit()] });
-    const panel = enhancePage(doc, info, d);
+    const panel = enhancePage(doc, info, d).element;
     q<HTMLButtonElement>(panel, "search-iswc").click();
     await settle();
     const items = Array.from(q(panel, "mismatch").querySelectorAll("li")).map((li) => li.textContent);
