@@ -74,18 +74,25 @@ function parseDisc(wrapper: Element, position: number): MincDisc | null {
 export function parseProductModal(modalBody: Element): MincRelease | null {
   const detail = modalBody.querySelector(DETAIL);
   if (!detail) return null;
+  // The script's own panel sits inside .detail_data; leave its text out of the header.
+  const header = textOutside(detail, PANEL);
+  const discCount = toInt(matchGroup(header, /セット数：\s*(\d+)/));
+
+  // A disc's position is the place of its wrapper. Thus a disc whose track table is gone (for example
+  // while MINC reloads it) does not move the discs after it to a lower position.
   const wrappers = Array.from(modalBody.querySelectorAll(DISC));
   const discs: MincDisc[] = [];
-  for (const w of wrappers) {
-    const d = parseDisc(w, discs.length + 1);
+  const missingDiscs: number[] = [];
+  wrappers.forEach((w, i) => {
+    const d = parseDisc(w, i + 1);
     if (d) discs.push(d);
-  }
+    else missingDiscs.push(i + 1);
+  });
   if (discs.length === 0) return null;
+  for (let p = wrappers.length + 1; discCount !== null && p <= discCount; p += 1) missingDiscs.push(p);
 
   const modal = modalBody.closest(MODAL) ?? modalBody.parentElement;
   const title = text(modal?.querySelector(MODAL_TITLE) ?? null);
-  // The script's own panel sits inside .detail_data; leave its text out of the header.
-  const header = textOutside(detail, PANEL);
 
   const catalogNumber = matchGroup(header, /品番：\s*(.+?)\s*(?:発売日|税抜価格|ジャンル|POS|$)/) ?? "";
   const barcodeRaw = matchGroup(header, /POS：\s*(\d*)/);
@@ -95,8 +102,9 @@ export function parseProductModal(modalBody: Element): MincRelease | null {
     title,
     catalogNumber,
     barcode,
-    discCount: toInt(matchGroup(header, /セット数：\s*(\d+)/)),
+    discCount,
     trackCount: toInt(matchGroup(header, /収録曲数：\s*(\d+)/)),
     discs,
+    missingDiscs,
   };
 }

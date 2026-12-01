@@ -48,15 +48,16 @@ const panels = new WeakMap<Element, Panel>();
 /**
  * Adds the panel to a product modal body. It skips a body that already holds a panel built from the same
  * MINC data (product and every track), so a body whose contents MINC replaces, that now shows another
- * product, or whose track cells changed gets a fresh panel. When MINC removes the track data (for example
- * while it reloads the modal), the existing panel is disabled until the data comes back.
+ * product, or whose track cells changed gets a fresh panel. When MINC removes the track data of any disc
+ * (for example while it reloads the modal), the existing panel is disabled until the data comes back.
  */
 export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
   const release = parseProductModal(body);
   const detail = body.querySelector(DETAIL);
   const existing = body.querySelector<HTMLElement>(PANEL);
   const old = existing ? panels.get(existing) : undefined;
-  if (!release || !detail) {
+  // A missing disc means a partial reload. A panel built from it could export ISRCs to the wrong medium.
+  if (!release || !detail || release.missingDiscs.length > 0) {
     old?.disable();
     return false;
   }

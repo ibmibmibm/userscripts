@@ -408,16 +408,20 @@ via MINC ISRC to MusicBrainz v${version}`;
   function parseProductModal(modalBody) {
     const detail = modalBody.querySelector(DETAIL);
     if (!detail) return null;
+    const header = textOutside(detail, PANEL);
+    const discCount = toInt(matchGroup(header, /セット数：\s*(\d+)/));
     const wrappers = Array.from(modalBody.querySelectorAll(DISC));
     const discs = [];
-    for (const w of wrappers) {
-      const d = parseDisc(w, discs.length + 1);
+    const missingDiscs = [];
+    wrappers.forEach((w, i) => {
+      const d = parseDisc(w, i + 1);
       if (d) discs.push(d);
-    }
+      else missingDiscs.push(i + 1);
+    });
     if (discs.length === 0) return null;
+    for (let p = wrappers.length + 1; discCount !== null && p <= discCount; p += 1) missingDiscs.push(p);
     const modal = modalBody.closest(MODAL) ?? modalBody.parentElement;
     const title = text(modal?.querySelector(MODAL_TITLE) ?? null);
-    const header = textOutside(detail, PANEL);
     const catalogNumber = matchGroup(header, /品番：\s*(.+?)\s*(?:発売日|税抜価格|ジャンル|POS|$)/) ?? "";
     const barcodeRaw = matchGroup(header, /POS：\s*(\d*)/);
     const barcode = barcodeRaw && barcodeRaw.length > 0 ? barcodeRaw : null;
@@ -425,9 +429,10 @@ via MINC ISRC to MusicBrainz v${version}`;
       title,
       catalogNumber,
       barcode,
-      discCount: toInt(matchGroup(header, /セット数：\s*(\d+)/)),
+      discCount,
       trackCount: toInt(matchGroup(header, /収録曲数：\s*(\d+)/)),
-      discs
+      discs,
+      missingDiscs
     };
   }
 
@@ -447,7 +452,7 @@ via MINC ISRC to MusicBrainz v${version}`;
     const detail = body.querySelector(DETAIL);
     const existing = body.querySelector(PANEL);
     const old = existing ? panels.get(existing) : void 0;
-    if (!release || !detail) {
+    if (!release || !detail || release.missingDiscs.length > 0) {
       old?.disable();
       return false;
     }

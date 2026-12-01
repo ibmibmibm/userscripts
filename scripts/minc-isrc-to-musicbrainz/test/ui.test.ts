@@ -266,6 +266,42 @@ describe("enhanceModalBody", () => {
     expect(body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.disabled).toBe(false);
   });
 
+  it("adds no panel while the first disc of a multi-disc release has no track table", () => {
+    const body = loadFixture("two-cd-dvd");
+    body.querySelector("table.cd-detail2-track-list")!.remove();
+    expect(enhanceModalBody(body, deps().d)).toBe(false);
+    expect(body.querySelector(".minc-isrc-mb-ui")).toBeNull();
+  });
+
+  it("disables search and export while one disc's track table is gone, then exports by the right disc", async () => {
+    const body = loadFixture("two-cd-dvd");
+    const { d, opened } = deps();
+    enhanceModalBody(body, d);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-nombid")!.click();
+
+    const table = body.querySelector("table.cd-detail2-track-list")!;
+    const parent = table.parentElement!;
+    table.remove();
+    expect(enhanceModalBody(body, d)).toBe(false);
+    const open = body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!;
+    expect(open.disabled).toBe(true);
+    expect(body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.disabled).toBe(true);
+    open.click();
+    expect(opened).toHaveLength(0);
+
+    parent.appendChild(table);
+    expect(enhanceModalBody(body, d)).toBe(true);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-nombid")!.click();
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!.click();
+    const u = new URL(opened[0]);
+    expect(u.searchParams.get("isrc1-1")).toBe("JPTF02202401");
+    expect(u.searchParams.get("isrc2-1")).toBe("JPTF02202501");
+  });
+
   it("drops a search result that arrives after the panel went stale", async () => {
     const body = loadFixture("single-cd");
     let resolve!: (v: MbReleaseHit[]) => void;

@@ -68,6 +68,24 @@ describe("parseProductModal", () => {
     expect(r.discs[0].tracks.every((t) => t.isrc === null)).toBe(true);
   });
 
+  it("keeps disc positions and lists the missing disc when a disc's track table is gone", () => {
+    const body = loadFixture("two-cd-dvd");
+    body.querySelector("table.cd-detail2-track-list")!.remove();
+    const r = parseProductModal(body)!;
+    expect(r.discs.map((d) => d.position)).toEqual([2, 3]);
+    expect(r.discs[0].tracks[0].isrc).toBe("JPTF02202501");
+    expect(r.missingDiscs).toEqual([1]);
+  });
+
+  it("lists the discs that the set count expects but the page does not show", () => {
+    const body = loadFixture("two-cd-dvd");
+    body.querySelectorAll(".table_wrapper")[2].remove();
+    const r = parseProductModal(body)!;
+    expect(r.discs.map((d) => d.position)).toEqual([1, 2]);
+    expect(r.missingDiscs).toEqual([3]);
+    expect(parseProductModal(loadFixture("two-cd-dvd"))!.missingDiscs).toEqual([]);
+  });
+
   it("returns null when the track table is missing", () => {
     const body = loadFixture("single-cd");
     body.querySelector(".table_wrapper")!.remove();
