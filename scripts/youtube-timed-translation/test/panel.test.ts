@@ -161,6 +161,27 @@ describe("configuration panel", () => {
     expect(doc.activeElement === outside).toBe(true);
   });
 
+  it("closes on Escape when the focus is outside the panel, leaves that focus alone, and stops listening when closed", () => {
+    const { window, doc, panel } = setup();
+    const outside = doc.createElement("input");
+    doc.body.appendChild(outside);
+    panel.toggle(true);
+    outside.focus();
+    outside.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(panel.open).toBe(false);
+    expect(doc.activeElement === outside).toBe(true);
+    // A closed panel does not take the focus on Escape.
+    const other = doc.createElement("input");
+    doc.body.appendChild(other);
+    other.focus();
+    other.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(doc.activeElement === other).toBe(true);
+    panel.toggle(true);
+    panel.destroy();
+    outside.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(panel.open).toBe(true);
+  });
+
   it("leaves the focus alone when a press outside closes the panel", () => {
     const { window, doc, player, panel } = setup();
     panel.toggle(true);

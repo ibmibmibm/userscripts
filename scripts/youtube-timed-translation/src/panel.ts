@@ -234,8 +234,9 @@ function iconButton(doc: Document): HTMLButtonElement {
  * The configuration panel and its button in the player's control bar. Every change applies at
  * once through onChange. The panel stops the key and mouse events, so that typing in it does not
  * reach the player's hotkeys and a click does not pause the video. It is a non-modal dialog: it
- * moves the focus to its first control when it opens and does not keep the focus inside, and
- * Escape closes it and gives the focus back to the element that had it before.
+ * moves the focus to its first control when it opens and does not keep the focus inside. Escape
+ * closes it, also when the focus is outside it, and gives the focus back to the element that had
+ * it before only when the focus was inside.
  */
 export function mountPanel(doc: Document, player: HTMLElement, settings: Settings, onChange: (patch: Partial<Settings>) => void): Panel {
   ensureStyle(doc, `${MARKER}-panel-style`, STYLE);
@@ -253,6 +254,8 @@ export function mountPanel(doc: Document, player: HTMLElement, settings: Setting
     }
     panel.hidden = !open;
     button.setAttribute("aria-expanded", String(open));
+    if (open) doc.addEventListener("keydown", onKeydown, true);
+    else doc.removeEventListener("keydown", onKeydown, true);
     if (opening) {
       // An SVG element can have the focus too; both have focus().
       const active = doc.activeElement as HTMLElement | null;
@@ -269,14 +272,25 @@ export function mountPanel(doc: Document, player: HTMLElement, settings: Setting
     back?.focus();
   }
 
+  /**
+   * Escape closes the open panel wherever the focus is. The listener runs in the capture phase,
+   * because the panel stops its own key events. The focus goes back only when the panel had it.
+   */
+  function onKeydown(e: KeyboardEvent): void {
+    if (e.key !== "Escape") return;
+    if (panel.contains(e.target as Node | null)) {
+      closeToOpener();
+      return;
+    }
+    opener = null;
+    toggle(false);
+  }
+
   panel.className = `${MARKER}-panel`;
   panel.hidden = true;
   panel.setAttribute("role", "dialog");
   panel.setAttribute("aria-label", "Timed translation configuration");
   for (const type of STOPPED_EVENTS) panel.addEventListener(type, (e) => e.stopPropagation());
-  panel.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") closeToOpener();
-  });
 
   const enabled = checkbox(doc, `${MARKER}-enabled`, settings.enabled, (on) => onChange({ enabled: on }));
   const heading = doc.createElement("h2");
@@ -361,6 +375,7 @@ export function mountPanel(doc: Document, player: HTMLElement, settings: Setting
     },
     destroy() {
       doc.removeEventListener("mousedown", outside, true);
+      doc.removeEventListener("keydown", onKeydown, true);
       panel.remove();
       button.remove();
     },

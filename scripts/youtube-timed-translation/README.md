@@ -32,7 +32,8 @@ the first word of the sentence to its last word.
    - Font: the font of the subtitles. Choose "Other…" to type the name of any font installed on your computer.
    - Text size: from 50% to 200% of the normal size. "Reset font" sets the default font and 100%.
 
-   Press Escape or click outside the panel to close it.
+   Press Escape or click outside the panel to close it. Escape works also when the focus is outside the panel. When
+   the focus was inside the panel, it goes back to where it was before the panel opened.
 
 ## How it works
 

@@ -588,6 +588,8 @@
       }
       panel.hidden = !open;
       button.setAttribute("aria-expanded", String(open));
+      if (open) doc.addEventListener("keydown", onKeydown, true);
+      else doc.removeEventListener("keydown", onKeydown, true);
       if (opening) {
         const active = doc.activeElement;
         opener = active && active !== doc.body && !panel.contains(active) ? active : null;
@@ -600,14 +602,20 @@
       opener = null;
       back?.focus();
     }
+    function onKeydown(e) {
+      if (e.key !== "Escape") return;
+      if (panel.contains(e.target)) {
+        closeToOpener();
+        return;
+      }
+      opener = null;
+      toggle(false);
+    }
     panel.className = `${MARKER}-panel`;
     panel.hidden = true;
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-label", "Timed translation configuration");
     for (const type of STOPPED_EVENTS) panel.addEventListener(type, (e) => e.stopPropagation());
-    panel.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") closeToOpener();
-    });
     const enabled = checkbox(doc, `${MARKER}-enabled`, settings.enabled, (on) => onChange({ enabled: on }));
     const heading = doc.createElement("h2");
     heading.textContent = "Timed translation";
@@ -686,6 +694,7 @@
       },
       destroy() {
         doc.removeEventListener("mousedown", outside, true);
+        doc.removeEventListener("keydown", onKeydown, true);
         panel.remove();
         button.remove();
       }
