@@ -10,7 +10,6 @@ export interface MincDisc {
   position: number;
   format: string;
   kind: DiscKind;
-  catalogNumber: string | null;
   tracks: MincTrack[];
 }
 

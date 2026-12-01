@@ -48,15 +48,12 @@ function parseDisc(wrapper: Element, position: number, productTracks: number | n
   if (!table) return null;
 
   let format = "CD";
-  let catalogNumber: string | null = null;
   let countedTracks: number | null = null;
   const diskData = wrapper.querySelector(DISC_DATA);
   if (diskData) {
     const t = text(diskData).normalize("NFKC");
     const f = matchGroup(t, /形態:\s*(.+?)\s*(?:カタログ番号|収録曲数|$)/);
     if (f && f.length > 0) format = f;
-    catalogNumber = matchGroup(t, /カタログ番号:\s*(.+?)\s*(?:収録曲数|収録時間|Discタイトル|$)/);
-    if (catalogNumber === "") catalogNumber = null;
     countedTracks = toInt(matchGroup(t, /収録曲数:\s*(\d+)/));
   } else {
     countedTracks = productTracks;
@@ -83,7 +80,7 @@ function parseDisc(wrapper: Element, position: number, productTracks: number | n
   // as tracks. A count of 0 is not checked: MINC gives 0 for some video discs that list tracks.
   if (countedTracks !== null && countedTracks > 0 && tracks.length < countedTracks) return null;
 
-  return { position, format, kind: discKind(format), catalogNumber, tracks };
+  return { position, format, kind: discKind(format), tracks };
 }
 
 export function parseProductModal(modalBody: Element): MincRelease | null {

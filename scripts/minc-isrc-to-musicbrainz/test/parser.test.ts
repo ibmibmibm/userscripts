@@ -19,7 +19,7 @@ describe("parseProductModal", () => {
     expect(r.discCount).toBe(1);
     expect(r.trackCount).toBe(3);
     expect(r.discs).toHaveLength(1);
-    expect(r.discs[0]).toMatchObject({ position: 1, format: "CD", kind: "audio", catalogNumber: null });
+    expect(r.discs[0]).toMatchObject({ position: 1, format: "CD", kind: "audio" });
     expect(r.discs[0].tracks).toEqual([
       { position: 1, title: "YOUTHFUL", isrc: "JPVP01106901" },
       { position: 2, title: "YOUTHFUL ～from Studio Yamato～", isrc: "JPVP01106902" },
@@ -27,17 +27,20 @@ describe("parseProductModal", () => {
     ]);
   });
 
-  it("parses 2CD+DVD with formats, catalog numbers, and a null ISRC on the DVD", () => {
+  it("parses 2CD+DVD with formats and a null ISRC on the DVD", () => {
     const r = parseProductModal(loadFixture("two-cd-dvd"))!;
     expect(r.catalogNumber).toBe("TFCC-86851/3");
     expect(r.barcode).toBe("4988061868516");
     expect(r.discCount).toBe(3);
     expect(r.trackCount).toBe(27);
-    expect(r.discs.map((d) => [d.position, d.format, d.kind, d.catalogNumber, d.tracks.length])).toEqual([
-      [1, "CD12cm", "audio", "TFCC 86851", 14],
-      [2, "CD12cm", "audio", "TFCC 86852", 13],
-      [3, "DVD12cm", "video", "TFCC 86853", 1],
+    expect(r.discs.map((d) => [d.position, d.format, d.kind, d.tracks.length])).toEqual([
+      [1, "CD12cm", "audio", 14],
+      [2, "CD12cm", "audio", 13],
+      [3, "DVD12cm", "video", 1],
     ]);
+    // Nothing reads a disc's own catalog number, so the parsed data, which decides when the panel is
+    // rebuilt, leaves it out.
+    expect(r.discs.every((d) => Object.keys(d).join() === "position,format,kind,tracks")).toBe(true);
     expect(r.discs[2].tracks[0].isrc).toBeNull();
     expect(r.discs[2].tracks[0].title).toBe("『Mr.Children -THEN-』 TALK ＆ DOCUMENTARY");
   });
