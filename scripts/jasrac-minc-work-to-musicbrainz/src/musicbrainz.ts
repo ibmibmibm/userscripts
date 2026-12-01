@@ -106,8 +106,35 @@ export async function searchByTitle(title: string, opts: MbOptions = {}): Promis
   return search(titleQuery(title), opts);
 }
 
+/**
+ * Throws unless `json` is the work `mbid` with lists that the edit positions can be taken from.
+ *
+ * The edit URL adds an ISWC at position iswcs.length and attributes from position attributes.length, so a list
+ * that toMbWork would shorten or replace with an empty one would make the edit overwrite existing values. A work
+ * lookup always sends both lists, as empty arrays when the work has none (checked against musicbrainz.org with
+ * inc=artist-rels+label-rels), so a missing list is malformed too: an empty work only has empty arrays. A list is
+ * readable when it is an array whose members toMbWork keeps all of: strings for iswcs, objects for attributes.
+ * The other lists set no position and stay lenient.
+ */
+function checkWork(json: unknown, mbid: string): void {
+  const id = isJson(json) ? str(json.id) : null;
+  if (id === null) throw new Error("MusicBrainz returned no work for this MBID");
+  if (id.toLowerCase() !== mbid.toLowerCase()) throw new Error(`MusicBrainz returned another work (${id})`);
+  const j = json as Json;
+  const readable: [string, (v: unknown) => boolean][] = [
+    ["iswcs", (v) => typeof v === "string"],
+    ["attributes", isJson],
+  ];
+  for (const [field, member] of readable) {
+    const list = j[field];
+    if (!Array.isArray(list) || !list.every(member)) throw new Error(`MusicBrainz returned an unreadable ${field} list`);
+  }
+}
+
 export async function lookupWork(mbid: string, opts: MbOptions = {}): Promise<MbWork> {
-  return toMbWork(await request(`work/${mbid}?fmt=json&inc=artist-rels+label-rels`, opts));
+  const json = await request(`work/${mbid}?fmt=json&inc=artist-rels+label-rels`, opts);
+  checkWork(json, mbid);
+  return toMbWork(json);
 }
 
 /**

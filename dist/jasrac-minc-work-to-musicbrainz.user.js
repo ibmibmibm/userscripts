@@ -231,8 +231,24 @@
   async function searchByTitle(title, opts = {}) {
     return search(titleQuery(title), opts);
   }
+  function checkWork(json, mbid) {
+    const id = isJson(json) ? str(json.id) : null;
+    if (id === null) throw new Error("MusicBrainz returned no work for this MBID");
+    if (id.toLowerCase() !== mbid.toLowerCase()) throw new Error(`MusicBrainz returned another work (${id})`);
+    const j = json;
+    const readable = [
+      ["iswcs", (v) => typeof v === "string"],
+      ["attributes", isJson]
+    ];
+    for (const [field, member] of readable) {
+      const list = j[field];
+      if (!Array.isArray(list) || !list.every(member)) throw new Error(`MusicBrainz returned an unreadable ${field} list`);
+    }
+  }
   async function lookupWork(mbid, opts = {}) {
-    return toMbWork(await request(`work/${mbid}?fmt=json&inc=artist-rels+label-rels`, opts));
+    const json = await request(`work/${mbid}?fmt=json&inc=artist-rels+label-rels`, opts);
+    checkWork(json, mbid);
+    return toMbWork(json);
   }
   function parseWorkRef(text) {
     const t = text.trim();

@@ -289,6 +289,31 @@ describe("enhancePage", () => {
     expect(q<HTMLButtonElement>(panel, "update").textContent).toBe('Update "FRESH"');
   });
 
+  it("keeps Update disabled and shows the error when MusicBrainz returns no usable work", async () => {
+    const lemon = mbJson("mb-work-lookup") as Record<string, unknown>;
+    const bodies: [unknown, string][] = [
+      [{}, "MusicBrainz returned no work for this MBID"],
+      [{ ...lemon, id: "11111111-1111-4111-8111-111111111111" }, "MusicBrainz returned another work"],
+      [{ ...lemon, attributes: [null, ...(lemon.attributes as unknown[])] }, "MusicBrainz returned an unreadable attributes list"],
+    ];
+    for (const [body, message] of bodies) {
+      const doc = jwidDocument("jwid-70342415");
+      const fetchFn = (async () => ({ ok: true, status: 200, json: async () => body }) as Response) as typeof fetch;
+      const queue = createRequestQueue({ gap: 0 });
+      const { d, opened } = deps({ lookupWork: (mbid, signal) => lookupWork(mbid, { fetchFn, queue, signal }) });
+      const panel = enhancePage(doc, parseJwid(doc)!, d).element;
+      const input = q<HTMLInputElement>(panel, "ref");
+      input.value = LEMON;
+      input.dispatchEvent(new (doc.defaultView as Window & typeof globalThis).Event("input"));
+      await settle();
+      expect(q(panel, "status").textContent).toContain(message);
+      const update = q<HTMLButtonElement>(panel, "update");
+      expect(update.disabled).toBe(true);
+      update.click();
+      expect(opened).toEqual([]);
+    }
+  });
+
   it("sends a request only for the newest of several fast target changes", async () => {
     const doc = jwidDocument("jwid-70342415");
     const requested: string[] = [];

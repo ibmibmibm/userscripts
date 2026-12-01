@@ -167,6 +167,38 @@ describe("lookupWork", () => {
     await expect(lookupWork(LEMON, { fetchFn: fakeFetch([{ status: 404 }]).fetchFn, sleep: noSleep, queue: noWait })).rejects.toBeInstanceOf(MbNotFound);
     await expect(lookupWork(LEMON, { fetchFn: fakeFetch([{ status: 500 }]).fetchFn, sleep: noSleep, queue: noWait })).rejects.toThrow("MusicBrainz responded with HTTP 500");
   });
+
+  /** lookupWork of LEMON whose HTTP 200 body is `body`. */
+  const lookupBody = (body: unknown) => lookupWork(LEMON, { fetchFn: fakeFetch([{ status: 200, body }]).fetchFn, sleep: noSleep, queue: noWait });
+  const lemonJson = () => mbJson("mb-work-lookup") as Record<string, unknown>;
+
+  it("rejects a response without a work id or with another id", async () => {
+    await expect(lookupBody({})).rejects.toThrow("MusicBrainz returned no work for this MBID");
+    await expect(lookupBody(null)).rejects.toThrow("MusicBrainz returned no work for this MBID");
+    await expect(lookupBody({ ...lemonJson(), id: undefined })).rejects.toThrow("MusicBrainz returned no work for this MBID");
+    await expect(lookupBody({ ...lemonJson(), id: "11111111-1111-4111-8111-111111111111" })).rejects.toThrow(
+      "MusicBrainz returned another work (11111111-1111-4111-8111-111111111111)",
+    );
+  });
+
+  it("rejects a work whose ISWC or attribute list is missing, not an array, or has a member it cannot read", async () => {
+    for (const field of ["attributes", "iswcs"]) {
+      const msg = `MusicBrainz returned an unreadable ${field} list`;
+      await expect(lookupBody({ ...lemonJson(), [field]: undefined })).rejects.toThrow(msg);
+      await expect(lookupBody({ ...lemonJson(), [field]: {} })).rejects.toThrow(msg);
+      await expect(lookupBody({ ...lemonJson(), [field]: [null] })).rejects.toThrow(msg);
+    }
+    await expect(lookupBody({ ...lemonJson(), attributes: [{ type: "JASRAC ID", value: "1" }, "x"] })).rejects.toThrow(
+      "MusicBrainz returned an unreadable attributes list",
+    );
+    await expect(lookupBody({ ...lemonJson(), iswcs: ["T-924.390.287-6", 1] })).rejects.toThrow("MusicBrainz returned an unreadable iswcs list");
+  });
+
+  it("accepts empty ISWC and attribute lists", async () => {
+    const w = await lookupBody({ ...lemonJson(), attributes: [], iswcs: [] });
+    expect(w.attributes).toEqual([]);
+    expect(w.iswcs).toEqual([]);
+  });
 });
 
 describe("parseWorkRef", () => {
@@ -218,7 +250,7 @@ describe("request spacing", () => {
   it("spaces successive requests by at least the spacing", async () => {
     const queue = createRequestQueue();
     const body = mbJson("mb-work-search-title");
-    const { fetchFn, starts } = timedFetch([{ status: 200, body }, { status: 200, body }, { status: 200, body }]);
+    const { fetchFn, starts } = timedFetch([{ status: 200, body }, { status: 200, body }, { status: 200, body: mbJson("mb-work-lookup") }]);
     const t0 = Date.now();
     const all = Promise.all([
       searchByTitle("Lemon", { fetchFn, queue }),
@@ -285,7 +317,7 @@ describe("obsolete requests", () => {
     const queue = createRequestQueue();
     const body = mbJson("mb-work-lookup");
     const starts: number[] = [];
-    const fake = fakeFetch([{ status: 200, body }, { status: 200, body }]);
+    const fake = fakeFetch([{ status: 200, body }, { status: 200, body: { ...(body as object), id: "22222222-2222-4222-8222-222222222222" } }]);
     const fetchFn = ((input: RequestInfo | URL) => {
       starts.push(Date.now());
       return fake.fetchFn(input);
