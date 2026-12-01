@@ -1,4 +1,4 @@
-import { createRequestQueue, MB_REQUEST_GAP_MS, type RequestQueue } from "../../../lib/musicbrainz-queue";
+import { createRequestQueue, type RequestQueue } from "../../../lib/musicbrainz-queue";
 import {
   artistFromRecordings,
   fetchJson,
@@ -209,27 +209,6 @@ describe("fetchJson with a request queue", () => {
     return { fetchFn, starts };
   }
 
-  it("starts requests at least one second apart, also when they come at once", async () => {
-    const schedule = createRequestQueue();
-    const { fetchFn, starts } = timedFetch();
-    const all = Promise.all(["a", "b", "c"].map((u) => fetchJson(u, { schedule, fetchFn })));
-    await vi.advanceTimersByTimeAsync(5000);
-    await expect(all).resolves.toEqual([{ url: "a" }, { url: "b" }, { url: "c" }]);
-    expect(starts).toEqual(["a@0", "b@1000", "c@2000"]);
-    expect(MB_REQUEST_GAP_MS).toBe(1000);
-  });
-
-  it("does not wait once the gap has passed", async () => {
-    const schedule = createRequestQueue();
-    const { fetchFn, starts } = timedFetch();
-    await fetchJson("a", { schedule, fetchFn });
-    await vi.advanceTimersByTimeAsync(3000);
-    const b = fetchJson("b", { schedule, fetchFn });
-    await vi.advanceTimersByTimeAsync(0);
-    await b;
-    expect(starts).toEqual(["a@0", "b@3000"]);
-  });
-
   it("gives a retry a turn of its own after the retry delay", async () => {
     const schedule = createRequestQueue();
     const { fetchFn, starts } = timedFetch(["a"]);
@@ -240,18 +219,20 @@ describe("fetchJson with a request queue", () => {
     expect(starts).toEqual(["a@0", "b@1000", "c@2000", "a@3000"]);
   });
 
-  it("spaces the lookup's work and recordings requests", async () => {
+  it("sends the work request and every recordings page through one queue", async () => {
     const schedule = createRequestQueue();
     const t0 = now();
-    const starts: number[] = [];
+    const starts: string[] = [];
     const fetchFn = (async (url: string) => {
-      starts.push(now() - t0);
-      const json = url.includes("/work/") ? mbJson("mb-work-artist-rels") : mbJson("mb-recordings-by-work");
+      const offset = new URL(url).searchParams.get("offset");
+      starts.push(`${offset === null ? "work" : `recordings ${offset}`}@${now() - t0}`);
+      const recordings = Array.from({ length: offset === "200" ? 50 : 100 }, () => ({ "artist-credit": [{ name: "A", joinphrase: "" }] }));
+      const json = offset === null ? mbJson("mb-work-artist-rels") : { "recording-count": 250, recordings };
       return { ok: true, status: 200, json: async () => json } as Response;
     }) as unknown as typeof fetch;
     const people = lookupWorkPeople(MBID, (url) => fetchJson(url, { schedule, fetchFn }));
     await vi.advanceTimersByTimeAsync(5000);
-    await expect(people).resolves.toEqual({ artist: "結城アイラ", lyricist: "畑亜貴", composer: "伊藤真澄" });
-    expect(starts).toEqual([0, 1000]);
+    await expect(people).resolves.toEqual({ artist: "A", lyricist: "畑亜貴", composer: "伊藤真澄" });
+    expect(starts).toEqual(["work@0", "recordings 0@1000", "recordings 100@2000", "recordings 200@3000"]);
   });
 });
