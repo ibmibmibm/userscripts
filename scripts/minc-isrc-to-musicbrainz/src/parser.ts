@@ -10,6 +10,19 @@ function text(el: Element | null | undefined): string {
   return (el?.textContent ?? "").replace(/\s+/g, " ").trim();
 }
 
+/** Like text(), but skips the subtrees of elements that match `skip`, without copying the element. */
+function textOutside(root: Element, skip: string): string {
+  const parts: string[] = [];
+  const walk = (node: Node): void => {
+    for (const child of Array.from(node.childNodes)) {
+      if (child.nodeType === 3) parts.push((child as Text).data);
+      else if (child.nodeType === 1 && !(child as Element).matches(skip)) walk(child);
+    }
+  };
+  walk(root);
+  return parts.join("").replace(/\s+/g, " ").trim();
+}
+
 function matchGroup(src: string, re: RegExp): string | null {
   const m = src.match(re);
   return m && m[1] !== undefined ? m[1] : null;
@@ -71,9 +84,7 @@ export function parseProductModal(modalBody: Element): MincRelease | null {
   const modal = modalBody.closest(".modal") ?? modalBody.parentElement;
   const title = text(modal?.querySelector(".modal-title") ?? null);
   // The script's own panel sits inside .detail_data; leave its text out of the header.
-  const clean = detail.cloneNode(true) as Element;
-  for (const ui of Array.from(clean.querySelectorAll(".minc-isrc-mb-ui"))) ui.remove();
-  const header = text(clean);
+  const header = textOutside(detail, ".minc-isrc-mb-ui");
 
   const catalogNumber = matchGroup(header, /品番：\s*(.+?)\s*(?:発売日|税抜価格|ジャンル|POS|$)/) ?? "";
   const barcodeRaw = matchGroup(header, /POS：\s*(\d*)/);

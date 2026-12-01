@@ -1,6 +1,13 @@
 import { JSDOM } from "jsdom";
 import { fixtureHtml, loadFixture } from "./helpers";
-import { enhanceOpenModals, observeHostPage } from "../src/main";
+import { enhanceModals, enhanceOpenModals, observeHostPage } from "../src/main";
+import { parseProductModal } from "../src/parser";
+
+vi.mock("../src/parser", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/parser")>();
+  return { ...actual, parseProductModal: vi.fn(actual.parseProductModal) };
+});
+const parseCalls = () => vi.mocked(parseProductModal).mock.calls.length;
 
 function page(...fixtures: { name: string; open: boolean }[]): Document {
   const html = fixtures
@@ -125,6 +132,44 @@ describe("observeHostPage", () => {
     await tick();
     expect(doc.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.disabled).toBe(true);
     expect(doc.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!.disabled).toBe(true);
+    observer.disconnect();
+  });
+
+  it("does not parse again for changes outside the modal's title, details, or track list", async () => {
+    const doc = page({ name: "thirteen-discs", open: true }, { name: "single-cd", open: true });
+    const outside = doc.createElement("div");
+    outside.textContent = "0";
+    doc.body.appendChild(outside);
+    const observer = observeHostPage(doc, (modals) => enhanceModals(modals, deps));
+    expect(enhanceOpenModals(doc, deps)).toBe(2);
+    await tick();
+    const before = parseCalls();
+
+    for (let i = 1; i <= 3; i += 1) {
+      outside.textContent = String(i);
+      await tick();
+    }
+    doc.querySelector(".modal-alubum-list")!.textContent = "list";
+    await tick();
+    doc.querySelector(".modal-body")!.appendChild(doc.createElement("span"));
+    await tick();
+    expect(parseCalls()).toBe(before);
+
+    // A track cell change reparses only the modal that holds it.
+    doc.querySelector('td[data-th="ISRC"]')!.textContent = "JPVP01106909";
+    await tick();
+    expect(parseCalls()).toBe(before + 1);
+    observer.disconnect();
+  });
+
+  it("enhances a modal that the host page inserts already open", async () => {
+    const doc = page();
+    const observer = observeHostPage(doc, (modals) => enhanceModals(modals, deps));
+    const holder = doc.createElement("div");
+    holder.innerHTML = `<div class="modal in"><div class="modal-dialog large">${fixtureHtml("single-cd")}</div></div>`;
+    doc.body.appendChild(holder);
+    await tick();
+    expect(doc.querySelectorAll(".minc-isrc-mb-ui").length).toBe(1);
     observer.disconnect();
   });
 });
