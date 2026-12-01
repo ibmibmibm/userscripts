@@ -636,8 +636,28 @@ describe("enhancePage", () => {
     add.focus();
     add.click();
     await settle();
-    expect(q(panel, "status").textContent).toBe("Added https://a.invalid/2");
+    expect(q(panel, "add-status").textContent).toBe("Added https://a.invalid/2");
     expect(doc.activeElement === q(row, "added")).toBe(true);
+  });
+
+  it("reports an Add apart from an incomplete lookup, whose explanation stays with Retry lookup", async () => {
+    const doc = editDocument();
+    const { d } = deps({
+      lookupPeople: async () => ({ artist: "米津玄師", lyricist: "L", composer: "C", artistIncomplete: true, artistError: "HTTP 503" }),
+    });
+    const panel = enhancePage(doc, editInfo, d)!;
+    await settle();
+    q<HTMLButtonElement>(panel, "search").click();
+    await settle();
+    q<HTMLButtonElement>(panel, "add").click();
+    await settle();
+    expect(q(panel, "status").textContent).toBe("Some recordings could not be read, the artist list is incomplete: HTTP 503");
+    expect(q<HTMLButtonElement>(panel, "lookup-retry").hidden).toBe(false);
+    const addStatus = q(panel, "add-status");
+    expect(addStatus.textContent).toBe("Added https://a.invalid/2");
+    expect(addStatus === q(panel, "status")).toBe(false);
+    expect(addStatus.getAttribute("role")).toBe("status");
+    expect(addStatus.getAttribute("aria-live")).toBe("polite");
   });
 
   it("leaves the focus where the user moved it while Add waited", async () => {
@@ -714,7 +734,7 @@ describe("enhancePage", () => {
     const row = qa(panel.querySelector(`.${MARKER}-site[data-site="a"]`)!, "row")[0];
     q<HTMLButtonElement>(row, "add").click();
     await settle();
-    expect(q(panel, "status").textContent).toBe(
+    expect(q(panel, "add-status").textContent).toBe(
       "Not confirmed: https://a.invalid/2 is still a draft in the external links editor, click Add to try again",
     );
     expect(q<HTMLButtonElement>(row, "add").disabled).toBe(false);
@@ -731,7 +751,7 @@ describe("enhancePage", () => {
     const row = qa(panel.querySelector(`.${MARKER}-site[data-site="a"]`)!, "row")[0];
     q<HTMLButtonElement>(row, "add").click();
     await settle();
-    const status = q(panel, "status");
+    const status = q(panel, "add-status");
     expect(status.textContent).toBe("Could not add, paste the URL by hand");
     expect(status.getAttribute("role")).toBe("status");
     expect(status.getAttribute("aria-live")).toBe("polite");
@@ -750,7 +770,7 @@ describe("enhancePage", () => {
     add.focus();
     add.click();
     await settle();
-    expect(q(panel, "status").textContent).toBe("Could not add: boom, paste the URL by hand");
+    expect(q(panel, "add-status").textContent).toBe("Could not add: boom, paste the URL by hand");
     expect(add.disabled).toBe(false);
     expect(doc.activeElement === add).toBe(true);
     expect(row.querySelector(`.${MARKER}-added`)).toBeNull();

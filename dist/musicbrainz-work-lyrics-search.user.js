@@ -864,7 +864,8 @@ fieldset.${MARKER} .${MARKER}-rows {
     const lookupRetry = el(doc, "button", `${MARKER}-lookup-retry`, "Retry lookup");
     lookupRetry.type = "button";
     lookupRetry.hidden = true;
-    controls.append(search, musixmatch, status, lookupRetry);
+    const addStatus = statusRegion(doc, `${MARKER}-add-status`);
+    controls.append(search, musixmatch, status, lookupRetry, addStatus);
     panel.appendChild(controls);
     const query = () => ({
       title: inputs.title.value.trim(),
@@ -953,7 +954,7 @@ fieldset.${MARKER} .${MARKER}-rows {
         add.addEventListener("click", async () => {
           const hadFocus = doc.activeElement === add;
           add.disabled = true;
-          status.textContent = "";
+          addStatus.textContent = "";
           let result;
           let error = "";
           try {
@@ -968,10 +969,10 @@ fieldset.${MARKER} .${MARKER}-rows {
             const done = el(doc, "span", `${MARKER}-added`, "added");
             done.tabIndex = -1;
             add.replaceWith(done);
-            status.textContent = `Added ${scored.row.url}`;
+            addStatus.textContent = `Added ${scored.row.url}`;
             if (giveBack) done.focus();
           } else {
-            status.textContent = result === "unconfirmed" ? `Not confirmed: ${scored.row.url} is still a draft in the external links editor, click Add to try again` : error ? `Could not add: ${error}, paste the URL by hand` : "Could not add, paste the URL by hand";
+            addStatus.textContent = result === "unconfirmed" ? `Not confirmed: ${scored.row.url} is still a draft in the external links editor, click Add to try again` : error ? `Could not add: ${error}, paste the URL by hand` : "Could not add, paste the URL by hand";
             add.disabled = false;
             if (giveBack) add.focus();
           }

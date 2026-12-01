@@ -118,12 +118,14 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
   const musixmatch = el(doc, "a", `${MARKER}-musixmatch`, "Search on Musixmatch");
   musixmatch.target = "_blank";
   musixmatch.rel = "noreferrer";
-  /** Lookup and Add feedback. */
+  /** MusicBrainz lookup feedback; Retry lookup belongs to it. */
   const status = statusRegion(doc, `${MARKER}-status`);
   const lookupRetry = el(doc, "button", `${MARKER}-lookup-retry`, "Retry lookup");
   lookupRetry.type = "button";
   lookupRetry.hidden = true;
-  controls.append(search, musixmatch, status, lookupRetry);
+  /** Add feedback, apart from the lookup, so an Add never hides why Retry lookup is there. */
+  const addStatus = statusRegion(doc, `${MARKER}-add-status`);
+  controls.append(search, musixmatch, status, lookupRetry, addStatus);
   panel.appendChild(controls);
 
   const query = (): Query => ({
@@ -233,7 +235,7 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
         // unless they moved the focus somewhere else while Add waited.
         const hadFocus = doc.activeElement === add;
         add.disabled = true;
-        status.textContent = "";
+        addStatus.textContent = "";
         // The user may have added the link by hand since the results appeared, so read the editor again.
         // An error of the editor operation is reported like a failed Add, so the button never stays disabled.
         let result: AddResult;
@@ -250,10 +252,10 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
           const done = el(doc, "span", `${MARKER}-added`, "added");
           done.tabIndex = -1;
           add.replaceWith(done);
-          status.textContent = `Added ${scored.row.url}`;
+          addStatus.textContent = `Added ${scored.row.url}`;
           if (giveBack) done.focus();
         } else {
-          status.textContent =
+          addStatus.textContent =
             result === "unconfirmed"
               ? `Not confirmed: ${scored.row.url} is still a draft in the external links editor, click Add to try again`
               : error
