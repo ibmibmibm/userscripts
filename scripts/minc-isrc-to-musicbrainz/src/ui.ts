@@ -1,7 +1,7 @@
 import { el } from "../../../lib/dom";
 import { analyze, type Analysis } from "./analyze";
 import { buildEditNote, buildMagicIsrcUrl, collectEntries } from "./magicisrc";
-import { defaultMapping, mappingErrors, mappingMarks, type DiscMapping } from "./mapping";
+import { checkMapping, defaultMapping, type DiscMapping } from "./mapping";
 import { mbSearchUrl } from "./musicbrainz";
 import { parseProductModal } from "./parser";
 import { DETAIL, MODAL, MODAL_BODY, MODAL_OPEN, PANEL, PANEL_CLASS } from "./selectors";
@@ -149,8 +149,9 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
   };
 
   const renderWarnings = () => {
-    // The same rules that give the shared-medium and unknown-medium warnings block export.
-    open.disabled = panel.stale || mappingErrors(state.mapping, state.hit).length > 0;
+    // One check gives both the warnings and the errors that block export.
+    const check = checkMapping(release, state.mapping, state.hit);
+    open.disabled = panel.stale || check.errors.length > 0;
     warnings.textContent = "";
     const lines: string[] = [];
     if (release.unshownDiscs.length > 0) {
@@ -158,7 +159,7 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
       lines.push(`Warning: the set count is ${release.discCount} but MINC shows ${release.discs.length} disc(s); ${list} not exported. Check the mapping.`);
     }
     for (const d of analysis.duplicateIsrcs) lines.push(`Warning: ISRC ${d.isrc} appears on ${d.where.join(" and ")}`);
-    for (const m of mappingMarks(release, state.mapping, state.hit)) lines.push(`Warning: ${m}`);
+    for (const m of check.marks) lines.push(`Warning: ${m}`);
     if (analysis.tracksWithoutIsrc.length > 0) {
       const list = analysis.tracksWithoutIsrc.map((t) => `Disc ${t.disc} track ${t.track}`).join(", ");
       lines.push(`Note: ${analysis.tracksWithoutIsrc.length} track(s) without ISRC will be skipped: ${list}`);

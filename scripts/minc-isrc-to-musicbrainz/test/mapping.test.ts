@@ -2,7 +2,7 @@ import { loadFixture, mbHits } from "./helpers";
 import { parseProductModal } from "../src/parser";
 import { analyze } from "../src/analyze";
 import { toReleaseHit } from "../src/musicbrainz";
-import { defaultMapping, mappingErrors, mappingMarks, isVideoFormat, sharedMedia, unknownMedia } from "../src/mapping";
+import { checkMapping, defaultMapping, mappingErrors, mappingMarks, isVideoFormat, sharedMedia, unknownMedia } from "../src/mapping";
 
 const hit = (name: string) => mbHits(name, toReleaseHit)[0];
 
@@ -55,6 +55,39 @@ describe("defaultMapping", () => {
       { disc: 1, included: true, medium: 1 },
       { disc: 2, included: true, medium: 2 },
     ]);
+  });
+});
+
+describe("checkMapping", () => {
+  it("gives the errors that block export once, and the same errors among the marks", () => {
+    const r = parseProductModal(loadFixture("two-cd-duplicate"))!;
+    const h = hit("barcode-single-cd");
+    const m = [
+      { disc: 1, included: true, medium: 1 },
+      { disc: 2, included: true, medium: 1 },
+    ];
+    const check = checkMapping(r, m, h);
+    const shared = "Disc 1 and Disc 2 are both mapped to medium 1; only one disc's ISRCs can be sent per medium";
+    expect(check.errors).toEqual([shared]);
+    expect(check.marks.slice(0, 2)).toEqual(["MusicBrainz release has 1 medium but minc has 2 discs with ISRCs", shared]);
+    expect(check.marks.slice(2).every((mark) => mark.endsWith("track count differs"))).toBe(true);
+  });
+
+  it("gives an error that blocks export without a MusicBrainz release too", () => {
+    const r = parseProductModal(loadFixture("two-cd-duplicate"))!;
+    const m = [
+      { disc: 1, included: true, medium: 1 },
+      { disc: 2, included: true, medium: 1 },
+    ];
+    const check = checkMapping(r, m, null);
+    expect(check.errors).toHaveLength(1);
+    expect(check.marks).toEqual(check.errors);
+  });
+
+  it("is clear when everything lines up", () => {
+    const r = parseProductModal(loadFixture("thirteen-discs"))!;
+    const h = hit("barcode-thirteen-discs");
+    expect(checkMapping(r, defaultMapping(r, analyze(r), h), h)).toEqual({ errors: [], marks: [] });
   });
 });
 

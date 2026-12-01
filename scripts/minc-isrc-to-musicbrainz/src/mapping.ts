@@ -80,8 +80,17 @@ export function sharedMediumMessage({ medium, discs }: SharedMedium): string {
   return `${discList} ${verb} to medium ${medium}; only one disc's ISRCs can be sent per medium`;
 }
 
-export function mappingMarks(release: MincRelease, mapping: DiscMapping[], hit: MbReleaseHit | null): string[] {
-  if (!hit) return [];
+export interface MappingCheck {
+  /** The problems that block export (see `mappingErrors`). */
+  errors: string[];
+  /** Every warning about the mapping, in display order; the errors are among them. */
+  marks: string[];
+}
+
+/** Checks the mapping once, so the export button and the warnings use one result. */
+export function checkMapping(release: MincRelease, mapping: DiscMapping[], hit: MbReleaseHit | null): MappingCheck {
+  const errors = mappingErrors(mapping, hit);
+  if (!hit) return { errors, marks: errors.slice() };
   const marks: string[] = [];
   const needed = mapping.length;
   if (hit.media.length < needed) {
@@ -89,7 +98,7 @@ export function mappingMarks(release: MincRelease, mapping: DiscMapping[], hit: 
     marks.push(`MusicBrainz release has ${hit.media.length} ${plural} but minc has ${needed} discs with ISRCs`);
   }
 
-  marks.push(...mappingErrors(mapping, hit));
+  marks.push(...errors);
 
   for (const m of mapping) {
     if (!m.included) continue;
@@ -106,5 +115,9 @@ export function mappingMarks(release: MincRelease, mapping: DiscMapping[], hit: 
       );
     }
   }
-  return marks;
+  return { errors, marks };
+}
+
+export function mappingMarks(release: MincRelease, mapping: DiscMapping[], hit: MbReleaseHit | null): string[] {
+  return checkMapping(release, mapping, hit).marks;
 }

@@ -321,15 +321,16 @@
     const discList = discs.map((d) => `Disc ${d}`).join(" and ");
     return `${discList} ${verb} to medium ${medium}; only one disc's ISRCs can be sent per medium`;
   }
-  function mappingMarks(release, mapping, hit) {
-    if (!hit) return [];
+  function checkMapping(release, mapping, hit) {
+    const errors = mappingErrors(mapping, hit);
+    if (!hit) return { errors, marks: errors.slice() };
     const marks = [];
     const needed = mapping.length;
     if (hit.media.length < needed) {
       const plural = hit.media.length === 1 ? "medium" : "media";
       marks.push(`MusicBrainz release has ${hit.media.length} ${plural} but minc has ${needed} discs with ISRCs`);
     }
-    marks.push(...mappingErrors(mapping, hit));
+    marks.push(...errors);
     for (const m of mapping) {
       if (!m.included) continue;
       const disc = release.discs.find((d) => d.position === m.disc);
@@ -344,7 +345,7 @@
         );
       }
     }
-    return marks;
+    return { errors, marks };
   }
 
   // scripts/minc-isrc-to-musicbrainz/src/magicisrc.ts
@@ -566,7 +567,8 @@ via MINC ISRC to MusicBrainz v${version}`;
       renderWarnings();
     };
     const renderWarnings = () => {
-      open.disabled = panel.stale || mappingErrors(state.mapping, state.hit).length > 0;
+      const check = checkMapping(release, state.mapping, state.hit);
+      open.disabled = panel.stale || check.errors.length > 0;
       warnings.textContent = "";
       const lines = [];
       if (release.unshownDiscs.length > 0) {
@@ -574,7 +576,7 @@ via MINC ISRC to MusicBrainz v${version}`;
         lines.push(`Warning: the set count is ${release.discCount} but MINC shows ${release.discs.length} disc(s); ${list} not exported. Check the mapping.`);
       }
       for (const d of analysis.duplicateIsrcs) lines.push(`Warning: ISRC ${d.isrc} appears on ${d.where.join(" and ")}`);
-      for (const m of mappingMarks(release, state.mapping, state.hit)) lines.push(`Warning: ${m}`);
+      for (const m of check.marks) lines.push(`Warning: ${m}`);
       if (analysis.tracksWithoutIsrc.length > 0) {
         const list = analysis.tracksWithoutIsrc.map((t) => `Disc ${t.disc} track ${t.track}`).join(", ");
         lines.push(`Note: ${analysis.tracksWithoutIsrc.length} track(s) without ISRC will be skipped: ${list}`);
