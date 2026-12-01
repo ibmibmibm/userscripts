@@ -396,6 +396,75 @@ describe("TimedTranslation", () => {
     expect(shown()).toBe("zh-TW:Hello.");
   });
 
+  it("ignores a late timing entry of its own request after the user leaves the video and comes back", async () => {
+    const { doc, report, answers, fetched, active, shown } = setup();
+    const go = (path: string) => {
+      doc.defaultView!.history.pushState({}, "", path);
+      doc.dispatchEvent(new doc.defaultView!.Event("yt-navigate-finish"));
+    };
+    report(REQUEST);
+    expect(fetched).toHaveLength(1);
+    go("/watch?v=otherVideo1");
+    go(`/watch?v=${VIDEO}`);
+    report(REQUEST.replace("lang=en", "lang=ja"));
+    expect(fetched).toHaveLength(2);
+    // The entry of the request from the first visit arrives now.
+    report(fetched[0], "fetch");
+    expect(fetched).toHaveLength(2);
+    answers[0]();
+    answers[1]();
+    await settle();
+    expect(active()).toBe(true);
+    expect(shown()).toBe(`zh-TW:${SENTENCE}`);
+  });
+
+  it("loads a track again after an empty answer, for a new player request", async () => {
+    const { report, answers, fetched, active, shown } = setup();
+    report(REQUEST);
+    answers[0](new Response(`{"events":[]}`));
+    await settle();
+    expect(active()).toBe(false);
+    report(REQUEST.replace("TOKEN", "TOKEN2"));
+    expect(fetched).toHaveLength(2);
+    // A second player request while the load runs starts no other fetch.
+    report(REQUEST.replace("TOKEN", "TOKEN3"));
+    expect(fetched).toHaveLength(2);
+    answers[1]();
+    await settle();
+    expect(active()).toBe(true);
+    expect(shown()).toBe(`zh-TW:${SENTENCE}`);
+  });
+
+  it("loads a track again after an empty answer, when the user turns the script off and on", async () => {
+    const { app, report, answers, fetched, active, shown } = setup();
+    report(REQUEST);
+    answers[0](new Response(`{"events":[]}`));
+    await settle();
+    app.change({ enabled: false });
+    app.change({ enabled: true });
+    expect(fetched).toHaveLength(2);
+    answers[1]();
+    await settle();
+    expect(active()).toBe(true);
+    expect(shown()).toBe(`zh-TW:${SENTENCE}`);
+  });
+
+  it("removes the panel and releases the player when the user leaves the video page", () => {
+    const { app, doc, player } = setup();
+    const removed = vi.spyOn(doc, "removeEventListener");
+    expect(player.querySelector(`.${MARKER}-panel`)).not.toBeNull();
+    player.remove();
+    doc.defaultView!.history.pushState({}, "", "/");
+    doc.dispatchEvent(new doc.defaultView!.Event("yt-navigate-finish"));
+    expect(player.querySelector(`.${MARKER}-panel`)).toBeNull();
+    expect(player.querySelector(`.${MARKER}-box`)).toBeNull();
+    expect(removed).toHaveBeenCalledWith("mousedown", expect.any(Function), true);
+    expect(app["player"]).toBeNull();
+    expect(app["video"]).toBeNull();
+    expect(app["panel"]).toBeNull();
+    expect(app["overlay"]).toBeNull();
+  });
+
   it("runs no frame loop outside a video page, and starts it on a video page", () => {
     const { doc, frame, frameCount } = setup();
     // Leave the watch page.

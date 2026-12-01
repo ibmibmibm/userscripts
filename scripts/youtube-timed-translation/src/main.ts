@@ -17,6 +17,8 @@ declare function GM_registerMenuCommand(label: string, onClick: () => void): unk
 const CAPTION_WAIT_MS = 3000;
 /** The translation cache keeps this many video, track, and target language entries. */
 export const CACHE_ENTRIES = 20;
+/** The script remembers at most this many of its own track requests whose timing entry has not arrived. */
+const OWN_REQUEST_LIMIT = 50;
 
 interface Track {
   key: string;
@@ -44,7 +46,9 @@ export class TimedTranslation {
   private framing = false;
   /**
    * The track URLs that the script fetched and whose timing entry has not arrived yet, with their
-   * counts. Its own request is not a track change of the player, also when its entry comes late.
+   * counts. Its own request is not a track change of the player, also when its entry comes late,
+   * after the user left the video and came back. They stay over navigation, and the oldest go
+   * when there are more than OWN_REQUEST_LIMIT, because some requests never get an entry.
    */
   private readonly ownRequests = new Map<string, number>();
   /**
@@ -72,6 +76,7 @@ export class TimedTranslation {
     if (this.framing) return;
     this.framing = true;
     const frame = () => {
+      // onNavigate releases the player when the page is no video page.
       if (!this.videoId) {
         this.framing = false;
         return;
@@ -98,7 +103,7 @@ export class TimedTranslation {
       this.updateActive();
       return;
     }
-    // The user may have chosen another track while the script was off.
+    // The user may have chosen another track while the script was off, or the last load had no sentences.
     if (this.lastTrackUrl && trackKey(this.lastTrackUrl) !== this.track?.key) {
       this.loadTrack(this.lastTrackUrl);
       return;
@@ -123,10 +128,10 @@ export class TimedTranslation {
     this.videoId = id;
     this.track = null;
     this.lastTrackUrl = null;
-    this.ownRequests.clear();
     this.loadToken += 1;
     this.translateToken += 1;
     this.updateActive();
+    if (!id) this.releasePlayer();
     if (id) this.startFrames();
     if (id && this.settings.enabled) this.waitForCaptions();
   }
@@ -160,8 +165,15 @@ export class TimedTranslation {
     return true;
   }
 
+  /** Count a track request of the script, and forget the oldest when there are too many. */
+  private addOwnRequest(url: string): void {
+    this.ownRequests.set(url, (this.ownRequests.get(url) ?? 0) + 1);
+    if (this.ownRequests.size > OWN_REQUEST_LIMIT) this.ownRequests.delete(this.ownRequests.keys().next().value!);
+  }
+
   private loadTrack(url: string): void {
     const key = trackKey(url);
+    // The track is loading or has sentences. A track without sentences is not kept, so that a later request loads it again.
     if (this.track?.key === key) return;
     const track: Track = { key, sentences: [], target: null };
     this.track = track;
@@ -173,12 +185,17 @@ export class TimedTranslation {
 
   private async load(url: string, track: Track, token: number): Promise<void> {
     try {
-      this.ownRequests.set(url, (this.ownRequests.get(url) ?? 0) + 1);
+      this.addOwnRequest(url);
       const response = await fetch(url, { credentials: "include" });
       const body = await response.text();
       if (token !== this.loadToken) return;
       if (!response.ok || !body) throw new Error(`HTTP ${response.status}, ${body.length} bytes`);
       track.sentences = toSentences(parseWords(JSON.parse(body) as Json3));
+      if (track.sentences.length === 0) {
+        if (this.track === track) this.track = null;
+        this.updateActive();
+        return;
+      }
     } catch (e) {
       console.warn("[youtube-timed-translation] caption track failed:", e);
       if (this.track === track) this.track = null;
@@ -186,7 +203,7 @@ export class TimedTranslation {
       return;
     }
     this.updateActive();
-    if (track.sentences.length > 0 && this.settings.enabled) this.translate(track);
+    if (this.settings.enabled) this.translate(track);
   }
 
   /** Show the cached translations of the track, and translate the lines that have none. */
@@ -238,12 +255,8 @@ export class TimedTranslation {
   private syncPlayer(): void {
     const player = this.doc.getElementById("movie_player");
     if (player !== this.player) {
-      this.overlay?.destroy();
-      this.panel?.destroy();
-      this.overlay = null;
-      this.panel = null;
+      this.releasePlayer();
       this.player = player;
-      this.video = null;
       if (player) {
         this.overlay = mountOverlay(this.doc, player);
         this.panel = mountPanel(this.doc, player, this.settings, (patch) => this.change(patch));
@@ -251,6 +264,16 @@ export class TimedTranslation {
       }
     }
     this.panel?.ensureButton();
+  }
+
+  /** Remove the box and the panel with its document listener, and forget the player and its video. */
+  private releasePlayer(): void {
+    this.overlay?.destroy();
+    this.panel?.destroy();
+    this.overlay = null;
+    this.panel = null;
+    this.player = null;
+    this.video = null;
   }
 
   /** Show the sentence at the current video time. With no sentence to show, it reads no sizes. */

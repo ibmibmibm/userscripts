@@ -702,6 +702,7 @@
   // scripts/youtube-timed-translation/src/main.ts
   var CAPTION_WAIT_MS = 3e3;
   var CACHE_ENTRIES = 20;
+  var OWN_REQUEST_LIMIT = 50;
   var TimedTranslation = class {
     constructor(doc, settings, translator, save) {
       this.doc = doc;
@@ -725,7 +726,9 @@
       this.framing = false;
       /**
        * The track URLs that the script fetched and whose timing entry has not arrived yet, with their
-       * counts. Its own request is not a track change of the player, also when its entry comes late.
+       * counts. Its own request is not a track change of the player, also when its entry comes late,
+       * after the user left the video and came back. They stay over navigation, and the oldest go
+       * when there are more than OWN_REQUEST_LIMIT, because some requests never get an entry.
        */
       this.ownRequests = /* @__PURE__ */ new Map();
       /**
@@ -789,10 +792,10 @@
       this.videoId = id;
       this.track = null;
       this.lastTrackUrl = null;
-      this.ownRequests.clear();
       this.loadToken += 1;
       this.translateToken += 1;
       this.updateActive();
+      if (!id) this.releasePlayer();
       if (id) this.startFrames();
       if (id && this.settings.enabled) this.waitForCaptions();
     }
@@ -822,6 +825,11 @@
       else this.ownRequests.delete(url);
       return true;
     }
+    /** Count a track request of the script, and forget the oldest when there are too many. */
+    addOwnRequest(url) {
+      this.ownRequests.set(url, (this.ownRequests.get(url) ?? 0) + 1);
+      if (this.ownRequests.size > OWN_REQUEST_LIMIT) this.ownRequests.delete(this.ownRequests.keys().next().value);
+    }
     loadTrack(url) {
       const key = trackKey(url);
       if (this.track?.key === key) return;
@@ -833,12 +841,17 @@
     }
     async load(url, track, token) {
       try {
-        this.ownRequests.set(url, (this.ownRequests.get(url) ?? 0) + 1);
+        this.addOwnRequest(url);
         const response = await fetch(url, { credentials: "include" });
         const body = await response.text();
         if (token !== this.loadToken) return;
         if (!response.ok || !body) throw new Error(`HTTP ${response.status}, ${body.length} bytes`);
         track.sentences = toSentences(parseWords(JSON.parse(body)));
+        if (track.sentences.length === 0) {
+          if (this.track === track) this.track = null;
+          this.updateActive();
+          return;
+        }
       } catch (e) {
         console.warn("[youtube-timed-translation] caption track failed:", e);
         if (this.track === track) this.track = null;
@@ -846,7 +859,7 @@
         return;
       }
       this.updateActive();
-      if (track.sentences.length > 0 && this.settings.enabled) this.translate(track);
+      if (this.settings.enabled) this.translate(track);
     }
     /** Show the cached translations of the track, and translate the lines that have none. */
     translate(track) {
@@ -895,12 +908,8 @@
     syncPlayer() {
       const player = this.doc.getElementById("movie_player");
       if (player !== this.player) {
-        this.overlay?.destroy();
-        this.panel?.destroy();
-        this.overlay = null;
-        this.panel = null;
+        this.releasePlayer();
         this.player = player;
-        this.video = null;
         if (player) {
           this.overlay = mountOverlay(this.doc, player);
           this.panel = mountPanel(this.doc, player, this.settings, (patch) => this.change(patch));
@@ -908,6 +917,15 @@
         }
       }
       this.panel?.ensureButton();
+    }
+    /** Remove the box and the panel with its document listener, and forget the player and its video. */
+    releasePlayer() {
+      this.overlay?.destroy();
+      this.panel?.destroy();
+      this.overlay = null;
+      this.panel = null;
+      this.player = null;
+      this.video = null;
     }
     /** Show the sentence at the current video time. With no sentence to show, it reads no sizes. */
     render(player, overlay) {
