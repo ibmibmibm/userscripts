@@ -44,6 +44,8 @@ export interface WorkPeople {
   artistIncomplete?: boolean;
   /** Why the artist is incomplete. */
   artistError?: string;
+  /** How many recordings pages the incomplete artist comes from. */
+  artistPages?: number;
 }
 
 export interface PageInfo {

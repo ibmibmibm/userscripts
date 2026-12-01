@@ -105,15 +105,16 @@ export const MAX_RECORDING_PAGES = 5;
 /**
  * The work's people. The artist comes from up to MAX_RECORDING_PAGES pages of recordings; when the
  * work has more recordings, artistSampled is true. When a recordings page fails, the work's people
- * and the artists of the pages read so far are kept, artistIncomplete is true, and artistError
- * tells why. Only a failed work request rejects.
+ * and the artists of the pages read so far are kept, artistIncomplete is true, artistError tells
+ * why, and artistPages counts the pages read. Only a failed work request rejects.
  */
 export async function lookupWorkPeople(mbid: string, fetchJsonFn: FetchJson): Promise<WorkPeople> {
   const work = await fetchJsonFn(`${WS}work/${mbid}?inc=artist-rels&fmt=json`);
   const recordings: Json[] = [];
   let total = 0;
   let error: string | null = null;
-  for (let page = 0; page < MAX_RECORDING_PAGES; page++) {
+  let page = 0;
+  for (; page < MAX_RECORDING_PAGES; page++) {
     const offset = page * RECORDINGS_PAGE_SIZE;
     let json: Json;
     try {
@@ -132,6 +133,7 @@ export async function lookupWorkPeople(mbid: string, fetchJsonFn: FetchJson): Pr
   if (error !== null) {
     people.artistIncomplete = true;
     people.artistError = error;
+    people.artistPages = page;
   } else if (recordings.length < total) {
     people.artistSampled = true;
   }

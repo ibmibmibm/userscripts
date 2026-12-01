@@ -207,6 +207,31 @@ describe("enhancePage", () => {
     expect(q<HTMLInputElement>(panel, "lyricist").value).toBe("L");
   });
 
+  it("keeps the partial artist when a retry fails on an earlier recordings page, and replaces it when one completes", async () => {
+    const doc = editDocument();
+    const answers = [
+      { artist: "A / B", lyricist: "L", composer: "C", artistIncomplete: true, artistError: "HTTP 503", artistPages: 2 },
+      { artist: "", lyricist: "L", composer: "C", artistIncomplete: true, artistError: "HTTP 502", artistPages: 0 },
+      { artist: "A / B / D", lyricist: "L", composer: "C" },
+    ];
+    const { d, fetched } = deps({ lookupPeople: async () => answers.shift()! });
+    const panel = enhancePage(doc, editInfo, d)!;
+    await settle();
+    expect(q<HTMLInputElement>(panel, "artist").value).toBe("A / B");
+    q<HTMLButtonElement>(panel, "lookup-retry").click();
+    await settle();
+    expect(q<HTMLInputElement>(panel, "artist").value).toBe("A / B");
+    expect(q(panel, "status").textContent).toBe("Some recordings could not be read, the artist list is incomplete: HTTP 502");
+    expect(q<HTMLButtonElement>(panel, "lookup-retry").hidden).toBe(false);
+    q<HTMLButtonElement>(panel, "search").click();
+    await settle();
+    expect(fetched[0]).toBe("https://a.invalid/s?t=Lemon&ar=");
+    q<HTMLButtonElement>(panel, "lookup-retry").click();
+    await settle();
+    expect(q<HTMLInputElement>(panel, "artist").value).toBe("A / B / D");
+    expect(q<HTMLButtonElement>(panel, "lookup-retry").hidden).toBe(true);
+  });
+
   it("keeps an artist the user typed when the retry of an incomplete lookup completes", async () => {
     const doc = editDocument();
     let complete = false;

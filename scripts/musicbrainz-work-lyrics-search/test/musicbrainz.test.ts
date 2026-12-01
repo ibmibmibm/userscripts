@@ -128,6 +128,7 @@ describe("lookupWorkPeople", () => {
       composer: "伊藤真澄",
       artistIncomplete: true,
       artistError: "MusicBrainz responded with HTTP 503",
+      artistPages: 1,
     });
   });
 
@@ -139,6 +140,7 @@ describe("lookupWorkPeople", () => {
       composer: "伊藤真澄",
       artistIncomplete: true,
       artistError: "MusicBrainz responded with HTTP 503",
+      artistPages: 0,
     });
   });
 

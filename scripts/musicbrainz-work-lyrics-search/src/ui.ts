@@ -138,6 +138,8 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
    * prefilled value it ranks the results but goes to no site.
    */
   let partialArtist: string | null = null;
+  /** Recordings pages the partial artist of an incomplete lookup comes from; 0 for other artists. */
+  let partialPages = 0;
   const siteQuery = (q: Query): Query => {
     const out = searchQuery(q);
     if (partialArtist !== null && q.artist === partialArtist) out.artist = "";
@@ -249,7 +251,8 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
 
   /**
    * Fills the empty people fields from the web service, and replaces an artist that an earlier
-   * incomplete lookup prefilled; on failure, or when the artist is incomplete, offers a retry.
+   * incomplete lookup prefilled, unless this lookup is incomplete too and read fewer recordings
+   * pages; on failure, or when the artist is incomplete, offers a retry.
    */
   async function lookup(mbid: string): Promise<void> {
     lookupRetry.hidden = true;
@@ -260,9 +263,12 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
         if (!inputs[f].value) inputs[f].value = people[f];
       }
       const artist = inputs.artist.value;
-      if (!artist || (partialArtist !== null && artist.trim() === partialArtist)) {
+      const prefilled = partialArtist !== null && artist.trim() === partialArtist;
+      const fewer = prefilled && people.artistIncomplete === true && (people.artistPages ?? 0) < partialPages;
+      if ((!artist || prefilled) && !fewer) {
         inputs.artist.value = people.artist;
         partialArtist = people.artistSampled || people.artistIncomplete ? people.artist.trim() : null;
+        partialPages = people.artistIncomplete ? (people.artistPages ?? 0) : 0;
       }
       if (people.artistIncomplete) {
         status.textContent = `Some recordings could not be read, the artist list is incomplete: ${people.artistError ?? ""}`;
