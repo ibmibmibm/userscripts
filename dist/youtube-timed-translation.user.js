@@ -121,6 +121,8 @@
         return;
       }
       let control = void 0;
+      let starting = true;
+      let abortOnReturn = false;
       let done = false;
       const settle = () => {
         if (done) return false;
@@ -131,24 +133,33 @@
       const onAbort = () => {
         if (!settle()) return;
         reject(abortReason(signal));
-        control?.abort?.();
+        if (starting) abortOnReturn = true;
+        else control?.abort?.();
       };
-      control = request({
-        ...details,
-        onload: (r) => {
-          if (settle()) resolve({ status: r.status, responseText: r.responseText });
-        },
-        onerror: () => {
-          if (settle()) reject(new Error("Request failed"));
-        },
-        ontimeout: () => {
-          if (settle()) reject(new Error("Timed out"));
-        },
-        onabort: () => {
-          if (settle()) reject(new DOMException("The request was aborted.", "AbortError"));
-        }
-      });
-      if (!done) signal?.addEventListener("abort", onAbort, { once: true });
+      signal?.addEventListener("abort", onAbort, { once: true });
+      try {
+        control = request({
+          ...details,
+          onload: (r) => {
+            if (settle()) resolve({ status: r.status, responseText: r.responseText });
+          },
+          onerror: () => {
+            if (settle()) reject(new Error("Request failed"));
+          },
+          ontimeout: () => {
+            if (settle()) reject(new Error("Timed out"));
+          },
+          onabort: () => {
+            if (settle()) reject(new DOMException("The request was aborted.", "AbortError"));
+          }
+        });
+      } catch (e) {
+        if (settle()) reject(e);
+        return;
+      } finally {
+        starting = false;
+      }
+      if (abortOnReturn) control?.abort?.();
     });
   }
   function successText(r) {

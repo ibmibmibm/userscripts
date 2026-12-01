@@ -61,6 +61,10 @@ export function gmRequest(
       return;
     }
     let control: GmControl | void = undefined;
+    // True while the request function runs, so before its abort handle exists.
+    let starting = true;
+    // Set when the signal aborts during the request call.
+    let abortOnReturn = false;
     let done = false;
     // The first answer or abort settles the promise; every later callback does nothing.
     const settle = (): boolean => {
@@ -73,25 +77,35 @@ export function gmRequest(
       // Reject first: an abort function can call onerror or onabort at once.
       if (!settle()) return;
       reject(abortReason(signal!));
-      control?.abort?.();
+      // During the request call there is no handle yet; it is aborted when the call returns.
+      if (starting) abortOnReturn = true;
+      else control?.abort?.();
     };
-    control = request({
-      ...details,
-      onload: (r) => {
-        if (settle()) resolve({ status: r.status, responseText: r.responseText });
-      },
-      onerror: () => {
-        if (settle()) reject(new Error("Request failed"));
-      },
-      ontimeout: () => {
-        if (settle()) reject(new Error("Timed out"));
-      },
-      onabort: () => {
-        if (settle()) reject(new DOMException("The request was aborted.", "AbortError"));
-      },
-    });
-    // A fake can answer inside the call; then no listener is needed.
-    if (!done) signal?.addEventListener("abort", onAbort, { once: true });
+    // Listen before the call: the signal can abort while the request starts.
+    signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      control = request({
+        ...details,
+        onload: (r) => {
+          if (settle()) resolve({ status: r.status, responseText: r.responseText });
+        },
+        onerror: () => {
+          if (settle()) reject(new Error("Request failed"));
+        },
+        ontimeout: () => {
+          if (settle()) reject(new Error("Timed out"));
+        },
+        onabort: () => {
+          if (settle()) reject(new DOMException("The request was aborted.", "AbortError"));
+        },
+      });
+    } catch (e) {
+      if (settle()) reject(e);
+      return;
+    } finally {
+      starting = false;
+    }
+    if (abortOnReturn) control?.abort?.();
   });
 }
 

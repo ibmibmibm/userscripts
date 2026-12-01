@@ -70,6 +70,19 @@ describe("gmRequest", () => {
     controller.abort();
     expect(aborted).toBe(0);
   });
+
+  it("rejects and aborts the handle when the signal aborts inside the request call", async () => {
+    let aborted = 0;
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    const request = (d: GmDetails) => {
+      controller.abort(reason);
+      d.onload({ status: 200, responseText: "late" });
+      return { abort: () => (aborted += 1) };
+    };
+    await expect(gmRequest({ method: "GET", url: "u", timeout: 1 }, request, controller.signal)).rejects.toBe(reason);
+    expect(aborted).toBe(1);
+  });
 });
 
 describe("successText", () => {
