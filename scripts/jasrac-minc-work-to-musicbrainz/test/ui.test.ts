@@ -448,6 +448,27 @@ describe("enhancePage", () => {
     expect(notice.querySelector("a") === null).toBe(true);
   });
 
+  it("toggles Update for a page change without rebuilding the preview", async () => {
+    const doc = jwidDocument("jwid-70342415");
+    const panel = enhancePage(doc, parseJwid(doc)!, deps().d);
+    const input = q<HTMLInputElement>(panel.element, "ref");
+    input.value = LEMON;
+    input.dispatchEvent(new (doc.defaultView as Window & typeof globalThis).Event("input"));
+    await settle();
+    const diffBox = q(panel.element, "diff");
+    const update = q<HTMLButtonElement>(panel.element, "update");
+    const preview = diffBox.firstElementChild;
+    expect(diffBox.textContent).toContain("Will add:");
+    expect(update.disabled).toBe(false);
+    panel.setPageChanged(true);
+    expect(update.disabled).toBe(true);
+    expect(update.textContent).toBe('Update "Lemon"');
+    expect(diffBox.firstElementChild === preview).toBe(true);
+    panel.setPageChanged(false);
+    expect(update.disabled).toBe(false);
+    expect(diffBox.firstElementChild === preview).toBe(true);
+  });
+
   it("tells when the edit note was shortened", () => {
     const doc = jwidDocument("jwid-70342415");
     const info = parseJwid(doc)!;

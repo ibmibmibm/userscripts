@@ -184,10 +184,16 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
     }
   };
 
+  /** Update is enabled when there is something to add and the page is not being read again. */
+  const syncUpdate = () => {
+    update.disabled = state.pageChanged || !state.work || !state.diff || isEmpty(state.diff);
+  };
+
+  /** Rebuilds the preview of the selected work and its changes. Call it only when they change. */
   const renderDiff = () => {
     diffBox.textContent = "";
-    update.disabled = true;
     update.textContent = "Update";
+    syncUpdate();
     const d = state.diff;
     if (!d || !state.work) return;
     update.textContent = `Update "${state.work.title}"`;
@@ -205,7 +211,6 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
       const ul = el(doc, "ul");
       for (const l of lines) ul.appendChild(el(doc, "li", "", l));
       diffBox.appendChild(ul);
-      update.disabled = state.pageChanged;
     }
     if (d.mismatches.length > 0) {
       // Same type and name, other attributes: left for the user to decide, never seeded as a duplicate.
@@ -418,8 +423,10 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
     info = next;
     clearFallback();
     renderInfo();
-    if (state.work) state.diff = diffWork(info, state.seeds, state.kind, state.work);
-    renderDiff();
+    if (!state.work) return;
+    const before = JSON.stringify(state.diff);
+    state.diff = diffWork(info, state.seeds, state.kind, state.work);
+    if (JSON.stringify(state.diff) !== before) renderDiff();
   };
 
   const setPageChanged = (changed: boolean) => {
@@ -428,7 +435,7 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
     if (changed) clearFallback();
     create.disabled = changed;
     pageChangedLine.textContent = changed ? "Page changed, reading again…" : "";
-    renderDiff();
+    syncUpdate();
   };
 
   return { element: panel, update: updateInfo, setPageChanged };
