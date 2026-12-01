@@ -80,9 +80,13 @@ export class TimedTranslation {
       this.updateActive();
       return;
     }
+    // The user may have chosen another track while the script was off.
+    if (this.lastTrackUrl && trackKey(this.lastTrackUrl) !== this.track?.key) {
+      this.loadTrack(this.lastTrackUrl);
+      return;
+    }
     if (!this.track) {
-      if (this.lastTrackUrl) this.loadTrack(this.lastTrackUrl);
-      else this.waitForCaptions();
+      this.waitForCaptions();
       return;
     }
     this.updateActive();
@@ -218,7 +222,7 @@ export class TimedTranslation {
     this.panel?.ensureButton();
   }
 
-  /** Show the sentence at the current video time. With nothing to show, it reads no sizes. */
+  /** Show the sentence at the current video time. With no sentence to show, it reads no sizes. */
   private render(player: HTMLElement, overlay: Overlay): void {
     overlay.setFont(this.settings.fontFamily, this.settings.fontScale);
     const track = this.track;
@@ -229,8 +233,14 @@ export class TimedTranslation {
       overlay.show(null, "");
       return;
     }
+    const sentence = track.sentences[activeIndex(track.sentences, video.currentTime * 1000)];
+    // Between sentences the box is hidden, so it needs no layout, which reads the player size.
+    if (!sentence) {
+      overlay.show(null, "");
+      return;
+    }
     overlay.layout();
-    const { main, original } = linesFor(track.sentences[activeIndex(track.sentences, video.currentTime * 1000)], this.settings.showOriginal);
+    const { main, original } = linesFor(sentence, this.settings.showOriginal);
     overlay.show(main, original);
   }
 }

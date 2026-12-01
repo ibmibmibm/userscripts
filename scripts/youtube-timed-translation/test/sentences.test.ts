@@ -65,4 +65,9 @@ describe("linesFor", () => {
     expect(linesFor({ ...s, translation: "那怎麼樣？" }, true)).toEqual({ main: "那怎麼樣？", original: "So how?" });
     expect(linesFor({ ...s, translation: "那怎麼樣？" }, false)).toEqual({ main: "那怎麼樣？", original: "" });
   });
+
+  it("shows the original as the main line when the translation is blank", () => {
+    expect(linesFor({ ...s, translation: "" }, false)).toEqual({ main: "So how?", original: "" });
+    expect(linesFor({ ...s, translation: " " }, true)).toEqual({ main: "So how?", original: "" });
+  });
 });

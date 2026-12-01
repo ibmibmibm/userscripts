@@ -28,7 +28,8 @@ function setup(init: Partial<Settings> = {}) {
     url: `https://www.youtube.com/watch?v=${VIDEO}`,
   }).window.document;
   const player = doc.getElementById("movie_player")!;
-  Object.defineProperty(player.querySelector("video")!, "currentTime", { value: 5 });
+  const video = player.querySelector("video")!;
+  Object.defineProperty(video, "currentTime", { value: 5, writable: true });
   let report: (url: string) => void = () => {};
   vi.stubGlobal(
     "PerformanceObserver",
@@ -78,7 +79,7 @@ function setup(init: Partial<Settings> = {}) {
     return box.hidden ? null : box.querySelector(`.${MARKER}-main`)!.textContent;
   };
   const active = () => player.classList.contains(`${MARKER}-active`);
-  return { app, player, report, answers, fetched, targets, hold, setAnswer, frame, shown, active };
+  return { app, player, video, report, answers, fetched, targets, hold, setAnswer, frame, shown, active };
 }
 
 describe("TimedTranslation", () => {
@@ -232,6 +233,60 @@ describe("TimedTranslation", () => {
     app.change({ target: "zh-TW" });
     await settle();
     expect(targets).toHaveLength(4);
+  });
+
+  it("loads the track chosen while the script was off, and shows YouTube's captions until it arrives", async () => {
+    const { app, report, answers, fetched, active, shown } = setup();
+    report(REQUEST);
+    answers[0]();
+    await settle();
+    expect(active()).toBe(true);
+    app.change({ enabled: false });
+    report(REQUEST.replace("lang=en", "lang=ja"));
+    expect(fetched).toHaveLength(1);
+    app.change({ enabled: true });
+    expect(fetched).toHaveLength(2);
+    expect(fetched[1]).toContain("lang=ja");
+    expect(active()).toBe(false);
+    expect(shown()).toBeNull();
+    answers[1]();
+    await settle();
+    expect(active()).toBe(true);
+    expect(shown()).toBe(`zh-TW:${SENTENCE}`);
+  });
+
+  it("shows the original of a line with a blank translation and translates it again later", async () => {
+    const { app, report, answers, targets, setAnswer, shown } = setup({ showOriginal: false });
+    setAnswer((lines) => lines.map(() => ""));
+    report(REQUEST);
+    answers[0]();
+    await settle();
+    expect(targets).toEqual(["zh-TW"]);
+    expect(shown()).toBe(SENTENCE);
+    setAnswer(prefixed);
+    app.change({ target: "ja" });
+    await settle();
+    app.change({ target: "zh-TW" });
+    await settle();
+    expect(targets).toEqual(["zh-TW", "ja", "zh-TW"]);
+    expect(shown()).toBe(`zh-TW:${SENTENCE}`);
+  });
+
+  it("reads no player sizes between sentences", async () => {
+    const { player, video, report, answers, frame, shown } = setup();
+    let heights = 0;
+    Object.defineProperty(player, "clientHeight", { get: () => (heights++, 600) });
+    report(REQUEST);
+    answers[0]();
+    await settle();
+    video.currentTime = 1;
+    frame();
+    frame();
+    expect(heights).toBe(0);
+    expect(shown()).toBeNull();
+    video.currentTime = 5;
+    expect(shown()).toBe(`zh-TW:${SENTENCE}`);
+    expect(heights).toBeGreaterThan(0);
   });
 
   it("reads no player sizes while the script is off, and looks up the video once", async () => {

@@ -49,6 +49,12 @@ export function batches(lines: string[]): { start: number; lines: string[] }[] {
   return out;
 }
 
+/** A translated line, or null when the translation of a nonempty line is blank. */
+function checked(line: string, translation: string): string | null {
+  const text = translation.trim();
+  return text || !line.trim() ? text : null;
+}
+
 /** Run a request, and run it again once when it fails, unless the job is cancelled by then. */
 async function withRetry<T>(call: () => Promise<T>, cancelled: () => boolean): Promise<T> {
   try {
@@ -62,7 +68,8 @@ async function withRetry<T>(call: () => Promise<T>, cancelled: () => boolean): P
 /**
  * Translate one batch. If the answer has a different number of lines, translate each half of the
  * batch again, down to single lines, so that one bad line costs few extra requests. A line is null
- * when its request fails twice, or when cancelled() turns true before its request. No request
+ * when its request fails twice, when its translation is blank, or when cancelled() turns true
+ * before its request. No request
  * starts after cancelled() turns true.
  */
 export async function translateBatch(
@@ -79,8 +86,8 @@ export async function translateBatch(
   } catch {
     return failed();
   }
-  if (result.length === lines.length) return result.map((t) => t.trim());
-  if (lines.length === 1) return [result.join(" ").trim()];
+  if (result.length === lines.length) return result.map((t, i) => checked(lines[i], t));
+  if (lines.length === 1) return [checked(lines[0], result.join(" "))];
   const half = Math.ceil(lines.length / 2);
   const head = await translateBatch(lines.slice(0, half), target, translator, cancelled);
   const tail = await translateBatch(lines.slice(half), target, translator, cancelled);

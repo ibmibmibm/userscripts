@@ -458,11 +458,11 @@
     el.append(text, ...controls);
     return el;
   }
-  function checkbox(doc, id, checked, commit) {
+  function checkbox(doc, id, checked2, commit) {
     const box = doc.createElement("input");
     box.type = "checkbox";
     box.id = id;
-    box.checked = checked;
+    box.checked = checked2;
     box.addEventListener("change", () => commit(box.checked));
     return box;
   }
@@ -607,7 +607,7 @@
   }
   function linesFor(sentence, showOriginal) {
     if (!sentence) return { main: null, original: "" };
-    if (sentence.translation === void 0) return { main: sentence.text, original: "" };
+    if (!sentence.translation?.trim()) return { main: sentence.text, original: "" };
     return { main: sentence.translation, original: showOriginal ? sentence.text : "" };
   }
   function activeIndex(sentences, timeMs) {
@@ -662,6 +662,10 @@
     if (current.length > 0) out.push({ start: start2, lines: current });
     return out;
   }
+  function checked(line, translation) {
+    const text = translation.trim();
+    return text || !line.trim() ? text : null;
+  }
   async function withRetry(call, cancelled) {
     try {
       return await call();
@@ -679,8 +683,8 @@
     } catch {
       return failed();
     }
-    if (result.length === lines.length) return result.map((t) => t.trim());
-    if (lines.length === 1) return [result.join(" ").trim()];
+    if (result.length === lines.length) return result.map((t, i) => checked(lines[i], t));
+    if (lines.length === 1) return [checked(lines[0], result.join(" "))];
     const half = Math.ceil(lines.length / 2);
     const head = await translateBatch(lines.slice(0, half), target, translator, cancelled);
     const tail = await translateBatch(lines.slice(half), target, translator, cancelled);
@@ -747,9 +751,12 @@
         this.updateActive();
         return;
       }
+      if (this.lastTrackUrl && trackKey(this.lastTrackUrl) !== this.track?.key) {
+        this.loadTrack(this.lastTrackUrl);
+        return;
+      }
       if (!this.track) {
-        if (this.lastTrackUrl) this.loadTrack(this.lastTrackUrl);
-        else this.waitForCaptions();
+        this.waitForCaptions();
         return;
       }
       this.updateActive();
@@ -873,7 +880,7 @@
       }
       this.panel?.ensureButton();
     }
-    /** Show the sentence at the current video time. With nothing to show, it reads no sizes. */
+    /** Show the sentence at the current video time. With no sentence to show, it reads no sizes. */
     render(player, overlay) {
       overlay.setFont(this.settings.fontFamily, this.settings.fontScale);
       const track = this.track;
@@ -884,8 +891,13 @@
         overlay.show(null, "");
         return;
       }
+      const sentence = track.sentences[activeIndex(track.sentences, video.currentTime * 1e3)];
+      if (!sentence) {
+        overlay.show(null, "");
+        return;
+      }
       overlay.layout();
-      const { main, original } = linesFor(track.sentences[activeIndex(track.sentences, video.currentTime * 1e3)], this.settings.showOriginal);
+      const { main, original } = linesFor(sentence, this.settings.showOriginal);
       overlay.show(main, original);
     }
   };

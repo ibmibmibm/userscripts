@@ -71,6 +71,14 @@ describe("translateBatch", () => {
     expect(t.calls).toEqual([["a", "b", "c", "d"], ["a", "b"], ["c", "d"], ["c"], ["d"]]);
   });
 
+  it("marks a blank translation of a nonempty line as failed", async () => {
+    const t = fake((lines) => lines.map((l) => (l === "b" || l === "" ? "  " : `<${l}>`)));
+    await expect(translateBatch(["a", "b", ""], "ja", t)).resolves.toEqual(["<a>", null, ""]);
+    const empty = googleTranslator(async () => JSON.stringify([[]]));
+    await expect(translateBatch(["a"], "ja", empty)).resolves.toEqual([null]);
+    await expect(translateBatch(["a", "b"], "ja", empty)).resolves.toEqual([null, null]);
+  });
+
   it("tries a failed batch once more, then marks its lines as failed", async () => {
     let n = 0;
     const flaky = fake((lines) => (n++ === 0 ? new Error("HTTP 429") : lines.map((l) => l.toUpperCase())));

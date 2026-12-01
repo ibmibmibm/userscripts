@@ -37,10 +37,13 @@ export function toSentences(words: Word[]): Sentence[] {
   return out;
 }
 
-/** The main line and the smaller original line for a sentence. Before its translation arrives, the original is the main line. */
+/**
+ * The main line and the smaller original line for a sentence. Before its translation arrives, or
+ * when the translation is blank, the original is the main line.
+ */
 export function linesFor(sentence: Sentence | undefined, showOriginal: boolean): { main: string | null; original: string } {
   if (!sentence) return { main: null, original: "" };
-  if (sentence.translation === undefined) return { main: sentence.text, original: "" };
+  if (!sentence.translation?.trim()) return { main: sentence.text, original: "" };
   return { main: sentence.translation, original: showOriginal ? sentence.text : "" };
 }
 
