@@ -29,6 +29,30 @@ export function enhance(doc: Document, site: Site, deps: UiDeps): "added" | "pre
   return "added";
 }
 
+/** Wait after a page change before looking for the work again, so a burst of changes costs one parse. */
+export const RECHECK_DELAY_MS = 1000;
+
+/**
+ * Adds the panel now, then watches the page instead of polling. While a panel is on the page, a change
+ * costs one selector lookup. When the page has no panel (the work was not there yet, or the host
+ * replaced the content and took the panel with it), the next change schedules one more try.
+ */
+export function watch(doc: Document, site: Site, deps: UiDeps): MutationObserver {
+  let pending = false;
+  const check = () => {
+    pending = false;
+    enhance(doc, site, deps);
+  };
+  check();
+  const observer = new doc.defaultView!.MutationObserver(() => {
+    if (pending || doc.querySelector(`.${MARKER}`)) return;
+    pending = true;
+    setTimeout(check, RECHECK_DELAY_MS);
+  });
+  observer.observe(doc.body, { childList: true, subtree: true });
+  return observer;
+}
+
 function start(site: Site): void {
   const deps: UiDeps = {
     version: VERSION,
@@ -42,7 +66,7 @@ function start(site: Site): void {
       return w;
     },
   };
-  setInterval(() => enhance(document, site, deps), 1000);
+  watch(document, site, deps);
 }
 
 if (typeof window !== "undefined" && typeof document !== "undefined") {
