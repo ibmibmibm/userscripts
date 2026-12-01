@@ -279,7 +279,7 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
   }
 
   let searching = false;
-  search.addEventListener("click", async () => {
+  const runSearch = async () => {
     if (searching) return;
     searching = true;
     const q = query();
@@ -288,6 +288,14 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
     } finally {
       searching = false;
     }
+  };
+  search.addEventListener("click", () => void runSearch());
+  // The panel sits inside the work edit form, where Enter in a text input submits the edit.
+  // Enter searches instead; an Enter that confirms an IME composition is left to the IME.
+  fields.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+    e.preventDefault();
+    void runSearch();
   });
 
   /** Marks the artist field as waiting for the recordings lookup, or clears that mark. */

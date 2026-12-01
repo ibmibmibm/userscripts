@@ -465,6 +465,50 @@ describe("enhancePage", () => {
     expect(q(panel, "site-status").textContent).toBe("No results");
   });
 
+  it("searches on Enter in a panel field instead of submitting the work edit form", async () => {
+    const doc = editDocument();
+    const { d, fetched } = deps();
+    const panel = enhancePage(doc, editInfo, d)!;
+    await settle();
+    const form = doc.querySelector("form")!;
+    expect(form.contains(panel)).toBe(true);
+    let submits = 0;
+    form.addEventListener("submit", (e) => {
+      submits += 1;
+      e.preventDefault();
+    });
+    const requestSubmit = vi.spyOn(form, "requestSubmit");
+    const win = doc.defaultView!;
+    for (const f of ["title", "artist", "lyricist", "composer"]) {
+      fetched.length = 0;
+      const enter = new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+      q<HTMLInputElement>(panel, f).dispatchEvent(enter);
+      expect(enter.defaultPrevented).toBe(true);
+      await settle();
+      expect(fetched.length).toBe(2);
+    }
+    expect(submits).toBe(0);
+    expect(requestSubmit).not.toHaveBeenCalled();
+  });
+
+  it("leaves an Enter that confirms an IME composition alone", async () => {
+    const doc = editDocument();
+    const { d, fetched } = deps();
+    const panel = enhancePage(doc, editInfo, d)!;
+    await settle();
+    const win = doc.defaultView!;
+    const composing = [
+      new win.KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true }),
+      new win.KeyboardEvent("keydown", { key: "Enter", keyCode: 229, bubbles: true, cancelable: true }),
+    ];
+    for (const e of composing) {
+      q<HTMLInputElement>(panel, "title").dispatchEvent(e);
+      expect(e.defaultPrevented).toBe(false);
+    }
+    await settle();
+    expect(fetched).toEqual([]);
+  });
+
   it("says No results parsed for a long page without rows and ignores clicks while searching", async () => {
     const doc = editDocument();
     let count = 0;

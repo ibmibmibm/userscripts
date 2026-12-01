@@ -982,7 +982,7 @@ fieldset.${MARKER} .${MARKER}-rows {
       }
     }
     let searching = false;
-    search.addEventListener("click", async () => {
+    const runSearch = async () => {
       if (searching) return;
       searching = true;
       const q = query();
@@ -991,6 +991,12 @@ fieldset.${MARKER} .${MARKER}-rows {
       } finally {
         searching = false;
       }
+    };
+    search.addEventListener("click", () => void runSearch());
+    fields.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      void runSearch();
     });
     const setArtistPending = (pending) => {
       inputs.artist.placeholder = pending ? "Looking up…" : "";
