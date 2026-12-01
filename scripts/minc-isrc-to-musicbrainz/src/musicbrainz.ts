@@ -1,6 +1,7 @@
 import { arr, luceneQuote, type Json } from "../../../lib/musicbrainz-json";
 import { createRequestQueue, type RequestQueue } from "../../../lib/musicbrainz-queue";
 import { mbGetJson } from "../../../lib/musicbrainz-request";
+import { throwIfAborted } from "../../../lib/timeout-signal";
 import type { MbMedium, MbReleaseHit, MincRelease } from "./types";
 
 const WS = "https://musicbrainz.org/ws/2/release/";
@@ -71,7 +72,7 @@ export async function searchReleases(
   signal?: AbortSignal,
 ): Promise<MbReleaseHit[]> {
   for (const query of buildQueries(release)) {
-    signal?.throwIfAborted();
+    throwIfAborted(signal);
     let hits = await runQuery(query, fetchFn, schedule, signal);
     if (query.startsWith("barcode:") && release.barcode) {
       hits = hits.filter((h) => h.barcode === release.barcode);

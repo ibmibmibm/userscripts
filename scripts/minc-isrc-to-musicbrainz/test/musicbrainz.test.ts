@@ -175,6 +175,16 @@ describe("request spacing", () => {
     expect(starts).toHaveLength(1);
   });
 
+  it("searches with a signal that has no throwIfAborted method, as in older browsers", async () => {
+    const r = parseProductModal(loadFixture("two-cd-dvd"))!;
+    const { f } = timedFetch({ 'catno:"TFCC-86851"': mb("catno-multi") });
+    const signal = new AbortController().signal;
+    Object.defineProperty(signal, "throwIfAborted", { value: undefined });
+    const search = searchReleases(r, f, createRequestQueue(), signal);
+    await vi.advanceTimersByTimeAsync(MB_REQUEST_GAP_MS * 2);
+    expect(await search).toHaveLength(2);
+  });
+
   it("spaces a retry after a failed search", async () => {
     const r = parseProductModal(loadFixture("single-cd"))!;
     const schedule = createRequestQueue();

@@ -187,7 +187,7 @@
   }
   async function searchReleases(release, fetchFn = fetch, schedule = mbQueue, signal) {
     for (const query of buildQueries(release)) {
-      signal?.throwIfAborted();
+      throwIfAborted(signal);
       let hits = await runQuery(query, fetchFn, schedule, signal);
       if (query.startsWith("barcode:") && release.barcode) {
         hits = hits.filter((h) => h.barcode === release.barcode);
