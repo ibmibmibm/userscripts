@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { MARKER } from "../src/dom";
-import { TimedTranslation } from "../src/main";
+import { TimedTranslation, TRACK_TIMEOUT_MS } from "../src/main";
 import { DEFAULTS, type Settings } from "../src/settings";
 import type { Translator } from "../src/translate";
 import { FIXTURES } from "./helpers";
@@ -53,10 +53,17 @@ function setup(init: Partial<Settings> = {}) {
   let body = BODY;
   /** Answer the next track loads with this body. */
   const setBody = (b: string) => (body = b);
-  vi.stubGlobal("fetch", (url: string) => {
+  /** The signal of each fetch, in order. A fetch rejects with the reason of its signal when it aborts. */
+  const signals: AbortSignal[] = [];
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
     fetched.push(url);
     const BODY = body;
-    return new Promise((resolve) => answers.push((response = new Response(BODY)) => resolve(response)));
+    const signal = init?.signal ?? new AbortController().signal;
+    signals.push(signal);
+    return new Promise((resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason));
+      answers.push((response = new Response(BODY)) => resolve(response));
+    });
   });
   const targets: string[] = [];
   let answer = prefixed;
@@ -87,7 +94,7 @@ function setup(init: Partial<Settings> = {}) {
   };
   const active = () => player.classList.contains(`${MARKER}-active`);
   const frameCount = () => frames;
-  return { app, doc, player, video, report, answers, fetched, targets, hold, setAnswer, setBody, frame, frameCount, shown, active };
+  return { app, doc, player, video, report, answers, fetched, signals, targets, hold, setAnswer, setBody, frame, frameCount, shown, active };
 }
 
 /** A json3 body with one sentence for each [text, start ms]; each sentence lasts one second. */
@@ -95,10 +102,19 @@ const json3 = (sentences: [string, number][]) =>
   JSON.stringify({ events: sentences.map(([utf8, tStartMs]) => ({ tStartMs, dDurationMs: 1000, segs: [{ utf8 }] })) });
 
 describe("TimedTranslation", () => {
-  beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    // AbortSignal.timeout runs on a real timer; this one runs on the fake setTimeout.
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new DOMException("The operation timed out.", "TimeoutError")), ms);
+      return controller.signal;
+    });
+  });
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it("loads the original track of the player's request and translates it", async () => {
@@ -480,6 +496,68 @@ describe("TimedTranslation", () => {
     app.change({ enabled: true });
     expect(fetched).toHaveLength(2);
     answers[1]();
+    await settle();
+    expect(active()).toBe(true);
+    expect(shown()).toBe(`zh-TW:${SENTENCE}`);
+  });
+
+  it("gives up a stalled track load, and loads the track again for a later player request", async () => {
+    const { report, answers, fetched, active, shown } = setup();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    report(REQUEST);
+    expect(fetched).toHaveLength(1);
+    // The player asks again with a fresh token while the first load still runs.
+    report(REQUEST.replace("TOKEN", "TOKEN2"));
+    expect(fetched).toHaveLength(1);
+    vi.advanceTimersByTime(TRACK_TIMEOUT_MS);
+    await settle();
+    report(REQUEST.replace("TOKEN", "TOKEN3"));
+    expect(fetched).toHaveLength(2);
+    expect(fetched[1]).toContain("pot=TOKEN3");
+    answers[1]();
+    await settle();
+    expect(active()).toBe(true);
+    expect(shown()).toBe(`zh-TW:${SENTENCE}`);
+  });
+
+  it("loads a stalled track again when the user turns the script off and on after the timeout", async () => {
+    const { app, report, fetched } = setup();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    report(REQUEST);
+    vi.advanceTimersByTime(TRACK_TIMEOUT_MS);
+    await settle();
+    app.change({ enabled: false });
+    app.change({ enabled: true });
+    expect(fetched).toHaveLength(2);
+  });
+
+  it("aborts the track load when the user leaves the video or the player switches tracks", async () => {
+    const { doc, report, signals } = setup();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    report(REQUEST);
+    report(REQUEST.replace("lang=en", "lang=ja"));
+    expect(signals[0].aborted).toBe(true);
+    expect(signals[1].aborted).toBe(false);
+    doc.defaultView!.history.pushState({}, "", "/watch?v=otherVideo1");
+    doc.dispatchEvent(new doc.defaultView!.Event("yt-navigate-finish"));
+    expect(signals[1].aborted).toBe(true);
+    await settle();
+    // A cancelled load is no failure.
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("keeps a newer load of a track when an older load of the same track fails late", async () => {
+    const { report, answers, fetched, active, shown } = setup();
+    report(REQUEST);
+    report(REQUEST.replace("lang=en", "lang=ja"));
+    // Back to the first track before the abort of its first load arrives.
+    report(REQUEST.replace("TOKEN", "TOKEN2"));
+    expect(fetched).toHaveLength(3);
+    await settle();
+    // The player asks again; the newer load still owns the track, so no fetch starts.
+    report(REQUEST.replace("TOKEN", "TOKEN3"));
+    expect(fetched).toHaveLength(3);
+    answers[2]();
     await settle();
     expect(active()).toBe(true);
     expect(shown()).toBe(`zh-TW:${SENTENCE}`);

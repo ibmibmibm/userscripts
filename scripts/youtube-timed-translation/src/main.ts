@@ -1,3 +1,4 @@
+import { timeoutSignal } from "../../../lib/timeout-signal";
 import { LruCache } from "./cache";
 import { observeCaptionRequests, originalTrackUrl, trackKey, videoIdFromUrl } from "./captions";
 import { gmPostForm } from "./fetch";
@@ -18,6 +19,8 @@ const CAPTION_WAIT_MS = 3000;
 export const CACHE_ENTRIES = 20;
 /** The script remembers at most this many of its own track requests whose timing entry has not arrived. */
 const OWN_REQUEST_LIMIT = 50;
+/** A track download with no full answer after this long fails, so that a later request can load the track again. */
+export const TRACK_TIMEOUT_MS = 15000;
 /** The player's main video, whose clock the box follows. */
 const MAIN_VIDEO = "video.html5-main-video";
 
@@ -26,6 +29,8 @@ interface Track {
   sentences: Sentence[];
   /** The target language of a finished translation with no failed line, or null. */
   target: string | null;
+  /** Aborts the download of the track when the user leaves the video or the player switches tracks. */
+  controller: AbortController;
 }
 
 export class TimedTranslation {
@@ -127,6 +132,7 @@ export class TimedTranslation {
     const id = videoIdFromUrl(this.doc.location.href);
     if (id === this.videoId) return;
     this.videoId = id;
+    this.track?.controller.abort();
     this.track = null;
     this.lastTrackUrl = null;
     this.loadToken += 1;
@@ -174,9 +180,11 @@ export class TimedTranslation {
 
   private loadTrack(url: string): void {
     const key = trackKey(url);
-    // The track is loading or has sentences. A track without sentences is not kept, so that a later request loads it again.
+    // The track is loading or has sentences. A track whose load fails, times out, or has no
+    // sentences is not kept, so that a later request loads it again.
     if (this.track?.key === key) return;
-    const track: Track = { key, sentences: [], target: null };
+    this.track?.controller.abort();
+    const track: Track = { key, sentences: [], target: null, controller: new AbortController() };
     this.track = track;
     this.translateToken += 1;
     // YouTube's captions show until the new track has sentences.
@@ -187,7 +195,8 @@ export class TimedTranslation {
   private async load(url: string, track: Track, token: number): Promise<void> {
     try {
       this.addOwnRequest(url);
-      const response = await fetch(url, { credentials: "include" });
+      const signal = timeoutSignal(TRACK_TIMEOUT_MS, track.controller.signal);
+      const response = await fetch(url, { credentials: "include", signal });
       const body = await response.text();
       if (token !== this.loadToken) return;
       if (!response.ok || !body) throw new Error(`HTTP ${response.status}, ${body.length} bytes`);
@@ -198,7 +207,10 @@ export class TimedTranslation {
         return;
       }
     } catch (e) {
+      // A newer track or video cancelled this load and owns the state now.
+      if (track.controller.signal.aborted) return;
       console.warn("[youtube-timed-translation] caption track failed:", e);
+      // Only the load that still owns the track clears it, not an older load of the same track.
       if (this.track === track) this.track = null;
       this.updateActive();
       return;

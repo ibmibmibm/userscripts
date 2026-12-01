@@ -16,6 +16,36 @@
 // ==/UserScript==
 "use strict";
 (() => {
+  // lib/timeout-signal.ts
+  function timeoutSignal(ms, signal) {
+    const timeout = typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(ms) : fallbackTimeout(ms);
+    if (!signal) return timeout;
+    if (typeof AbortSignal.any === "function") return AbortSignal.any([signal, timeout]);
+    return fallbackAny([signal, timeout]);
+  }
+  function fallbackTimeout(ms) {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new DOMException("The operation timed out.", "TimeoutError")), ms);
+    return controller.signal;
+  }
+  function fallbackAny(signals) {
+    const controller = new AbortController();
+    const aborted = signals.find((s) => s.aborted);
+    if (aborted) {
+      controller.abort(aborted.reason);
+      return controller.signal;
+    }
+    const listeners = signals.map((s) => {
+      const listener = () => {
+        controller.abort(s.reason);
+        signals.forEach((t, i) => t.removeEventListener("abort", listeners[i]));
+      };
+      s.addEventListener("abort", listener);
+      return listener;
+    });
+    return controller.signal;
+  }
+
   // scripts/youtube-timed-translation/src/cache.ts
   var LruCache = class {
     constructor(limit) {
@@ -718,6 +748,7 @@
   var CAPTION_WAIT_MS = 3e3;
   var CACHE_ENTRIES = 20;
   var OWN_REQUEST_LIMIT = 50;
+  var TRACK_TIMEOUT_MS = 15e3;
   var MAIN_VIDEO = "video.html5-main-video";
   var TimedTranslation = class {
     constructor(doc, settings, translator, save) {
@@ -806,6 +837,7 @@
       const id = videoIdFromUrl(this.doc.location.href);
       if (id === this.videoId) return;
       this.videoId = id;
+      this.track?.controller.abort();
       this.track = null;
       this.lastTrackUrl = null;
       this.loadToken += 1;
@@ -849,7 +881,8 @@
     loadTrack(url) {
       const key = trackKey(url);
       if (this.track?.key === key) return;
-      const track = { key, sentences: [], target: null };
+      this.track?.controller.abort();
+      const track = { key, sentences: [], target: null, controller: new AbortController() };
       this.track = track;
       this.translateToken += 1;
       this.updateActive();
@@ -858,7 +891,8 @@
     async load(url, track, token) {
       try {
         this.addOwnRequest(url);
-        const response = await fetch(url, { credentials: "include" });
+        const signal = timeoutSignal(TRACK_TIMEOUT_MS, track.controller.signal);
+        const response = await fetch(url, { credentials: "include", signal });
         const body = await response.text();
         if (token !== this.loadToken) return;
         if (!response.ok || !body) throw new Error(`HTTP ${response.status}, ${body.length} bytes`);
@@ -869,6 +903,7 @@
           return;
         }
       } catch (e) {
+        if (track.controller.signal.aborted) return;
         console.warn("[youtube-timed-translation] caption track failed:", e);
         if (this.track === track) this.track = null;
         this.updateActive();

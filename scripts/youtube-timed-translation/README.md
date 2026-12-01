@@ -40,7 +40,9 @@ The script runs on every `www.youtube.com` page, because YouTube moves between p
 YouTube answers a plain request for a caption track with an empty body, because the request needs a proof token
 (`pot`). The player's own request carries the token, so the script watches the timedtext requests with a
 `PerformanceObserver` and fetches the player's URL again with `fmt=json3` and without `tlang`. A request whose `v`
-parameter is not the current video, for example the captions of an ad, is ignored.
+parameter is not the current video, for example the captions of an ad, is ignored. A track download that has no full
+answer after 15 s fails, so that the next request of the player loads the track again. Leaving the video or switching
+tracks cancels the download.
 
 A word starts at `tStartMs + tOffsetMs` and ends at the start of the next word, or 1.2 s after its own start at the
 latest. A sentence ends at end punctuation, at a silence longer than 0.8 s, or at 20 words. A manual track has no word
