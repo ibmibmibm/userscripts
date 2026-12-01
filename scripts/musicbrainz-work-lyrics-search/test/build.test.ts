@@ -1,4 +1,4 @@
-import { buildScript } from "../../../test/build";
+import { buildScript } from "../../../lib/test/build-helper";
 
 describe("build", () => {
   it("writes one user.js file with the header, grants, and connects", () => {
