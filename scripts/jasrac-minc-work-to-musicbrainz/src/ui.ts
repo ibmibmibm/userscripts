@@ -205,7 +205,8 @@ export function enhancePage(doc: Document, info: WorkInfo, deps: UiDeps, dispose
   };
 
   // A result for a panel that the host page removed is dropped, so it starts no further request.
-  // A lookup that a newer one replaces is aborted, so it gives up its place in the request queue.
+  // A lookup that a newer one replaces is aborted, so it gives up its place in the request queue,
+  // and a request that already started is cancelled.
   const runLookup = () => {
     const mbid = state.target;
     if (!mbid || dispose?.aborted) return;
@@ -226,7 +227,8 @@ export function enhancePage(doc: Document, info: WorkInfo, deps: UiDeps, dispose
         renderDiff();
       },
       (err: unknown) => {
-        if (seq !== state.seq || !panel.isConnected) return;
+        // A cancelled lookup was abandoned on purpose, so its abort error is not shown.
+        if (lookup.signal.aborted || seq !== state.seq || !panel.isConnected) return;
         if (err instanceof MbNotFound) setStatus("Work not found");
         else setStatus(err instanceof Error ? err.message : String(err), runLookup);
       },

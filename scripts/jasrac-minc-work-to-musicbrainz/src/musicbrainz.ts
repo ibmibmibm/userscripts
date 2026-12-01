@@ -41,7 +41,7 @@ async function request(path: string, opts: MbOptions): Promise<unknown> {
   const sleep = opts.sleep ?? defaultSleep;
   const queue = opts.queue ?? shared;
   for (let attempt = 0; ; attempt++) {
-    const res = await queue(() => fetchFn(WS + path, { headers: { Accept: "application/json" }, signal: timeoutSignal(15000) }), opts.signal);
+    const res = await queue(() => fetchFn(WS + path, { headers: { Accept: "application/json" }, signal: timeoutSignal(15000, opts.signal) }), opts.signal);
     if (res.status === 503 && attempt < 2) {
       await sleep(2000);
       continue;

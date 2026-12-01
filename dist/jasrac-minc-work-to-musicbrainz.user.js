@@ -89,7 +89,7 @@
     const sleep = opts.sleep ?? defaultSleep2;
     const queue = opts.queue ?? shared;
     for (let attempt = 0; ; attempt++) {
-      const res = await queue(() => fetchFn(WS + path, { headers: { Accept: "application/json" }, signal: timeoutSignal(15e3) }), opts.signal);
+      const res = await queue(() => fetchFn(WS + path, { headers: { Accept: "application/json" }, signal: timeoutSignal(15e3, opts.signal) }), opts.signal);
       if (res.status === 503 && attempt < 2) {
         await sleep(2e3);
         continue;
@@ -787,7 +787,7 @@
           renderDiff();
         },
         (err) => {
-          if (seq !== state.seq || !panel.isConnected) return;
+          if (lookup.signal.aborted || seq !== state.seq || !panel.isConnected) return;
           if (err instanceof MbNotFound) setStatus("Work not found");
           else setStatus(err instanceof Error ? err.message : String(err), runLookup);
         }

@@ -264,6 +264,54 @@ describe("enhancePage", () => {
     expect(q(panel, "status").textContent).toBe("");
   });
 
+  it("cancels a started request when the target is cleared and shows no abort error", async () => {
+    const doc = jwidDocument("jwid-70342415");
+    const signals: AbortSignal[] = [];
+    const fetchFn = ((_input: RequestInfo | URL, init?: RequestInit) => {
+      const signal = init!.signal!;
+      signals.push(signal);
+      return new Promise<Response>((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    }) as typeof fetch;
+    const queue = createRequestQueue({ gap: 0 });
+    const { d } = deps({ lookupWork: (mbid, signal) => lookupWork(mbid, { fetchFn, queue, signal }) });
+    const panel = enhancePage(doc, parseJwid(doc)!, d);
+    const input = q<HTMLInputElement>(panel, "ref");
+    const Event = (doc.defaultView as Window & typeof globalThis).Event;
+    input.value = LEMON;
+    input.dispatchEvent(new Event("input"));
+    await settle();
+    expect(signals.length).toBe(1);
+    expect(signals[0].aborted).toBe(false);
+    input.value = "";
+    input.dispatchEvent(new Event("input"));
+    await settle();
+    expect(signals[0].aborted).toBe(true);
+    expect(q(panel, "status").textContent).toBe("");
+  });
+
+  it("shows no abort error when disposal cancels the lookup of a panel still on the page", async () => {
+    const doc = jwidDocument("jwid-70342415");
+    const fetchFn = ((_input: RequestInfo | URL, init?: RequestInit) => {
+      const signal = init!.signal!;
+      return new Promise<Response>((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    }) as typeof fetch;
+    const queue = createRequestQueue({ gap: 0 });
+    const { d } = deps({ lookupWork: (mbid, signal) => lookupWork(mbid, { fetchFn, queue, signal }) });
+    const dispose = new AbortController();
+    const panel = enhancePage(doc, parseJwid(doc)!, d, dispose.signal);
+    const input = q<HTMLInputElement>(panel, "ref");
+    input.value = LEMON;
+    input.dispatchEvent(new (doc.defaultView as Window & typeof globalThis).Event("input"));
+    await settle();
+    dispose.abort();
+    await settle();
+    expect(q(panel, "status").textContent).toBe("Loading work…");
+  });
+
   it("drops a search result that arrives after the host page removed the panel", async () => {
     const doc = jwidDocument("jwid-70342415");
     const pending: ((hits: WorkHit[]) => void)[] = [];
