@@ -1,3 +1,4 @@
+import type { LinkSet } from "./links";
 import { searchQuery } from "./query";
 import { rankRows } from "./rank";
 import { MUSIXMATCH_SEARCH } from "./sites";
@@ -12,8 +13,8 @@ export interface UiDeps {
   fetchText: (url: string, charset?: string, emptyStatus?: number) => Promise<string>;
   /** Looks up the work's people; onWork gets the work credits before the slower recordings lookup ends. */
   lookupPeople: (mbid: string, onWork: (credits: WorkCredits) => void) => Promise<WorkPeople>;
-  /** True when the external links editor already holds the URL. */
-  hasLink: (url: string) => boolean;
+  /** Reads the external links editor once; the set tells whether it already holds a URL. */
+  readLinks: () => LinkSet;
   /** Writes the URL into the external links editor; false when the editor did not react. */
   addLink: (url: string) => Promise<boolean>;
 }
@@ -188,7 +189,8 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
     return view;
   });
 
-  function renderRow(scored: ScoredRow): HTMLLIElement {
+  /** One row; `links` is the editor as read once for the whole result list. */
+  function renderRow(scored: ScoredRow, links: LinkSet): HTMLLIElement {
     const li = el(doc, "li", "row");
     const link = el(doc, "a", "link");
     link.href = scored.row.url;
@@ -212,7 +214,7 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
     }
     li.appendChild(link);
     li.append(" ");
-    if (deps.hasLink(scored.row.url)) {
+    if (links.has(scored.row.url)) {
       li.appendChild(el(doc, "span", "added", "added"));
     } else {
       const add = el(doc, "button", "add", "Add");
@@ -220,7 +222,8 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
       add.addEventListener("click", async () => {
         add.disabled = true;
         status.textContent = "";
-        const ok = await deps.addLink(scored.row.url);
+        // The user may have added the link by hand since the results appeared, so read the editor again.
+        const ok = deps.readLinks().has(scored.row.url) || (await deps.addLink(scored.row.url));
         if (ok) {
           add.replaceWith(el(doc, "span", "added", "added"));
         } else {
@@ -248,7 +251,8 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
         return;
       }
       view.status.textContent = `${rows.length} result${rows.length === 1 ? "" : "s"}`;
-      for (const scored of rankRows(q, rows)) view.rows.appendChild(renderRow(scored));
+      const links = deps.readLinks();
+      for (const scored of rankRows(q, rows)) view.rows.appendChild(renderRow(scored, links));
     } catch (e) {
       if (seq !== view.seq) return;
       view.status.textContent = `Request failed: ${(e as Error).message}`;

@@ -1,5 +1,5 @@
 import { gmFetchText } from "./fetch";
-import { addLink, hasLink } from "./links";
+import { addLink, readLinks } from "./links";
 import { createRequestQueue } from "../../../lib/musicbrainz-queue";
 import { fetchJson, lookupWorkPeople, mbidFromUrl } from "./musicbrainz";
 import { SITES } from "./sites";
@@ -56,7 +56,7 @@ function start(): void {
     sites: SITES,
     fetchText: (url, charset, emptyStatus) => gmFetchText(url, charset, GM_xmlhttpRequest, emptyStatus),
     lookupPeople: (mbid, onWork) => lookupWorkPeople(mbid, (url) => fetchJson(url, { schedule }), onWork),
-    hasLink: (url) => hasLink(document, url),
+    readLinks: () => readLinks(document),
     addLink: (url) => addLink(document, url),
   };
   mountWhenReady(document, deps);

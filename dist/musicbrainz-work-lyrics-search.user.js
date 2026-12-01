@@ -91,9 +91,6 @@
     for (const input of urlInputs(doc)) add(input.value);
     return { has: (url) => keys.has(linkKey(url)) };
   }
-  function hasLink(doc, url) {
-    return readLinks(doc).has(url);
-  }
   var defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
   async function addLink(doc, url, sleep = defaultSleep) {
     const win = doc.defaultView;
@@ -269,25 +266,27 @@
   function fetchJson(url, opts) {
     return mbGetJson(url, { queue: opts.schedule, fetchFn: opts.fetchFn, sleep: opts.sleep, random: opts.random, retries503: 1, retryDelayMs: 2e3 });
   }
-  function unique(names) {
-    return names.filter((n, i) => n.length > 0 && names.indexOf(n) === i);
+  function addNames(set, names) {
+    for (const n of names) if (n) set.add(n);
+    return set;
   }
+  var joinNames = (set) => Array.from(set).join(" / ");
   function peopleFromWork(json) {
     const rels = arr(json?.relations);
-    const names = (type) => unique(rels.filter((r) => str(r.type) === type && r.artist).map((r) => str(r.artist.name))).join(" / ");
+    const names = (type) => joinNames(addNames(/* @__PURE__ */ new Set(), rels.filter((r) => str(r.type) === type && r.artist).map((r) => str(r.artist.name))));
     return { lyricist: names("lyricist"), composer: names("composer") };
   }
-  function artistFromRecordings(json) {
-    const recordings = arr(json?.recordings);
-    const phrases = recordings.map((rec) => arr(rec["artist-credit"]).map((c) => str(c.name) + str(c.joinphrase)).join(""));
-    return unique(phrases).join(" / ");
+  function creditPhrase(rec) {
+    return arr(rec["artist-credit"]).map((c) => str(c.name) + str(c.joinphrase)).join("");
   }
   var RECORDINGS_PAGE_SIZE = 100;
   var MAX_RECORDING_PAGES = 5;
   async function lookupWorkPeople(mbid, fetchJsonFn, onWork) {
     const work = await fetchJsonFn(`${WS}work/${mbid}?inc=artist-rels&fmt=json`);
-    onWork?.({ title: str(work?.title), ...peopleFromWork(work) });
-    const recordings = [];
+    const credits = peopleFromWork(work);
+    onWork?.({ title: str(work?.title), ...credits });
+    const phrases = /* @__PURE__ */ new Set();
+    let read = 0;
     let total = 0;
     let error = null;
     let page = 0;
@@ -301,17 +300,18 @@
         break;
       }
       const got = arr(json?.recordings);
-      recordings.push(...got);
+      addNames(phrases, got.map(creditPhrase));
+      read += got.length;
       const count = json?.["recording-count"];
-      total = typeof count === "number" ? count : recordings.length;
-      if (got.length === 0 || recordings.length >= total) break;
+      total = typeof count === "number" ? count : read;
+      if (got.length === 0 || read >= total) break;
     }
-    const people = { artist: artistFromRecordings({ recordings }), ...peopleFromWork(work) };
+    const people = { artist: joinNames(phrases), ...credits };
     if (error !== null) {
       people.artistIncomplete = true;
       people.artistError = error;
       people.artistPages = page;
-    } else if (recordings.length < total) {
+    } else if (read < total) {
       people.artistSampled = true;
     }
     return people;
@@ -766,7 +766,7 @@ fieldset.${MARKER} .${MARKER}-rows {
       retry.addEventListener("click", () => void searchSite(view, query()));
       return view;
     });
-    function renderRow(scored) {
+    function renderRow(scored, links) {
       const li = el(doc, "li", "row");
       const link = el(doc, "a", "link");
       link.href = scored.row.url;
@@ -790,7 +790,7 @@ fieldset.${MARKER} .${MARKER}-rows {
       }
       li.appendChild(link);
       li.append(" ");
-      if (deps.hasLink(scored.row.url)) {
+      if (links.has(scored.row.url)) {
         li.appendChild(el(doc, "span", "added", "added"));
       } else {
         const add = el(doc, "button", "add", "Add");
@@ -798,7 +798,7 @@ fieldset.${MARKER} .${MARKER}-rows {
         add.addEventListener("click", async () => {
           add.disabled = true;
           status.textContent = "";
-          const ok = await deps.addLink(scored.row.url);
+          const ok = deps.readLinks().has(scored.row.url) || await deps.addLink(scored.row.url);
           if (ok) {
             add.replaceWith(el(doc, "span", "added", "added"));
           } else {
@@ -825,7 +825,8 @@ fieldset.${MARKER} .${MARKER}-rows {
           return;
         }
         view.status.textContent = `${rows.length} result${rows.length === 1 ? "" : "s"}`;
-        for (const scored of rankRows(q, rows)) view.rows.appendChild(renderRow(scored));
+        const links = deps.readLinks();
+        for (const scored of rankRows(q, rows)) view.rows.appendChild(renderRow(scored, links));
       } catch (e) {
         if (seq !== view.seq) return;
         view.status.textContent = `Request failed: ${e.message}`;
@@ -925,7 +926,7 @@ fieldset.${MARKER} .${MARKER}-rows {
       sites: SITES,
       fetchText: (url, charset, emptyStatus) => gmFetchText(url, charset, GM_xmlhttpRequest, emptyStatus),
       lookupPeople: (mbid, onWork) => lookupWorkPeople(mbid, (url) => fetchJson(url, { schedule }), onWork),
-      hasLink: (url) => hasLink(document, url),
+      readLinks: () => readLinks(document),
       addLink: (url) => addLink(document, url)
     };
     mountWhenReady(document, deps);

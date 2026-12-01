@@ -8,7 +8,7 @@ const deps: UiDeps = {
   sites: [],
   fetchText: async () => "",
   lookupPeople: async () => ({ artist: "", lyricist: "", composer: "" }),
-  hasLink: () => false,
+  readLinks: () => ({ has: () => false }),
   addLink: async () => false,
 };
 

@@ -51,7 +51,7 @@ function deps(over: Partial<UiDeps> = {}) {
       return url.startsWith("https://a.invalid") ? PAGE_A : "<ul></ul>";
     },
     lookupPeople: async () => ({ artist: "米津玄師", lyricist: "米津玄師", composer: "米津玄師" }),
-    hasLink: () => false,
+    readLinks: () => ({ has: () => false }),
     addLink: async (url) => {
       added.push(url);
       return true;
@@ -500,19 +500,38 @@ describe("enhancePage", () => {
 
   it("adds a row's URL, marks it added, and marks rows that are already linked", async () => {
     const doc = editDocument();
-    const { d, added } = deps({ hasLink: (url) => url === "https://a.invalid/3" });
+    let reads = 0;
+    const { d, added } = deps({ readLinks: () => ((reads += 1), { has: (url) => url === "https://a.invalid/3" }) });
     const panel = enhancePage(doc, editInfo, d)!;
     await settle();
     q<HTMLButtonElement>(panel, "search").click();
     await settle();
+    expect(reads).toBe(1);
     const rows = qa(panel.querySelector(`.${MARKER}-site[data-site="a"]`)!, "row");
     expect(rows[1].querySelector(`.${MARKER}-add`)).toBeNull();
     expect(q(rows[1], "added").textContent).toBe("added");
     q<HTMLButtonElement>(rows[0], "add").click();
     await settle();
     expect(added).toEqual(["https://a.invalid/2"]);
+    expect(reads).toBe(2);
     expect(rows[0].querySelector(`.${MARKER}-add`)).toBeNull();
     expect(q(rows[0], "added").textContent).toBe("added");
+  });
+
+  it("reads the editor again on Add and does not add a link the user put there after the results appeared", async () => {
+    const doc = editDocument();
+    const linked = new Set<string>();
+    const { d, added } = deps({ readLinks: () => ({ has: (url) => linked.has(url) }) });
+    const panel = enhancePage(doc, editInfo, d)!;
+    await settle();
+    q<HTMLButtonElement>(panel, "search").click();
+    await settle();
+    const row = qa(panel.querySelector(`.${MARKER}-site[data-site="a"]`)!, "row")[0];
+    linked.add("https://a.invalid/2");
+    q<HTMLButtonElement>(row, "add").click();
+    await settle();
+    expect(added).toEqual([]);
+    expect(q(row, "added").textContent).toBe("added");
   });
 
   it("reports when adding fails and keeps the button", async () => {
