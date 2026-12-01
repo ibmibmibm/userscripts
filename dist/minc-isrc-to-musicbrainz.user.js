@@ -383,7 +383,7 @@ via MINC ISRC to MusicBrainz v${version}`;
   function discKind(format) {
     return /dvd|blu-?ray/i.test(format) ? "video" : "audio";
   }
-  function parseDisc(wrapper, position) {
+  function parseDisc(wrapper, position, productTracks) {
     const table = wrapper.querySelector(TRACK_LIST);
     if (!table) return null;
     let format = "CD";
@@ -397,6 +397,8 @@ via MINC ISRC to MusicBrainz v${version}`;
       catalogNumber = matchGroup(t, /カタログ番号:\s*(.+?)\s*(?:収録曲数|収録時間|Discタイトル|$)/);
       if (catalogNumber === "") catalogNumber = null;
       countedTracks = toInt(matchGroup(t, /収録曲数:\s*(\d+)/));
+    } else {
+      countedTracks = productTracks;
     }
     const rows = Array.from(table.querySelectorAll("tr")).filter((tr) => tr.querySelector("td"));
     const tracks = [];
@@ -413,6 +415,7 @@ via MINC ISRC to MusicBrainz v${version}`;
       });
     }
     if (tracks.length === 0 && (rows.length > 0 || (countedTracks ?? 0) > 0)) return null;
+    if (countedTracks !== null && countedTracks > 0 && tracks.length < countedTracks) return null;
     return { position, format, kind: discKind(format), catalogNumber, tracks };
   }
   function parseProductModal(modalBody) {
@@ -420,11 +423,13 @@ via MINC ISRC to MusicBrainz v${version}`;
     if (!detail) return null;
     const header = textOutside(detail, PANEL);
     const discCount = toInt(matchGroup(header, /セット数：\s*(\d+)/));
+    const trackCount = toInt(matchGroup(header, /収録曲数：\s*(\d+)/));
     const wrappers = Array.from(modalBody.querySelectorAll(DISC));
+    const singleDiscTracks = wrappers.length === 1 && (discCount === null || discCount === 1) ? trackCount : null;
     const discs = [];
     const missingDiscs = [];
     wrappers.forEach((w, i) => {
-      const d = parseDisc(w, i + 1);
+      const d = parseDisc(w, i + 1, singleDiscTracks);
       if (d) discs.push(d);
       else missingDiscs.push(i + 1);
     });
@@ -441,7 +446,7 @@ via MINC ISRC to MusicBrainz v${version}`;
       catalogNumber,
       barcode,
       discCount,
-      trackCount: toInt(matchGroup(header, /収録曲数：\s*(\d+)/)),
+      trackCount,
       discs,
       missingDiscs,
       unshownDiscs

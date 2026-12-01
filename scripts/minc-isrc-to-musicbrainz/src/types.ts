@@ -22,7 +22,8 @@ export interface MincRelease {
   trackCount: number | null;
   discs: MincDisc[];
   /**
-   * Positions of the disc wrappers that have no track table, for example while MINC reloads one. While a
+   * Positions of the disc wrappers that have no track table, or fewer track rows than the disc's track
+   * count, for example while MINC reloads one. While a
    * disc is missing, the data is not complete and must not be exported.
    */
   missingDiscs: number[];

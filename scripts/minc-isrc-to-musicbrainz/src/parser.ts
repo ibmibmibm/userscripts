@@ -39,7 +39,11 @@ export function discKind(format: string): DiscKind {
   return /dvd|blu-?ray/i.test(format) ? "video" : "audio";
 }
 
-function parseDisc(wrapper: Element, position: number): MincDisc | null {
+/**
+ * Parses one disc. `productTracks` is the product's track count; it stands for the disc's own count when
+ * the product has this one disc only and the disc has no disc data.
+ */
+function parseDisc(wrapper: Element, position: number, productTracks: number | null): MincDisc | null {
   const table = wrapper.querySelector(TRACK_LIST);
   if (!table) return null;
 
@@ -54,6 +58,8 @@ function parseDisc(wrapper: Element, position: number): MincDisc | null {
     catalogNumber = matchGroup(t, /カタログ番号:\s*(.+?)\s*(?:収録曲数|収録時間|Discタイトル|$)/);
     if (catalogNumber === "") catalogNumber = null;
     countedTracks = toInt(matchGroup(t, /収録曲数:\s*(\d+)/));
+  } else {
+    countedTracks = productTracks;
   }
 
   const rows = Array.from(table.querySelectorAll("tr")).filter((tr) => tr.querySelector("td"));
@@ -73,6 +79,9 @@ function parseDisc(wrapper: Element, position: number): MincDisc | null {
   // A table that gives no tracks, while the page shows that the disc has some, is not complete (for
   // example while MINC reloads it). A disc whose data counts no tracks and whose table has no rows is empty.
   if (tracks.length === 0 && (rows.length > 0 || (countedTracks ?? 0) > 0)) return null;
+  // A table with fewer tracks than the disc data counts is only partly loaded. Rows with a blank ISRC count
+  // as tracks. A count of 0 is not checked: MINC gives 0 for some video discs that list tracks.
+  if (countedTracks !== null && countedTracks > 0 && tracks.length < countedTracks) return null;
 
   return { position, format, kind: discKind(format), catalogNumber, tracks };
 }
@@ -83,14 +92,17 @@ export function parseProductModal(modalBody: Element): MincRelease | null {
   // The script's own panel sits inside .detail_data; leave its text out of the header.
   const header = textOutside(detail, PANEL);
   const discCount = toInt(matchGroup(header, /セット数：\s*(\d+)/));
+  const trackCount = toInt(matchGroup(header, /収録曲数：\s*(\d+)/));
 
   // A disc's position is the place of its wrapper. Thus a disc whose track table is gone (for example
   // while MINC reloads it) does not move the discs after it to a lower position.
   const wrappers = Array.from(modalBody.querySelectorAll(DISC));
+  // The product's track count is a disc's count only when the product has that one disc.
+  const singleDiscTracks = wrappers.length === 1 && (discCount === null || discCount === 1) ? trackCount : null;
   const discs: MincDisc[] = [];
   const missingDiscs: number[] = [];
   wrappers.forEach((w, i) => {
-    const d = parseDisc(w, i + 1);
+    const d = parseDisc(w, i + 1, singleDiscTracks);
     if (d) discs.push(d);
     else missingDiscs.push(i + 1);
   });
@@ -110,7 +122,7 @@ export function parseProductModal(modalBody: Element): MincRelease | null {
     catalogNumber,
     barcode,
     discCount,
-    trackCount: toInt(matchGroup(header, /収録曲数：\s*(\d+)/)),
+    trackCount,
     discs,
     missingDiscs,
     unshownDiscs,

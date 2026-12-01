@@ -284,6 +284,26 @@ describe("enhanceModalBody", () => {
     expect(body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.disabled).toBe(false);
   });
 
+  it("disables export while a track table has fewer rows than the product counts", async () => {
+    const body = loadFixture("single-cd");
+    const { d, opened } = deps({ search: async () => [hit("barcode-single-cd")] });
+    enhanceModalBody(body, d);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+
+    const row = body.querySelectorAll("table.cd-detail2-track-list tr:not(.header)")[2];
+    const parent = row.parentElement!;
+    row.remove();
+    expect(enhanceModalBody(body, d)).toBe(false);
+    const open = body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!;
+    expect(open.disabled).toBe(true);
+    open.click();
+    expect(opened).toHaveLength(0);
+
+    parent.appendChild(row);
+    expect(enhanceModalBody(body, d)).toBe(true);
+  });
+
   it("adds no panel while the first disc of a multi-disc release has no track table", () => {
     const body = loadFixture("two-cd-dvd");
     body.querySelector("table.cd-detail2-track-list")!.remove();

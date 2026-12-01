@@ -86,6 +86,38 @@ describe("parseProductModal", () => {
     expect(r.missingDiscs).toEqual([2]);
   });
 
+  it("lists a disc as missing when its table has fewer track rows than its disc data counts", () => {
+    const body = loadFixture("two-cd-dvd");
+    const table = body.querySelectorAll("table.cd-detail2-track-list")[1];
+    // A table that loads in parts: only the first rows are there yet.
+    Array.from(table.querySelectorAll("tr:not(.header)")).slice(5).forEach((tr) => tr.remove());
+    const r = parseProductModal(body)!;
+    expect(r.discs.map((d) => d.position)).toEqual([1, 3]);
+    expect(r.missingDiscs).toEqual([2]);
+  });
+
+  it("gives no release when the only disc has fewer track rows than the product counts", () => {
+    const body = loadFixture("single-cd");
+    body.querySelectorAll("table.cd-detail2-track-list tr:not(.header)")[2].remove();
+    expect(parseProductModal(body)).toBeNull();
+  });
+
+  it("counts a track row with a blank ISRC toward the declared track count", () => {
+    const body = loadFixture("single-cd");
+    body.querySelectorAll("td[data-th='ISRC']")[1].textContent = "";
+    const r = parseProductModal(body)!;
+    expect(r.missingDiscs).toEqual([]);
+    expect(r.discs[0].tracks.map((t) => t.isrc)).toEqual(["JPVP01106901", null, "JPVP01106903"]);
+  });
+
+  it("does not compare a video disc whose disc data counts no tracks with its rows", () => {
+    expect(parseProductModal(loadFixture("cd-bluray"))!.missingDiscs).toEqual([]);
+    expect(parseProductModal(loadFixture("two-cd-dvd"))!.missingDiscs).toEqual([]);
+    expect(parseProductModal(loadFixture("thirteen-discs"))!.missingDiscs).toEqual([]);
+    expect(parseProductModal(loadFixture("music-list-empty-pos"))!.missingDiscs).toEqual([]);
+    expect(parseProductModal(loadFixture("two-cd-duplicate"))!.missingDiscs).toEqual([]);
+  });
+
   it("lists a disc as missing when its table has rows that give no tracks", () => {
     const body = loadFixture("music-list-empty-pos");
     body.querySelectorAll("td[data-th='曲順']").forEach((td) => (td.textContent = ""));
