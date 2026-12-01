@@ -8,6 +8,12 @@ on:
 permissions:
   contents: write
 
+# Pushes to main run one at a time, so a run never publishes over a newer one. Pull requests each
+# get their own group and run as before.
+concurrency:
+  group: ${{ github.event_name == 'push' && format('build-{0}', github.ref) || format('build-run-{0}', github.run_id) }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -34,6 +40,13 @@ jobs:
             echo "dist is up to date"
             exit 0
           fi
+          # Publish only bundles built from the commit that main points to. When main has moved,
+          # the run for the newer commit builds and publishes its own bundles.
+          git fetch --no-tags origin main
+          if [ "$(git rev-parse FETCH_HEAD)" != "$GITHUB_SHA" ]; then
+            echo "main moved past $GITHUB_SHA; the newer run publishes dist"
+            exit 0
+          fi
           git commit -m "Build userscripts [skip ci]"
-          git pull --rebase origin main
-          git push
+          # The lease makes the push fail if main moves after the check above.
+          git push --force-with-lease=main:"$GITHUB_SHA" origin HEAD:main
