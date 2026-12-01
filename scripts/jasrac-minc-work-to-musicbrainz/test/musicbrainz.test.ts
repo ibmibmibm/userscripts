@@ -151,7 +151,7 @@ describe("parseWorkRef", () => {
 
 describe("request spacing", () => {
   beforeEach(() => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -208,5 +208,37 @@ describe("request spacing", () => {
     await vi.advanceTimersByTimeAsync(5000);
     await searchByTitle("Lemon", { fetchFn, scheduler });
     expect(starts).toEqual([t0, t0 + 5000]);
+  });
+
+  it("ignores a change of the system clock", async () => {
+    const scheduler = createScheduler();
+    const body = mbJson("mb-work-search-title");
+    const { fetchFn, starts } = timedFetch([{ status: 200, body }, { status: 200, body }]);
+    await searchByTitle("Lemon", { fetchFn, scheduler });
+    vi.setSystemTime(Date.now() - 60_000);
+    const t1 = Date.now();
+    const p = searchByTitle("Lemon", { fetchFn, scheduler });
+    await vi.advanceTimersByTimeAsync(MB_REQUEST_SPACING_MS - 1);
+    expect(starts.length).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await p;
+    expect(starts[1]).toBe(t1 + MB_REQUEST_SPACING_MS);
+  });
+});
+
+describe("createScheduler with an early timer", () => {
+  it("measures the wait again when the timer wakes before the spacing has passed", async () => {
+    let t = 0;
+    const sleeps: number[] = [];
+    // The first sleep wakes 400 ms early, later ones on time.
+    const sleep = async (ms: number) => {
+      t += sleeps.length === 0 ? ms - 400 : ms;
+      sleeps.push(ms);
+    };
+    const scheduler = createScheduler({ spacing: 1000, now: () => t, sleep });
+    await scheduler.wait();
+    await scheduler.wait();
+    expect(sleeps).toEqual([1000, 400]);
+    expect(t).toBe(1000);
   });
 });

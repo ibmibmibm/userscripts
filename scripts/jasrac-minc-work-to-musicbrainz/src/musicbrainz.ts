@@ -22,6 +22,9 @@ export interface Scheduler {
 
 /**
  * Spaces request starts by at least `spacing` ms, in call order.
+ * `now` is elapsed time (performance.now), which a change of the system clock
+ * does not move. A timer can wake early or late, so the wait is measured again
+ * after each sleep instead of trusting the planned start time.
  * It sees only the requests of this script instance, so it cannot keep the
  * per-IP limit of MusicBrainz across other tabs or applications.
  */
@@ -29,15 +32,14 @@ export function createScheduler(
   opts: { spacing?: number; now?: () => number; sleep?: (ms: number) => Promise<void> } = {},
 ): Scheduler {
   const spacing = opts.spacing ?? MB_REQUEST_SPACING_MS;
-  const now = opts.now ?? (() => Date.now());
+  const now = opts.now ?? (() => performance.now());
   const sleep = opts.sleep ?? defaultSleep;
   let last = -Infinity;
   let queue: Promise<void> = Promise.resolve();
   return {
     wait() {
       const turn = queue.then(async () => {
-        const delay = last + spacing - now();
-        if (delay > 0) await sleep(delay);
+        for (let delay = last + spacing - now(); delay > 0; delay = last + spacing - now()) await sleep(delay);
         last = now();
       });
       queue = turn.catch(() => {});
