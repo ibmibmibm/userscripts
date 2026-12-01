@@ -77,6 +77,31 @@ describe("parseProductModal", () => {
     expect(r.missingDiscs).toEqual([1]);
   });
 
+  it("lists a disc as missing when its table has no track rows but its disc data counts tracks", () => {
+    const body = loadFixture("two-cd-dvd");
+    const table = body.querySelectorAll("table.cd-detail2-track-list")[1];
+    table.querySelectorAll("tr:not(.header)").forEach((tr) => tr.remove());
+    const r = parseProductModal(body)!;
+    expect(r.discs.map((d) => d.position)).toEqual([1, 3]);
+    expect(r.missingDiscs).toEqual([2]);
+  });
+
+  it("lists a disc as missing when its table has rows that give no tracks", () => {
+    const body = loadFixture("music-list-empty-pos");
+    body.querySelectorAll("td[data-th='曲順']").forEach((td) => (td.textContent = ""));
+    expect(parseProductModal(body)).toBeNull();
+  });
+
+  it("keeps a disc with no tracks when its disc data counts none and its table has no rows", () => {
+    const body = loadFixture("two-cd-dvd");
+    const table = body.querySelectorAll("table.cd-detail2-track-list")[2];
+    table.querySelectorAll("tr:not(.header)").forEach((tr) => tr.remove());
+    const r = parseProductModal(body)!;
+    expect(r.discs.map((d) => d.position)).toEqual([1, 2, 3]);
+    expect(r.discs[2].tracks).toEqual([]);
+    expect(r.missingDiscs).toEqual([]);
+  });
+
   it("lists the discs that the set count expects but the page does not show, apart from missing discs", () => {
     const body = loadFixture("two-cd-dvd");
     body.querySelectorAll(".table_wrapper")[2].remove();

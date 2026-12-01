@@ -384,6 +384,7 @@ via MINC ISRC to MusicBrainz v${version}`;
     if (!table) return null;
     let format = "CD";
     let catalogNumber = null;
+    let countedTracks = null;
     const diskData = wrapper.querySelector(DISC_DATA);
     if (diskData) {
       const t = text(diskData).normalize("NFKC");
@@ -391,9 +392,11 @@ via MINC ISRC to MusicBrainz v${version}`;
       if (f && f.length > 0) format = f;
       catalogNumber = matchGroup(t, /カタログ番号:\s*(.+?)\s*(?:収録曲数|収録時間|Discタイトル|$)/);
       if (catalogNumber === "") catalogNumber = null;
+      countedTracks = toInt(matchGroup(t, /収録曲数:\s*(\d+)/));
     }
+    const rows = Array.from(table.querySelectorAll("tr")).filter((tr) => tr.querySelector("td"));
     const tracks = [];
-    for (const tr of Array.from(table.querySelectorAll("tr"))) {
+    for (const tr of rows) {
       const orderCell = tr.querySelector(cell(TRACK_COLUMN.order));
       if (!orderCell) continue;
       const pos = toInt(text(orderCell));
@@ -405,6 +408,7 @@ via MINC ISRC to MusicBrainz v${version}`;
         isrc: isValidIsrc(rawIsrc) ? rawIsrc : null
       });
     }
+    if (tracks.length === 0 && (rows.length > 0 || (countedTracks ?? 0) > 0)) return null;
     return { position, format, kind: discKind(format), catalogNumber, tracks };
   }
   function parseProductModal(modalBody) {

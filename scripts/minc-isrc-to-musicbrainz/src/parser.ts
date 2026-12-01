@@ -45,6 +45,7 @@ function parseDisc(wrapper: Element, position: number): MincDisc | null {
 
   let format = "CD";
   let catalogNumber: string | null = null;
+  let countedTracks: number | null = null;
   const diskData = wrapper.querySelector(DISC_DATA);
   if (diskData) {
     const t = text(diskData).normalize("NFKC");
@@ -52,10 +53,12 @@ function parseDisc(wrapper: Element, position: number): MincDisc | null {
     if (f && f.length > 0) format = f;
     catalogNumber = matchGroup(t, /カタログ番号:\s*(.+?)\s*(?:収録曲数|収録時間|Discタイトル|$)/);
     if (catalogNumber === "") catalogNumber = null;
+    countedTracks = toInt(matchGroup(t, /収録曲数:\s*(\d+)/));
   }
 
+  const rows = Array.from(table.querySelectorAll("tr")).filter((tr) => tr.querySelector("td"));
   const tracks: MincTrack[] = [];
-  for (const tr of Array.from(table.querySelectorAll("tr"))) {
+  for (const tr of rows) {
     const orderCell = tr.querySelector(cell(TRACK_COLUMN.order));
     if (!orderCell) continue;
     const pos = toInt(text(orderCell));
@@ -67,6 +70,9 @@ function parseDisc(wrapper: Element, position: number): MincDisc | null {
       isrc: isValidIsrc(rawIsrc) ? rawIsrc : null,
     });
   }
+  // A table that gives no tracks, while the page shows that the disc has some, is not complete (for
+  // example while MINC reloads it). A disc whose data counts no tracks and whose table has no rows is empty.
+  if (tracks.length === 0 && (rows.length > 0 || (countedTracks ?? 0) > 0)) return null;
 
   return { position, format, kind: discKind(format), catalogNumber, tracks };
 }
