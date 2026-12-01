@@ -442,11 +442,26 @@
 
   // scripts/musicbrainz-work-lyrics-search/src/sites/shift-jis.ts
   var table = null;
+  var NEC_IBM_FIRST = 8272;
+  var NEC_IBM_LAST = 8835;
+  var SPECIAL = [
+    ["", [128]],
+    ["¥", [92]],
+    ["‾", [126]],
+    // U+2212 MINUS SIGN is encoded as U+FF0D FULLWIDTH HYPHEN-MINUS.
+    ["−", [129, 124]]
+  ];
+  function pointer(lead, trail) {
+    return (lead - (lead < 160 ? 129 : 193)) * 188 + trail - (trail < 127 ? 64 : 65);
+  }
   function buildTable() {
     const decoder = new TextDecoder("shift_jis");
-    const map = /* @__PURE__ */ new Map();
+    const map = new Map(SPECIAL);
     const setIfNew = (ch, bytes) => {
-      if (ch && ch !== "�" && !map.has(ch)) map.set(ch, bytes);
+      if (Array.from(ch).length !== 1 || ch === "�" || map.has(ch)) return;
+      const cp = ch.codePointAt(0);
+      if (cp >= 57344 && cp <= 63743) return;
+      map.set(ch, bytes);
     };
     for (let b = 0; b <= 127; b++) setIfNew(decoder.decode(new Uint8Array([b])), [b]);
     for (let b = 161; b <= 223; b++) setIfNew(decoder.decode(new Uint8Array([b])), [b]);
@@ -454,9 +469,9 @@
       if (!(lead >= 129 && lead <= 159 || lead >= 224 && lead <= 252)) continue;
       for (let trail = 64; trail <= 252; trail++) {
         if (!(trail >= 64 && trail <= 126 || trail >= 128 && trail <= 252)) continue;
-        const decoded = decoder.decode(new Uint8Array([lead, trail]));
-        if (decoded.length !== 1 && decoded.length !== 2) continue;
-        setIfNew(decoded, [lead, trail]);
+        const p = pointer(lead, trail);
+        if (p >= NEC_IBM_FIRST && p <= NEC_IBM_LAST) continue;
+        setIfNew(decoder.decode(new Uint8Array([lead, trail])), [lead, trail]);
       }
     }
     return map;
