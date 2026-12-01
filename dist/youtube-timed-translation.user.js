@@ -71,7 +71,7 @@
   function observeCaptionRequests(onUrl) {
     const observer = new PerformanceObserver((list) => {
       for (const entry of list.getEntries()) {
-        if (entry.name.includes(TIMEDTEXT_PATH)) onUrl(entry.name);
+        if (entry.name.includes(TIMEDTEXT_PATH)) onUrl(entry.name, entry.initiatorType);
       }
     });
     observer.observe({ type: "resource", buffered: true });
@@ -721,17 +721,34 @@
       this.player = null;
       /** The video element of the current player, kept while it stays in the page. */
       this.video = null;
+      /** True while the frame loop runs. It runs only on a video page. */
+      this.framing = false;
       /**
-       * The successful translations for the recently used videos, tracks, and target languages. A
+       * The track URLs that the script fetched and whose timing entry has not arrived yet, with their
+       * counts. Its own request is not a track change of the player, also when its entry comes late.
+       */
+      this.ownRequests = /* @__PURE__ */ new Map();
+      /**
+       * The successful translations for the recently used videos, tracks, and target languages, by
+       * the text of the original line, because a reloaded track can change or move its lines. A
        * failed line has no entry, so that the next translation of the track tries it again.
        */
       this.cache = new LruCache(CACHE_ENTRIES);
     }
     start() {
-      observeCaptionRequests((url) => this.onCaptionRequest(url));
+      observeCaptionRequests((url, initiatorType) => this.onCaptionRequest(url, initiatorType));
       this.doc.addEventListener("yt-navigate-finish", () => this.onNavigate());
       this.onNavigate();
+    }
+    /** Run tick on every frame until the page is no video page. */
+    startFrames() {
+      if (this.framing) return;
+      this.framing = true;
       const frame = () => {
+        if (!this.videoId) {
+          this.framing = false;
+          return;
+        }
         this.tick();
         requestAnimationFrame(frame);
       };
@@ -772,9 +789,11 @@
       this.videoId = id;
       this.track = null;
       this.lastTrackUrl = null;
+      this.ownRequests.clear();
       this.loadToken += 1;
       this.translateToken += 1;
       this.updateActive();
+      if (id) this.startFrames();
       if (id && this.settings.enabled) this.waitForCaptions();
     }
     /** If the player loads no captions by itself, press its CC button so that it does. */
@@ -787,12 +806,21 @@
         if (button && button.offsetParent !== null && button.getAttribute("aria-pressed") === "false") button.click();
       }, CAPTION_WAIT_MS);
     }
-    onCaptionRequest(requestUrl) {
+    onCaptionRequest(requestUrl, initiatorType) {
+      if (initiatorType === "fetch" && this.takeOwnRequest(requestUrl)) return;
       if (!this.videoId) return;
       const url = originalTrackUrl(requestUrl, this.videoId);
       if (!url) return;
       this.lastTrackUrl = url;
       if (this.settings.enabled) this.loadTrack(url);
+    }
+    /** True when url is a request of the script whose timing entry this is, which then counts as seen. */
+    takeOwnRequest(url) {
+      const count = this.ownRequests.get(url);
+      if (count === void 0) return false;
+      if (count > 1) this.ownRequests.set(url, count - 1);
+      else this.ownRequests.delete(url);
+      return true;
     }
     loadTrack(url) {
       const key = trackKey(url);
@@ -805,6 +833,7 @@
     }
     async load(url, track, token) {
       try {
+        this.ownRequests.set(url, (this.ownRequests.get(url) ?? 0) + 1);
         const response = await fetch(url, { credentials: "include" });
         const body = await response.text();
         if (token !== this.loadToken) return;
@@ -824,12 +853,12 @@
       const token = ++this.translateToken;
       const target = this.settings.target;
       const cacheKey = `${track.key}|${target}`;
-      const saved = this.cache.get(cacheKey) ?? [];
+      const saved = this.cache.get(cacheKey) ?? /* @__PURE__ */ new Map();
       track.target = null;
       const missing = [];
       track.sentences.forEach((s, i) => {
-        s.translation = saved[i];
-        if (saved[i] === void 0) missing.push(i);
+        s.translation = saved.get(s.text);
+        if (s.translation === void 0) missing.push(i);
       });
       if (missing.length === 0) {
         track.target = target;
@@ -847,9 +876,9 @@
               failed = true;
               return;
             }
-            const i = missing[start2 + j];
-            track.sentences[i].translation = t;
-            saved[i] = t;
+            const sentence = track.sentences[missing[start2 + j]];
+            sentence.translation = t;
+            saved.set(sentence.text, t);
           });
           if (lines.some((t) => t !== null)) this.cache.set(cacheKey, saved);
         },

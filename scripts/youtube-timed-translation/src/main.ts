@@ -40,11 +40,19 @@ export class TimedTranslation {
   /** The video element of the current player, kept while it stays in the page. */
   private video: HTMLVideoElement | null = null;
   private captionTimer: ReturnType<typeof setTimeout> | undefined;
+  /** True while the frame loop runs. It runs only on a video page. */
+  private framing = false;
   /**
-   * The successful translations for the recently used videos, tracks, and target languages. A
+   * The track URLs that the script fetched and whose timing entry has not arrived yet, with their
+   * counts. Its own request is not a track change of the player, also when its entry comes late.
+   */
+  private readonly ownRequests = new Map<string, number>();
+  /**
+   * The successful translations for the recently used videos, tracks, and target languages, by
+   * the text of the original line, because a reloaded track can change or move its lines. A
    * failed line has no entry, so that the next translation of the track tries it again.
    */
-  private readonly cache = new LruCache<(string | undefined)[]>(CACHE_ENTRIES);
+  private readonly cache = new LruCache<Map<string, string>>(CACHE_ENTRIES);
 
   constructor(
     private readonly doc: Document,
@@ -54,10 +62,20 @@ export class TimedTranslation {
   ) {}
 
   start(): void {
-    observeCaptionRequests((url) => this.onCaptionRequest(url));
+    observeCaptionRequests((url, initiatorType) => this.onCaptionRequest(url, initiatorType));
     this.doc.addEventListener("yt-navigate-finish", () => this.onNavigate());
     this.onNavigate();
+  }
+
+  /** Run tick on every frame until the page is no video page. */
+  private startFrames(): void {
+    if (this.framing) return;
+    this.framing = true;
     const frame = () => {
+      if (!this.videoId) {
+        this.framing = false;
+        return;
+      }
       this.tick();
       requestAnimationFrame(frame);
     };
@@ -105,9 +123,11 @@ export class TimedTranslation {
     this.videoId = id;
     this.track = null;
     this.lastTrackUrl = null;
+    this.ownRequests.clear();
     this.loadToken += 1;
     this.translateToken += 1;
     this.updateActive();
+    if (id) this.startFrames();
     if (id && this.settings.enabled) this.waitForCaptions();
   }
 
@@ -122,12 +142,22 @@ export class TimedTranslation {
     }, CAPTION_WAIT_MS);
   }
 
-  private onCaptionRequest(requestUrl: string): void {
+  private onCaptionRequest(requestUrl: string, initiatorType: string): void {
+    if (initiatorType === "fetch" && this.takeOwnRequest(requestUrl)) return;
     if (!this.videoId) return;
     const url = originalTrackUrl(requestUrl, this.videoId);
     if (!url) return;
     this.lastTrackUrl = url;
     if (this.settings.enabled) this.loadTrack(url);
+  }
+
+  /** True when url is a request of the script whose timing entry this is, which then counts as seen. */
+  private takeOwnRequest(url: string): boolean {
+    const count = this.ownRequests.get(url);
+    if (count === undefined) return false;
+    if (count > 1) this.ownRequests.set(url, count - 1);
+    else this.ownRequests.delete(url);
+    return true;
   }
 
   private loadTrack(url: string): void {
@@ -143,6 +173,7 @@ export class TimedTranslation {
 
   private async load(url: string, track: Track, token: number): Promise<void> {
     try {
+      this.ownRequests.set(url, (this.ownRequests.get(url) ?? 0) + 1);
       const response = await fetch(url, { credentials: "include" });
       const body = await response.text();
       if (token !== this.loadToken) return;
@@ -163,12 +194,12 @@ export class TimedTranslation {
     const token = ++this.translateToken;
     const target = this.settings.target;
     const cacheKey = `${track.key}|${target}`;
-    const saved = this.cache.get(cacheKey) ?? [];
+    const saved = this.cache.get(cacheKey) ?? new Map<string, string>();
     track.target = null;
     const missing: number[] = [];
     track.sentences.forEach((s, i) => {
-      s.translation = saved[i];
-      if (saved[i] === undefined) missing.push(i);
+      s.translation = saved.get(s.text);
+      if (s.translation === undefined) missing.push(i);
     });
     if (missing.length === 0) {
       track.target = target;
@@ -186,9 +217,9 @@ export class TimedTranslation {
             failed = true;
             return;
           }
-          const i = missing[start + j];
-          track.sentences[i].translation = t;
-          saved[i] = t;
+          const sentence = track.sentences[missing[start + j]];
+          sentence.translation = t;
+          saved.set(sentence.text, t);
         });
         if (lines.some((t) => t !== null)) this.cache.set(cacheKey, saved);
       },

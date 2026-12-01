@@ -30,25 +30,32 @@ function setup(init: Partial<Settings> = {}) {
   const player = doc.getElementById("movie_player")!;
   const video = player.querySelector("video")!;
   Object.defineProperty(video, "currentTime", { value: 5, writable: true });
-  let report: (url: string) => void = () => {};
+  /** Report a timing entry: the player's XMLHttpRequest by default, or the script's own fetch. */
+  let report: (url: string, initiatorType?: string) => void = () => {};
   vi.stubGlobal(
     "PerformanceObserver",
     class {
-      constructor(callback: (list: { getEntries(): { name: string }[] }) => void) {
-        report = (name) => callback({ getEntries: () => [{ name }] });
+      constructor(callback: (list: { getEntries(): { name: string; initiatorType: string }[] }) => void) {
+        report = (name, initiatorType = "xmlhttprequest") => callback({ getEntries: () => [{ name, initiatorType }] });
       }
       observe() {}
     },
   );
   let next: FrameRequestCallback = () => {};
+  let frames = 0;
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    frames++;
     next = callback;
     return 0;
   });
   const answers: ((response?: Response) => void)[] = [];
   const fetched: string[] = [];
+  let body = BODY;
+  /** Answer the next track loads with this body. */
+  const setBody = (b: string) => (body = b);
   vi.stubGlobal("fetch", (url: string) => {
     fetched.push(url);
+    const BODY = body;
     return new Promise((resolve) => answers.push((response = new Response(BODY)) => resolve(response)));
   });
   const targets: string[] = [];
@@ -79,8 +86,13 @@ function setup(init: Partial<Settings> = {}) {
     return box.hidden ? null : box.querySelector(`.${MARKER}-main`)!.textContent;
   };
   const active = () => player.classList.contains(`${MARKER}-active`);
-  return { app, player, video, report, answers, fetched, targets, hold, setAnswer, frame, shown, active };
+  const frameCount = () => frames;
+  return { app, doc, player, video, report, answers, fetched, targets, hold, setAnswer, setBody, frame, frameCount, shown, active };
 }
+
+/** A json3 body with one sentence for each [text, start ms]; each sentence lasts one second. */
+const json3 = (sentences: [string, number][]) =>
+  JSON.stringify({ events: sentences.map(([utf8, tStartMs]) => ({ tStartMs, dDurationMs: 1000, segs: [{ utf8 }] })) });
 
 describe("TimedTranslation", () => {
   beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
@@ -309,5 +321,94 @@ describe("TimedTranslation", () => {
     frame();
     frame();
     expect(heights).toBe(0);
+  });
+
+  it("ignores the timing entry of its own track request after the player switches tracks", async () => {
+    const { report, answers, fetched, active, shown } = setup();
+    report(REQUEST);
+    answers[0]();
+    await settle();
+    report(REQUEST.replace("lang=en", "lang=ja"));
+    expect(fetched).toHaveLength(2);
+    // The entry of the first track request arrives late.
+    report(fetched[0], "fetch");
+    expect(fetched).toHaveLength(2);
+    answers[1]();
+    await settle();
+    expect(active()).toBe(true);
+    expect(shown()).toBe(`zh-TW:${SENTENCE}`);
+  });
+
+  it("does not request a failed track again for the timing entry of its own request", async () => {
+    const { report, answers, fetched, active } = setup();
+    report(REQUEST);
+    answers[0](new Response("", { status: 403 }));
+    await settle();
+    report(fetched[0], "fetch");
+    expect(fetched).toHaveLength(1);
+    expect(active()).toBe(false);
+    // A new request of the player loads the track again.
+    report(REQUEST);
+    expect(fetched).toHaveLength(2);
+  });
+
+  it("translates a line again when the track comes back with other text at that place", async () => {
+    const { report, answers, targets, setBody, shown, video } = setup();
+    setBody(json3([["Hello.", 1000], ["World.", 3000]]));
+    report(REQUEST);
+    answers[0]();
+    await settle();
+    report(REQUEST.replace("lang=en", "lang=ja"));
+    answers[1]();
+    await settle();
+    // The same track again, with a changed first line and a new line before the second.
+    setBody(json3([["Hi.", 1000], ["New.", 2000], ["World.", 3000]]));
+    report(REQUEST);
+    answers[2]();
+    await settle();
+    expect(targets).toHaveLength(3);
+    video.currentTime = 1.5;
+    expect(shown()).toBe("zh-TW:Hi.");
+    video.currentTime = 2.5;
+    expect(shown()).toBe("zh-TW:New.");
+    video.currentTime = 3.5;
+    expect(shown()).toBe("zh-TW:World.");
+  });
+
+  it("reuses a cached line that moved to another place in the track", async () => {
+    const { report, answers, targets, setAnswer, setBody, shown, video } = setup();
+    const sent: string[][] = [];
+    setAnswer((lines, target) => (sent.push(lines), prefixed(lines, target)));
+    setBody(json3([["Hello.", 1000], ["World.", 3000]]));
+    report(REQUEST);
+    answers[0]();
+    await settle();
+    report(REQUEST.replace("lang=en", "lang=ja"));
+    answers[1]();
+    await settle();
+    setBody(json3([["New.", 1000], ["Hello.", 2000], ["World.", 3000]]));
+    report(REQUEST);
+    answers[2]();
+    await settle();
+    expect(targets).toHaveLength(3);
+    expect(sent[2]).toEqual(["New."]);
+    video.currentTime = 2.5;
+    expect(shown()).toBe("zh-TW:Hello.");
+  });
+
+  it("runs no frame loop outside a video page, and starts it on a video page", () => {
+    const { doc, frame, frameCount } = setup();
+    // Leave the watch page.
+    doc.defaultView!.history.pushState({}, "", "/");
+    doc.dispatchEvent(new doc.defaultView!.Event("yt-navigate-finish"));
+    frame();
+    const stopped = frameCount();
+    frame();
+    expect(frameCount()).toBe(stopped);
+    doc.defaultView!.history.pushState({}, "", `/watch?v=${VIDEO}`);
+    doc.dispatchEvent(new doc.defaultView!.Event("yt-navigate-finish"));
+    expect(frameCount()).toBe(stopped + 1);
+    frame();
+    expect(frameCount()).toBe(stopped + 2);
   });
 });

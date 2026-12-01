@@ -39,14 +39,15 @@ export function trackKey(trackUrl: string): string {
 }
 
 /**
- * Report the URL of every timedtext request the page makes, also the ones before the call.
- * The player loads captions with XMLHttpRequest in the page context, which a userscript cannot
- * patch, and YouTube clears the resource timing buffer often, so this uses an observer.
+ * Report the URL and the initiator type (such as "xmlhttprequest" or "fetch") of every timedtext
+ * request the page makes, also the ones before the call. The script's own track requests show
+ * here too. The player loads captions with XMLHttpRequest in the page context, which a userscript
+ * cannot patch, and YouTube clears the resource timing buffer often, so this uses an observer.
  */
-export function observeCaptionRequests(onUrl: (url: string) => void): void {
+export function observeCaptionRequests(onUrl: (url: string, initiatorType: string) => void): void {
   const observer = new PerformanceObserver((list) => {
     for (const entry of list.getEntries()) {
-      if (entry.name.includes(TIMEDTEXT_PATH)) onUrl(entry.name);
+      if (entry.name.includes(TIMEDTEXT_PATH)) onUrl(entry.name, (entry as PerformanceResourceTiming).initiatorType);
     }
   });
   observer.observe({ type: "resource", buffered: true });
