@@ -409,16 +409,15 @@ via MINC ISRC to MusicBrainz v${version}`;
     const table = wrapper.querySelector(TRACK_LIST);
     if (!table) return null;
     let format = "CD";
-    let countedTracks = null;
+    let discTracks = null;
     const diskData = wrapper.querySelector(DISC_DATA);
     if (diskData) {
       const t = text(diskData).normalize("NFKC");
       const f = matchGroup(t, /形態:\s*(.+?)\s*(?:カタログ番号|収録曲数|$)/);
       if (f && f.length > 0) format = f;
-      countedTracks = toInt(matchGroup(t, /収録曲数:\s*(\d+)/));
-    } else {
-      countedTracks = productTracks;
+      discTracks = toInt(matchGroup(t, /収録曲数:\s*(\d+)/));
     }
+    const countedTracks = discTracks ?? productTracks;
     const rows = Array.from(table.querySelectorAll("tr")).filter((tr) => tr.querySelector("td"));
     const tracks = [];
     for (const tr of rows) {

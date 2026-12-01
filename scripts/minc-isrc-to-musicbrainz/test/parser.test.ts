@@ -105,6 +105,27 @@ describe("parseProductModal", () => {
     expect(parseProductModal(body)).toBeNull();
   });
 
+  it("uses the product track count for the only disc when its disc data has no count yet", () => {
+    const body = loadFixture("single-cd");
+    body.querySelectorAll("table.cd-detail2-track-list tr:not(.header)")[2].remove();
+    const shell = body.ownerDocument.createElement("div");
+    shell.className = "disk_data";
+    body.querySelector(".table_wrapper")!.prepend(shell);
+    expect(parseProductModal(body)).toBeNull();
+  });
+
+  it("keeps a declared count of 0 on the only disc apart from a missing count", () => {
+    const body = loadFixture("single-cd");
+    body.querySelectorAll("table.cd-detail2-track-list tr:not(.header)")[2].remove();
+    const data = body.ownerDocument.createElement("div");
+    data.className = "disk_data";
+    data.textContent = "[Disc1] 形態：ＤＶＤ 収録曲数：0";
+    body.querySelector(".table_wrapper")!.prepend(data);
+    const r = parseProductModal(body)!;
+    expect(r.missingDiscs).toEqual([]);
+    expect(r.discs[0].tracks).toHaveLength(2);
+  });
+
   it("counts a track row with a blank ISRC toward the declared track count", () => {
     const body = loadFixture("single-cd");
     body.querySelectorAll("td[data-th='ISRC']")[1].textContent = "";

@@ -41,23 +41,24 @@ export function discKind(format: string): DiscKind {
 
 /**
  * Parses one disc. `productTracks` is the product's track count; it stands for the disc's own count when
- * the product has this one disc only and the disc has no disc data.
+ * the product has this one disc only and the disc data gives no count (or there is no disc data). A count
+ * of 0 in the disc data is a count, not a missing one.
  */
 function parseDisc(wrapper: Element, position: number, productTracks: number | null): MincDisc | null {
   const table = wrapper.querySelector(TRACK_LIST);
   if (!table) return null;
 
   let format = "CD";
-  let countedTracks: number | null = null;
+  let discTracks: number | null = null;
   const diskData = wrapper.querySelector(DISC_DATA);
   if (diskData) {
     const t = text(diskData).normalize("NFKC");
     const f = matchGroup(t, /形態:\s*(.+?)\s*(?:カタログ番号|収録曲数|$)/);
     if (f && f.length > 0) format = f;
-    countedTracks = toInt(matchGroup(t, /収録曲数:\s*(\d+)/));
-  } else {
-    countedTracks = productTracks;
+    discTracks = toInt(matchGroup(t, /収録曲数:\s*(\d+)/));
   }
+  // Disc data that MINC has not filled yet gives no count; the product count still applies to its one disc.
+  const countedTracks = discTracks ?? productTracks;
 
   const rows = Array.from(table.querySelectorAll("tr")).filter((tr) => tr.querySelector("td"));
   const tracks: MincTrack[] = [];
