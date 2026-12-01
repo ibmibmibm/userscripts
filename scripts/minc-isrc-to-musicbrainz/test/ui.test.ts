@@ -160,7 +160,7 @@ describe("enhanceModalBody", () => {
     expect(body2.querySelector(".minc-isrc-mb-nombid")).not.toBeNull();
   });
 
-  it("unchecks a disc that overflows the chosen release's media, warns on collision, and refuses to build a duplicate URL", async () => {
+  it("unchecks a disc that overflows the chosen release's media, warns on collision, and disables export", async () => {
     const body = loadFixture("two-cd-duplicate");
     const { d, opened } = deps({ search: async () => [hit("barcode-single-cd")] });
     enhanceModalBody(body, d);
@@ -170,14 +170,38 @@ describe("enhanceModalBody", () => {
     const boxes = body.querySelectorAll<HTMLInputElement>(".minc-isrc-mb-mapping input[type=checkbox]");
     expect(Array.from(boxes).map((b) => b.checked)).toEqual([true, false]);
     expect(body.querySelector(".minc-isrc-mb-warnings")!.textContent).not.toContain("both mapped to medium");
+    const open = body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!;
+    expect(open.disabled).toBe(false);
 
     boxes[1].checked = true;
     boxes[1].dispatchEvent(new (body.ownerDocument.defaultView as Window & typeof globalThis).Event("change"));
     expect(body.querySelector(".minc-isrc-mb-warnings")!.textContent).toContain("both mapped to medium 1");
-
-    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!.click();
+    expect(open.disabled).toBe(true);
+    open.click();
     expect(opened).toHaveLength(0);
-    expect(body.querySelector(".minc-isrc-mb-status")!.textContent).toMatch(/^MagicISRC URL not built/);
+
+    boxes[1].checked = false;
+    boxes[1].dispatchEvent(new (body.ownerDocument.defaultView as Window & typeof globalThis).Event("change"));
+    expect(open.disabled).toBe(false);
+  });
+
+  it("disables export for two discs on one medium whose ISRCs sit at different track positions", async () => {
+    const body = loadFixture("two-cd-duplicate");
+    const disc1 = body.querySelectorAll(".table_wrapper")[0];
+    Array.from(disc1.querySelectorAll("td[data-th='ISRC']")).slice(0, 13).forEach((td) => (td.textContent = ""));
+    const { d, opened } = deps({ search: async () => [hit("barcode-single-cd")] });
+    enhanceModalBody(body, d);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+
+    const box = body.querySelectorAll<HTMLInputElement>(".minc-isrc-mb-mapping input[type=checkbox]")[1];
+    box.checked = true;
+    box.dispatchEvent(new (body.ownerDocument.defaultView as Window & typeof globalThis).Event("change"));
+    expect(body.querySelector(".minc-isrc-mb-warnings")!.textContent).toContain("both mapped to medium 1");
+    const open = body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!;
+    expect(open.disabled).toBe(true);
+    open.click();
+    expect(opened).toHaveLength(0);
   });
 
   it("builds the picker row description without double spaces when country and catalog numbers are missing", async () => {

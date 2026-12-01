@@ -29,6 +29,19 @@ describe("collectEntries", () => {
     expect(entries).toHaveLength(10);
     expect(entries[0]).toEqual({ medium: 5, track: 1, isrc: "JPU981201583" });
   });
+
+  it("refuses two included discs on one medium, even when their ISRCs sit at different track positions", () => {
+    const body = loadFixture("two-cd-duplicate");
+    // Disc 1 keeps an ISRC on track 14 only; disc 2 has ISRCs on tracks 1 to 13. No slot is used twice.
+    const disc1 = body.querySelectorAll(".table_wrapper")[0];
+    Array.from(disc1.querySelectorAll("td[data-th='ISRC']")).slice(0, 13).forEach((td) => (td.textContent = ""));
+    const r = parseProductModal(body)!;
+    const mapping = [
+      { disc: 1, included: true, medium: 1 },
+      { disc: 2, included: true, medium: 1 },
+    ];
+    expect(() => collectEntries(r, mapping)).toThrow("Disc 1 and Disc 2 are both mapped to medium 1");
+  });
 });
 
 describe("buildEditNote", () => {

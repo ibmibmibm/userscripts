@@ -1,6 +1,6 @@
 import { analyze, type Analysis } from "./analyze";
 import { buildEditNote, buildMagicIsrcUrl, collectEntries } from "./magicisrc";
-import { defaultMapping, mappingMarks, type DiscMapping } from "./mapping";
+import { defaultMapping, mappingMarks, sharedMedia, type DiscMapping } from "./mapping";
 import { mbSearchUrl } from "./musicbrainz";
 import { parseProductModal } from "./parser";
 import { DETAIL, MODAL, MODAL_BODY, MODAL_OPEN, PANEL, PANEL_CLASS } from "./selectors";
@@ -160,6 +160,8 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
   };
 
   const renderWarnings = () => {
+    // The same rule that gives the shared-medium warning blocks export.
+    open.disabled = panel.stale || sharedMedia(state.mapping).length > 0;
     warnings.textContent = "";
     const lines: string[] = [];
     if (release.unshownDiscs.length > 0) {
@@ -304,8 +306,8 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
 
   open.addEventListener("click", () => {
     if (!isLive()) return;
-    const entries = collectEntries(release, state.mapping);
     try {
+      const entries = collectEntries(release, state.mapping);
       const url = buildMagicIsrcUrl({ mbid: state.hit?.mbid ?? null, editNote: buildEditNote(release, deps.version), entries });
       deps.open(url);
     } catch (e) {

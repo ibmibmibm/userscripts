@@ -1,4 +1,4 @@
-import type { DiscMapping } from "./mapping";
+import { sharedMedia, sharedMediumMessage, type DiscMapping } from "./mapping";
 import type { MincRelease } from "./types";
 
 export interface MagicIsrcEntry {
@@ -11,7 +11,10 @@ export function mincProductUrl(catalogNumber: string): string {
   return `https://www.minc.or.jp/product/list/?dn=${encodeURIComponent(catalogNumber)}&type=search-form-diskno`;
 }
 
+/** Throws when more than one included disc is mapped to one medium. */
 export function collectEntries(release: MincRelease, mapping: DiscMapping[]): MagicIsrcEntry[] {
+  const shared = sharedMedia(mapping);
+  if (shared.length > 0) throw new Error(shared.map(sharedMediumMessage).join("; "));
   const entries: MagicIsrcEntry[] = [];
   for (const m of mapping) {
     if (!m.included) continue;

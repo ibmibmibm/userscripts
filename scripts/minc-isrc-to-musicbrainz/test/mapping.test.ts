@@ -2,7 +2,7 @@ import { loadFixture, mbHits } from "./helpers";
 import { parseProductModal } from "../src/parser";
 import { analyze } from "../src/analyze";
 import { toReleaseHit } from "../src/musicbrainz";
-import { defaultMapping, mappingMarks, isVideoFormat } from "../src/mapping";
+import { defaultMapping, mappingMarks, isVideoFormat, sharedMedia } from "../src/mapping";
 
 const hit = (name: string) => mbHits(name, toReleaseHit)[0];
 
@@ -91,6 +91,17 @@ describe("mappingMarks", () => {
     ];
     const marks = mappingMarks(r, m, h);
     expect(marks).toContain("Disc 1 and Disc 2 are both mapped to medium 1; only one disc's ISRCs can be sent per medium");
+  });
+
+  it("lists each medium that more than one included disc uses", () => {
+    expect(
+      sharedMedia([
+        { disc: 1, included: true, medium: 2 },
+        { disc: 2, included: false, medium: 1 },
+        { disc: 3, included: true, medium: 2 },
+        { disc: 4, included: true, medium: 1 },
+      ]),
+    ).toEqual([{ medium: 2, discs: [1, 3] }]);
   });
 
   it("does not flag a collision when only one of the colliding discs is included", () => {

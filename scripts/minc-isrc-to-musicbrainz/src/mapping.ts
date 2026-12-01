@@ -29,6 +29,36 @@ export function defaultMapping(release: MincRelease, analysis: Analysis, hit: Mb
   });
 }
 
+export interface SharedMedium {
+  medium: number;
+  /** The included discs mapped to the medium, in order; two or more. */
+  discs: number[];
+}
+
+/**
+ * The media that more than one included disc uses, in order. Only one disc's ISRCs can be sent per medium,
+ * so export must not run while this is not empty.
+ */
+export function sharedMedia(mapping: DiscMapping[]): SharedMedium[] {
+  const includedByMedium = new Map<number, number[]>();
+  for (const m of mapping) {
+    if (!m.included) continue;
+    const discs = includedByMedium.get(m.medium) ?? [];
+    discs.push(m.disc);
+    includedByMedium.set(m.medium, discs);
+  }
+  return Array.from(includedByMedium.entries())
+    .filter(([, discs]) => discs.length > 1)
+    .sort(([a], [b]) => a - b)
+    .map(([medium, discs]) => ({ medium, discs: discs.slice().sort((a, b) => a - b) }));
+}
+
+export function sharedMediumMessage({ medium, discs }: SharedMedium): string {
+  const verb = discs.length === 2 ? "are both mapped" : "are all mapped";
+  const discList = discs.map((d) => `Disc ${d}`).join(" and ");
+  return `${discList} ${verb} to medium ${medium}; only one disc's ISRCs can be sent per medium`;
+}
+
 export function mappingMarks(release: MincRelease, mapping: DiscMapping[], hit: MbReleaseHit | null): string[] {
   if (!hit) return [];
   const marks: string[] = [];
@@ -38,20 +68,7 @@ export function mappingMarks(release: MincRelease, mapping: DiscMapping[], hit: 
     marks.push(`MusicBrainz release has ${hit.media.length} ${plural} but minc has ${needed} discs with ISRCs`);
   }
 
-  const includedByMedium = new Map<number, number[]>();
-  for (const m of mapping) {
-    if (!m.included) continue;
-    const discs = includedByMedium.get(m.medium) ?? [];
-    discs.push(m.disc);
-    includedByMedium.set(m.medium, discs);
-  }
-  for (const medium of Array.from(includedByMedium.keys()).sort((a, b) => a - b)) {
-    const discs = includedByMedium.get(medium)!.slice().sort((a, b) => a - b);
-    if (discs.length < 2) continue;
-    const verb = discs.length === 2 ? "are both mapped" : "are all mapped";
-    const discList = discs.map((d) => `Disc ${d}`).join(" and ");
-    marks.push(`${discList} ${verb} to medium ${medium}; only one disc's ISRCs can be sent per medium`);
-  }
+  marks.push(...sharedMedia(mapping).map(sharedMediumMessage));
 
   for (const m of mapping) {
     if (!m.included) continue;
