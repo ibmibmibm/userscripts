@@ -204,7 +204,17 @@
 
   // lib/musicbrainz-queue.ts
   var MB_REQUEST_GAP_MS = 1e3;
-  var defaultSleep2 = (ms) => new Promise((r) => setTimeout(r, ms));
+  function defaultSleep2(ms, signal) {
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", done);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      signal?.addEventListener("abort", done, { once: true });
+    });
+  }
   function createRequestQueue(opts = {}) {
     const gap = opts.gap ?? MB_REQUEST_GAP_MS;
     const now = opts.now ?? (() => performance.now());
@@ -212,12 +222,29 @@
     let lastStart = -Infinity;
     let queue = Promise.resolve();
     return (task, signal) => new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(abortReason(signal));
+        return;
+      }
+      let settled = false;
+      let wake = () => {
+      };
+      const aborted = new Promise((r) => wake = r);
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        reject(abortReason(signal));
+        wake();
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
       const turn = queue.then(async () => {
-        throwIfAborted(signal);
+        if (settled) return;
         for (let wait = lastStart + gap - now(); wait > 0; wait = lastStart + gap - now()) {
-          await sleep(wait);
-          throwIfAborted(signal);
+          await (signal ? Promise.race([sleep(wait, signal), aborted]) : sleep(wait));
+          if (settled) return;
         }
+        settled = true;
+        signal?.removeEventListener("abort", onAbort);
         lastStart = now();
         let started;
         try {
@@ -227,7 +254,12 @@
         }
         started.then(resolve, reject);
       });
-      turn.catch(reject);
+      turn.catch((e) => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener("abort", onAbort);
+        reject(e);
+      });
       queue = turn.catch(() => {
       });
     });

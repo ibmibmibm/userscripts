@@ -216,6 +216,63 @@ describe("createRequestQueue with the default clock", () => {
   beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] }));
   afterEach(() => vi.useRealTimers());
 
+  it("rejects a caller at once when its signal aborts while its turn sleeps, and keeps the gap", async () => {
+    const queue = createRequestQueue();
+    const starts: number[] = [];
+    await queue(async () => void starts.push(performance.now()));
+    const ctrl = new AbortController();
+    const canceled = queue(async () => void starts.push(-1), ctrl.signal);
+    const next = queue(async () => void starts.push(performance.now()));
+    await vi.advanceTimersByTimeAsync(100);
+    let outcome: unknown = "pending";
+    canceled.catch((e) => (outcome = e));
+    ctrl.abort(new Error("stale"));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(outcome).toEqual(new Error("stale"));
+    await vi.advanceTimersByTimeAsync(0);
+    // The canceled turn cleared its timer; only the wait of the next turn is left.
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(MB_REQUEST_GAP_MS - 101);
+    expect(starts).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await next;
+    expect(starts).toEqual([starts[0], starts[0] + MB_REQUEST_GAP_MS]);
+  });
+
+  it("rejects a caller at once when its signal aborts before its turn, and skips the turn", async () => {
+    const queue = createRequestQueue();
+    const starts: number[] = [];
+    const record = async () => void starts.push(performance.now());
+    await queue(record);
+    const second = queue(record);
+    const ctrl = new AbortController();
+    const canceled = queue(async () => void starts.push(-1), ctrl.signal);
+    const fourth = queue(record);
+    let outcome: unknown = "pending";
+    canceled.catch((e) => (outcome = e));
+    ctrl.abort();
+    await Promise.resolve();
+    expect(outcome).toMatchObject({ name: "AbortError" });
+    await vi.advanceTimersByTimeAsync(2 * MB_REQUEST_GAP_MS);
+    await Promise.all([second, fourth]);
+    expect(starts.map((t) => t - starts[0])).toEqual([0, MB_REQUEST_GAP_MS, 2 * MB_REQUEST_GAP_MS]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("ignores an abort after the task has started", async () => {
+    const queue = createRequestQueue();
+    const ctrl = new AbortController();
+    const remove = vi.spyOn(ctrl.signal, "removeEventListener");
+    let finish = (_: string) => {};
+    const p = queue(() => new Promise<string>((r) => (finish = r)), ctrl.signal);
+    await Promise.resolve();
+    expect(remove).toHaveBeenCalled();
+    ctrl.abort(new Error("late"));
+    finish("done");
+    await expect(p).resolves.toBe("done");
+  });
+
   it("ignores a change of the system clock", async () => {
     const queue = createRequestQueue();
     const starts: number[] = [];

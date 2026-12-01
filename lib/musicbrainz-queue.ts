@@ -1,12 +1,11 @@
-import { throwIfAborted } from "./timeout-signal";
+import { abortReason } from "./timeout-signal";
 
 /** The MusicBrainz web service allows an average of one request per second per IP address. */
 export const MB_REQUEST_GAP_MS = 1000;
 
 /**
- * Runs `task` when its turn comes. If `signal` has aborted by the time the turn comes, or while the
- * turn waits for the gap, it rejects with the abort reason, does not run `task`, and gives the turn
- * to the next request.
+ * Runs `task` when its turn comes. When `signal` aborts before the task starts, it rejects at once
+ * with the abort reason and never runs `task`; its turn does nothing and goes to the next request.
  */
 export type RequestQueue = <T>(task: () => Promise<T>, signal?: AbortSignal) => Promise<T>;
 
@@ -15,11 +14,22 @@ export interface RequestQueueOptions {
   gap?: number;
   /** A monotonic clock in ms. The default is performance.now, which a change of the system clock does not move. */
   now?: () => number;
-  /** Waits `ms` ms. */
-  sleep?: (ms: number) => Promise<void>;
+  /** Waits `ms` ms. It may end early when `signal` aborts; the queue does not wait for it then. */
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
 
-const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** Waits `ms` ms, or until `signal` aborts. It clears its timer and listener either way. */
+function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", done, { once: true });
+  });
+}
 
 /**
  * Makes a queue that starts tasks one after the other, in call order, each at least `gap` ms after
@@ -40,14 +50,32 @@ export function createRequestQueue(opts: RequestQueueOptions = {}): RequestQueue
   let queue: Promise<void> = Promise.resolve();
   return <T>(task: () => Promise<T>, signal?: AbortSignal) =>
     new Promise<T>((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(abortReason(signal));
+        return;
+      }
+      // Set once the caller has an answer: the abort reason, or the task has started.
+      let settled = false;
+      let wake = () => {};
+      // Resolves when the signal aborts before the task starts, so that a waiting turn ends at once.
+      const aborted = new Promise<void>((r) => (wake = r));
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        reject(abortReason(signal!));
+        wake();
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
       const turn = queue.then(async () => {
-        throwIfAborted(signal);
+        if (settled) return;
         for (let wait = lastStart + gap - now(); wait > 0; wait = lastStart + gap - now()) {
-          await sleep(wait);
-          throwIfAborted(signal);
+          await (signal ? Promise.race([sleep(wait, signal), aborted]) : sleep(wait));
+          if (settled) return;
         }
         // Check, record the start and start the task in one step, so that an abort cannot come
         // between them. The turn ends here: the next turn does not wait for the task to finish.
+        settled = true;
+        signal?.removeEventListener("abort", onAbort);
         lastStart = now();
         let started: Promise<T>;
         try {
@@ -57,7 +85,12 @@ export function createRequestQueue(opts: RequestQueueOptions = {}): RequestQueue
         }
         started.then(resolve, reject);
       });
-      turn.catch(reject);
+      turn.catch((e) => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener("abort", onAbort);
+        reject(e);
+      });
       queue = turn.catch(() => {});
     });
 }
