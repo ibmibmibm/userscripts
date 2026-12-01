@@ -407,6 +407,91 @@ describe("enhancePage", () => {
     expect(signals[1].aborted).toBe(false);
   });
 
+  it("aborts a pending title search and drops its result when an update changes the title", async () => {
+    const doc = jwidDocument("jwid-15233952");
+    const info = parseJwid(doc)!;
+    const signals: AbortSignal[] = [];
+    let resolve: (h: WorkHit[]) => void = () => {};
+    const { d } = deps({
+      searchByTitle: (_title, signal) => {
+        signals.push(signal!);
+        return new Promise<WorkHit[]>((r) => (resolve = r));
+      },
+    });
+    const panel = enhancePage(doc, info, d);
+    q<HTMLButtonElement>(panel.element, "search").click();
+    expect(signals.length).toBe(1);
+    panel.update({ ...info, title: "OTHER" });
+    expect(signals[0].aborted).toBe(true);
+    expect(q(panel.element, "status").textContent).toBe("");
+    resolve([lemonHit()]);
+    await settle();
+    expect(q(panel.element, "picker").querySelectorAll("input[type=radio]").length).toBe(0);
+    q<HTMLButtonElement>(panel.element, "search").click();
+    expect(signals.length).toBe(2);
+  });
+
+  it("keeps a pending title search when an update leaves the normalized title the same", () => {
+    const doc = jwidDocument("jwid-15233952");
+    const info = parseJwid(doc)!;
+    const signals: AbortSignal[] = [];
+    const { d } = deps({
+      searchByTitle: (_title, signal) => {
+        signals.push(signal!);
+        return new Promise<WorkHit[]>(() => {});
+      },
+    });
+    const panel = enhancePage(doc, info, d);
+    q<HTMLButtonElement>(panel.element, "search").click();
+    panel.update({ ...info, title: `${info.title}　` });
+    expect(signals[0].aborted).toBe(false);
+    expect(q(panel.element, "status").textContent).toBe("Searching MusicBrainz by title…");
+  });
+
+  it("clears title results when an update changes the title, but keeps the chosen target", async () => {
+    const doc = jwidDocument("jwid-70342415");
+    const info = parseJwid(doc)!;
+    const other = { ...lemonHit(), mbid: "22222222-2222-4222-8222-222222222222", title: "Lemon (2)" };
+    const { d } = deps({ searchByTitle: async () => [lemonHit(), other] });
+    const panel = enhancePage(doc, info, d);
+    q<HTMLButtonElement>(panel.element, "search").click();
+    await settle();
+    const radio = q(panel.element, "picker").querySelector<HTMLInputElement>("input[type=radio]")!;
+    radio.checked = true;
+    radio.dispatchEvent(new (doc.defaultView as Window & typeof globalThis).Event("change"));
+    await settle();
+    const update = q<HTMLButtonElement>(panel.element, "update");
+    expect(update.disabled).toBe(false);
+    panel.update({ ...info, title: "OTHER" });
+    expect(q(panel.element, "picker").querySelectorAll("input[type=radio]").length).toBe(0);
+    expect(update.disabled).toBe(false);
+    expect(update.textContent).toBe('Update "Lemon"');
+  });
+
+  it("clears the no-title-hit message when an update changes the title", async () => {
+    const doc = jwidDocument("jwid-70342415");
+    const info = parseJwid(doc)!;
+    const panel = enhancePage(doc, info, deps().d);
+    q<HTMLButtonElement>(panel.element, "search").click();
+    await settle();
+    expect(q(panel.element, "status").textContent).toBe("No work with this title");
+    panel.update({ ...info, title: "OTHER" });
+    expect(q(panel.element, "status").textContent).toBe("");
+  });
+
+  it("keeps ISWC results when an update changes the title", async () => {
+    const doc = jwidDocument("jwid-70342415");
+    const info = parseJwid(doc)!;
+    const other = { ...lemonHit(), mbid: "22222222-2222-4222-8222-222222222222", title: "Lemon (2)" };
+    const { d } = deps({ searchByIswc: async () => [lemonHit(), other] });
+    const panel = enhancePage(doc, info, d);
+    q<HTMLButtonElement>(panel.element, "search-iswc").click();
+    await settle();
+    expect(q(panel.element, "picker").querySelectorAll("input[type=radio]").length).toBe(2);
+    panel.update({ ...info, title: "OTHER" });
+    expect(q(panel.element, "picker").querySelectorAll("input[type=radio]").length).toBe(2);
+  });
+
   it("creates with a seeded URL and shows a link when the popup is blocked", () => {
     const doc = mincDocument("minc-25707965-N00913658");
     const { d, opened } = deps({ open: () => null });

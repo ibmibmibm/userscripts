@@ -750,12 +750,15 @@
       skipped: [],
       kind: workKind(info.credits),
       hits: [],
+      hitsKind: null,
       target: null,
       work: null,
       diff: null,
       seq: 0,
       pageChanged: false,
       search: null,
+      searchKind: null,
+      titleStatus: false,
       lookup: null
     };
     const panel = el(doc, "div", "panel");
@@ -831,6 +834,7 @@
     panel.append(heading, summary, relsTable, skippedLine, targetRow, picker, diffBox, actions, notice);
     const setStatus = (msg, retry) => {
       status.textContent = msg;
+      state.titleStatus = false;
       retryButton?.remove();
       retryButton = null;
       if (retry) {
@@ -936,6 +940,7 @@
     const cancelSearch = () => {
       state.search?.abort();
       state.search = null;
+      state.searchKind = null;
     };
     dispose?.addEventListener(
       "abort",
@@ -976,16 +981,23 @@
       if (state.search || dispose?.aborted) return;
       const search3 = new AbortController();
       state.search = search3;
-      setStatus(kind === "iswc" ? "Searching MusicBrainz by ISWC…" : "Searching MusicBrainz by title…");
+      state.searchKind = kind;
+      const setSearchStatus = (msg, retry) => {
+        setStatus(msg, retry);
+        state.titleStatus = kind === "title";
+      };
+      setSearchStatus(kind === "iswc" ? "Searching MusicBrainz by ISWC…" : "Searching MusicBrainz by title…");
       const p = kind === "iswc" ? deps.searchByIswc(info.iswc, search3.signal) : deps.searchByTitle(displayTitle(info.title), search3.signal);
       p.then(
         (hits) => {
           if (state.search !== search3) return;
           state.search = null;
+          state.searchKind = null;
           if (!panel.isConnected) return;
           state.hits = hits;
+          state.hitsKind = kind;
           if (hits.length === 0) {
-            setStatus(kind === "iswc" ? "No work with this ISWC" : "No work with this title");
+            setSearchStatus(kind === "iswc" ? "No work with this ISWC" : "No work with this title");
             renderPicker();
             return;
           }
@@ -996,8 +1008,9 @@
         (err) => {
           if (state.search !== search3) return;
           state.search = null;
+          state.searchKind = null;
           if (search3.signal.aborted || !panel.isConnected) return;
-          setStatus(err instanceof Error ? err.message : String(err), () => runSearch(kind));
+          setSearchStatus(err instanceof Error ? err.message : String(err), () => runSearch(kind));
         }
       );
     };
@@ -1048,9 +1061,20 @@
       if (area?.parentNode) area.parentNode.insertBefore(panel, area);
       else doc.body.prepend(panel);
     }
+    const dropTitleSearch = () => {
+      if (state.searchKind === "title") cancelSearch();
+      if (state.titleStatus) setStatus("");
+      if (state.hitsKind === "title") {
+        state.hits = [];
+        state.hitsKind = null;
+        renderPicker();
+      }
+    };
     const updateInfo = (next) => {
+      const titleChanged = displayTitle(next.title) !== displayTitle(info.title);
       info = next;
       clearFallback();
+      if (titleChanged) dropTitleSearch();
       renderInfo();
       if (!state.work) return;
       const before = JSON.stringify(state.diff);

@@ -30,11 +30,15 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return e;
 }
 
+type SearchKind = "iswc" | "title";
+
 interface State {
   seeds: SeedRel[];
   skipped: SkippedCredit[];
   kind: WorkKind;
   hits: WorkHit[];
+  /** The search that found `hits`: title results go stale when the title changes. */
+  hitsKind: SearchKind | null;
   target: string | null;
   work: MbWork | null;
   diff: WorkDiff | null;
@@ -43,6 +47,9 @@ interface State {
   pageChanged: boolean;
   /** The running search; aborted once it is obsolete. */
   search: AbortController | null;
+  searchKind: SearchKind | null;
+  /** The status shows a message of a title search. */
+  titleStatus: boolean;
   /** Aborts the running lookup once it is obsolete. */
   lookup: AbortController | null;
 }
@@ -54,7 +61,8 @@ export interface Panel {
   /**
    * Shows a new reading of the same work (same codes and ISWC), for example after the host loaded the
    * credits. The relationships, the summary and the diff are worked out again; the selected
-   * MusicBrainz work, the search results and the loaded work are kept.
+   * MusicBrainz work, the ISWC search results and the loaded work are kept. When the title changes,
+   * a running title search is aborted and the title search results are cleared.
    */
   update: (info: WorkInfo) => void;
   /**
@@ -75,12 +83,15 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
     skipped: [],
     kind: workKind(info.credits),
     hits: [],
+    hitsKind: null,
     target: null,
     work: null,
     diff: null,
     seq: 0,
     pageChanged: false,
     search: null,
+    searchKind: null,
+    titleStatus: false,
     lookup: null,
   };
 
@@ -173,6 +184,7 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
 
   const setStatus = (msg: string, retry?: () => void) => {
     status.textContent = msg;
+    state.titleStatus = false;
     retryButton?.remove();
     retryButton = null;
     if (retry) {
@@ -291,6 +303,7 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
   const cancelSearch = () => {
     state.search?.abort();
     state.search = null;
+    state.searchKind = null;
   };
 
   dispose?.addEventListener(
@@ -332,11 +345,16 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
     setTarget(mbid);
   });
 
-  const runSearch = (kind: "iswc" | "title") => {
+  const runSearch = (kind: SearchKind) => {
     if (state.search || dispose?.aborted) return;
     const search = new AbortController();
     state.search = search;
-    setStatus(kind === "iswc" ? "Searching MusicBrainz by ISWC…" : "Searching MusicBrainz by title…");
+    state.searchKind = kind;
+    const setSearchStatus = (msg: string, retry?: () => void) => {
+      setStatus(msg, retry);
+      state.titleStatus = kind === "title";
+    };
+    setSearchStatus(kind === "iswc" ? "Searching MusicBrainz by ISWC…" : "Searching MusicBrainz by title…");
     const p =
       kind === "iswc"
         ? deps.searchByIswc(info.iswc!, search.signal)
@@ -345,10 +363,12 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
       (hits) => {
         if (state.search !== search) return;
         state.search = null;
+        state.searchKind = null;
         if (!panel.isConnected) return;
         state.hits = hits;
+        state.hitsKind = kind;
         if (hits.length === 0) {
-          setStatus(kind === "iswc" ? "No work with this ISWC" : "No work with this title");
+          setSearchStatus(kind === "iswc" ? "No work with this ISWC" : "No work with this title");
           renderPicker();
           return;
         }
@@ -360,13 +380,14 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
         // A cancelled search was abandoned on purpose, so its abort error is not shown.
         if (state.search !== search) return;
         state.search = null;
+        state.searchKind = null;
         if (search.signal.aborted || !panel.isConnected) return;
-        setStatus(err instanceof Error ? err.message : String(err), () => runSearch(kind));
+        setSearchStatus(err instanceof Error ? err.message : String(err), () => runSearch(kind));
       },
     );
   };
 
-  const startSearch = (kind: "iswc" | "title") => {
+  const startSearch = (kind: SearchKind) => {
     if (state.search) return;
     ref.value = "";
     setTarget(null);
@@ -419,9 +440,26 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
     else doc.body.prepend(panel);
   }
 
+  /**
+   * A title search and its results belong to the title that was searched. When the title changes,
+   * a running title search is aborted and its results and messages are cleared. The selected target
+   * and the ISWC results stay: an update keeps the ISWC.
+   */
+  const dropTitleSearch = () => {
+    if (state.searchKind === "title") cancelSearch();
+    if (state.titleStatus) setStatus("");
+    if (state.hitsKind === "title") {
+      state.hits = [];
+      state.hitsKind = null;
+      renderPicker();
+    }
+  };
+
   const updateInfo = (next: WorkInfo) => {
+    const titleChanged = displayTitle(next.title) !== displayTitle(info.title);
     info = next;
     clearFallback();
+    if (titleChanged) dropTitleSearch();
     renderInfo();
     if (!state.work) return;
     const before = JSON.stringify(state.diff);
