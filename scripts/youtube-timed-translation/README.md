@@ -35,7 +35,8 @@ the first word of the sentence to its last word.
 ## How it works
 
 The script runs on every `www.youtube.com` page, because YouTube moves between pages without a page load, and acts on
-`/watch` pages only. It follows `yt-navigate-finish` and resets its state for each video ID.
+video pages only: `/watch?v=<id>` and `/live/<id>`, where live streams and their archives open. It follows
+`yt-navigate-finish` and resets its state for each video ID.
 
 YouTube answers a plain request for a caption track with an empty body, because the request needs a proof token
 (`pot`). The player's own request carries the token, so the script watches the timedtext requests with a
