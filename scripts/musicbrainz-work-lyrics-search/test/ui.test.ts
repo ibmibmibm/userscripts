@@ -12,6 +12,12 @@ const settle = async () => {
 const q = <T extends Element>(root: ParentNode, cls: string) => root.querySelector<T>(`.${MARKER}-${cls}`)!;
 const qa = (root: ParentNode, cls: string) => Array.from(root.querySelectorAll(`.${MARKER}-${cls}`));
 
+/** Types into a panel field the way a user does: a new value and an input event. */
+function typeInto(input: HTMLInputElement, value: string): void {
+  input.value = value;
+  input.dispatchEvent(new input.ownerDocument.defaultView!.Event("input", { bubbles: true }));
+}
+
 const siteA: Site = {
   id: "a",
   name: "Site A",
@@ -231,7 +237,7 @@ describe("enhancePage", () => {
     expect(fetched[0]).toBe("https://a.invalid/s?t=Lemon&ar=");
     const rows = qa(panel.querySelector(`.${MARKER}-site[data-site="a"]`)!, "row");
     expect(qa(rows[0], "hit").map((h) => h.textContent)).toEqual(["Lemon", "米津玄師"]);
-    q<HTMLInputElement>(panel, "artist").value = "島津亜矢";
+    typeInto(q<HTMLInputElement>(panel, "artist"), "島津亜矢");
     q<HTMLButtonElement>(panel, "search").click();
     await settle();
     expect(fetched[2]).toBe("https://a.invalid/s?t=Lemon&ar=%E5%B3%B6%E6%B4%A5%E4%BA%9C%E7%9F%A2");
@@ -300,7 +306,7 @@ describe("enhancePage", () => {
     });
     const panel = enhancePage(doc, editInfo, d)!;
     await settle();
-    q<HTMLInputElement>(panel, "artist").value = "米津玄師";
+    typeInto(q<HTMLInputElement>(panel, "artist"), "米津玄師");
     complete = true;
     q<HTMLButtonElement>(panel, "lookup-retry").click();
     await settle();
@@ -310,11 +316,75 @@ describe("enhancePage", () => {
     expect(fetched[0]).toBe("https://a.invalid/s?t=Lemon&ar=%E7%B1%B3%E6%B4%A5%E7%8E%84%E5%B8%AB");
   });
 
-  /** Types into a panel field the way a user does: a new value and an input event. */
-  function typeInto(input: HTMLInputElement, value: string): void {
-    input.value = value;
-    input.dispatchEvent(new input.ownerDocument.defaultView!.Event("input", { bubbles: true }));
-  }
+  it("keeps an artist the user cleared blank when the retry of an incomplete lookup completes", async () => {
+    const doc = editDocument();
+    let complete = false;
+    const { d, fetched } = deps({
+      lookupPeople: async () =>
+        complete ? { artist: "A / B", lyricist: "L", composer: "C" } : { artist: "A", lyricist: "L", composer: "C", artistIncomplete: true, artistError: "HTTP 503" },
+    });
+    const panel = enhancePage(doc, editInfo, d)!;
+    await settle();
+    const artist = q<HTMLInputElement>(panel, "artist");
+    expect(artist.value).toBe("A");
+    complete = true;
+    q<HTMLButtonElement>(panel, "lookup-retry").click();
+    typeInto(artist, "");
+    await settle();
+    expect(artist.value).toBe("");
+    q<HTMLButtonElement>(panel, "search").click();
+    await settle();
+    expect(fetched[0]).toBe("https://a.invalid/s?t=Lemon&ar=");
+  });
+
+  it("keeps a field the user cleared blank when the work credits and the people arrive", async () => {
+    const doc = editDocument();
+    let onWork: (c: WorkCredits) => void = () => {};
+    let resolvePeople: (p: WorkPeople) => void = () => {};
+    const { d } = deps({
+      lookupPeople: (_mbid, cb) =>
+        new Promise((r) => {
+          onWork = cb;
+          resolvePeople = r;
+        }),
+    });
+    const panel = enhancePage(doc, editInfo, d)!;
+    const field = (f: string) => q<HTMLInputElement>(panel, f);
+    typeInto(field("title"), "");
+    typeInto(field("lyricist"), "x");
+    typeInto(field("lyricist"), "");
+    typeInto(field("artist"), "");
+    onWork({ title: "Other", lyricist: "L", composer: "C" });
+    expect(field("title").value).toBe("");
+    expect(field("lyricist").value).toBe("");
+    expect(field("composer").value).toBe("C");
+    resolvePeople({ artist: "米津玄師", lyricist: "L2", composer: "C2" });
+    await settle();
+    expect(field("title").value).toBe("");
+    expect(field("lyricist").value).toBe("");
+    expect(field("artist").value).toBe("");
+    expect(field("composer").value).toBe("C");
+  });
+
+  it("keeps a credit the user cleared after the early work-credit fill blank when the people arrive", async () => {
+    const doc = editDocument();
+    let onWork: (c: WorkCredits) => void = () => {};
+    let resolvePeople: (p: WorkPeople) => void = () => {};
+    const { d } = deps({
+      lookupPeople: (_mbid, cb) =>
+        new Promise((r) => {
+          onWork = cb;
+          resolvePeople = r;
+        }),
+    });
+    const panel = enhancePage(doc, editInfo, d)!;
+    onWork({ title: "Lemon", lyricist: "L", composer: "C" });
+    typeInto(q<HTMLInputElement>(panel, "composer"), "");
+    resolvePeople({ artist: "A", lyricist: "L", composer: "C" });
+    await settle();
+    expect(q<HTMLInputElement>(panel, "composer").value).toBe("");
+    expect(q<HTMLInputElement>(panel, "lyricist").value).toBe("L");
+  });
 
   it("sends a sampled artist to the sites once the user has typed it, also when the text is the prefilled one again", async () => {
     const doc = editDocument();

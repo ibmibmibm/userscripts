@@ -725,24 +725,31 @@ fieldset.${MARKER} .${MARKER}-rows {
       lyricist: inputs.lyricist.value.trim(),
       composer: inputs.composer.value.trim()
     });
-    let partialArtist = null;
+    const edited = { title: false, artist: false, lyricist: false, composer: false };
+    let artistPartial = false;
     let partialPages = 0;
-    const artistIsPartial = (artist) => partialArtist !== null && artist.trim() === partialArtist;
     const siteQuery = (q) => {
       const out = searchQuery(q);
-      if (artistIsPartial(q.artist)) out.artist = "";
+      if (artistPartial) out.artist = "";
       return out;
     };
     const updateMusixmatch = () => {
       const q = siteQuery(query());
       musixmatch.href = `${MUSIXMATCH_SEARCH}?query=${encodeURIComponent([q.title, q.artist].filter(Boolean).join(" "))}`;
     };
-    inputs.title.addEventListener("input", updateMusixmatch);
-    inputs.artist.addEventListener("input", () => {
-      partialArtist = null;
-      partialPages = 0;
-      updateMusixmatch();
-    });
+    for (const f of FIELDS) {
+      inputs[f].addEventListener("input", () => {
+        edited[f] = true;
+        if (f === "artist") {
+          artistPartial = false;
+          partialPages = 0;
+        }
+        updateMusixmatch();
+      });
+    }
+    const fillEmpty = (f, value) => {
+      if (!edited[f] && !inputs[f].value) inputs[f].value = value;
+    };
     updateMusixmatch();
     const views = deps.sites.map((site) => {
       const box = el(doc, "div", "site");
@@ -842,9 +849,7 @@ fieldset.${MARKER} .${MARKER}-rows {
       else inputs.artist.removeAttribute("aria-busy");
     };
     const fillWorkCredits = (credits) => {
-      for (const f of ["title", "lyricist", "composer"]) {
-        if (!inputs[f].value) inputs[f].value = credits[f];
-      }
+      for (const f of ["title", "lyricist", "composer"]) fillEmpty(f, credits[f]);
       status.textContent = "Looking up the artist in the recordings…";
       setArtistPending(true);
       updateMusixmatch();
@@ -855,15 +860,11 @@ fieldset.${MARKER} .${MARKER}-rows {
       try {
         const people = await deps.lookupPeople(mbid, fillWorkCredits);
         setArtistPending(false);
-        for (const f of ["lyricist", "composer"]) {
-          if (!inputs[f].value) inputs[f].value = people[f];
-        }
-        const artist = inputs.artist.value;
-        const prefilled = artistIsPartial(artist);
-        const fewer = prefilled && people.artistIncomplete === true && (people.artistPages ?? 0) < partialPages;
-        if ((!artist || prefilled) && !fewer) {
+        for (const f of ["lyricist", "composer"]) fillEmpty(f, people[f]);
+        const fewer = artistPartial && people.artistIncomplete === true && (people.artistPages ?? 0) < partialPages;
+        if (!edited.artist && (!inputs.artist.value || artistPartial) && !fewer) {
           inputs.artist.value = people.artist;
-          partialArtist = people.artistSampled || people.artistIncomplete ? people.artist.trim() : null;
+          artistPartial = people.artistSampled === true || people.artistIncomplete === true;
           partialPages = people.artistIncomplete ? people.artistPages ?? 0 : 0;
         }
         if (people.artistIncomplete) {

@@ -24,7 +24,8 @@ Musixmatch gets a plain search link because its search needs a login.
    fails (the web service answers HTTP 503 when it is busy), click "Retry lookup". If only a recordings request
    fails, the panel keeps the lyricist, the composer, and the artists of the recordings read before it, says that the
    artist list is incomplete, and offers "Retry lookup". Like an artist of a large work, that incomplete artist ranks
-   the results but goes to no site until you change the field or a retry completes the list.
+   the results but goes to no site until you change the field or a retry completes the list. The lookup never writes
+   into a field you have typed in, so a field you clear stays blank, also when a lookup or a retry ends later.
 2. Change any field and click "Search lyrics". Every site is searched by title. UtaTen and 歌詞ナビ also receive the
    artist, lyricist, and composer, and J-Lyric and プチリリ also receive the artist. A field that holds several names
    separated by " / " (a work with three artist credits, for example) goes to no site, because the sites join the words

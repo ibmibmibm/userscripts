@@ -134,32 +134,42 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
     composer: inputs.composer.value.trim(),
   });
   /**
-   * An artist read from only some of the recordings (a sample of a large work, or the pages read
-   * before a request failed) may miss the singer a site lists, so while the field still holds that
-   * prefilled value it ranks the results but goes to no site, and a later lookup may replace it.
-   * This marker holds the prefilled text while the field holds the lookup's text, and is null once
-   * the user has typed in the field: typed text is the user's, also when it equals the prefilled text.
+   * Fields the user has typed in, an explicit clear too. A lookup never writes into such a field,
+   * whatever text it holds, so a field the user cleared stays blank.
    */
-  let partialArtist: string | null = null;
+  const edited: Record<Field, boolean> = { title: false, artist: false, lyricist: false, composer: false };
+  /**
+   * An artist read from only some of the recordings (a sample of a large work, or the pages read
+   * before a request failed) may miss the singer a site lists, so while the field holds that
+   * prefilled value it ranks the results but goes to no site, and a later lookup may replace it.
+   * True from that fill until the user types in the field or a lookup fills it with a full list.
+   */
+  let artistPartial = false;
   /** Recordings pages the partial artist of an incomplete lookup comes from; 0 for other artists. */
   let partialPages = 0;
-  /** True while the field holds the partial artist the lookup wrote. */
-  const artistIsPartial = (artist: string): boolean => partialArtist !== null && artist.trim() === partialArtist;
   const siteQuery = (q: Query): Query => {
     const out = searchQuery(q);
-    if (artistIsPartial(q.artist)) out.artist = "";
+    if (artistPartial) out.artist = "";
     return out;
   };
   const updateMusixmatch = () => {
     const q = siteQuery(query());
     musixmatch.href = `${MUSIXMATCH_SEARCH}?query=${encodeURIComponent([q.title, q.artist].filter(Boolean).join(" "))}`;
   };
-  inputs.title.addEventListener("input", updateMusixmatch);
-  inputs.artist.addEventListener("input", () => {
-    partialArtist = null;
-    partialPages = 0;
-    updateMusixmatch();
-  });
+  for (const f of FIELDS) {
+    inputs[f].addEventListener("input", () => {
+      edited[f] = true;
+      if (f === "artist") {
+        artistPartial = false;
+        partialPages = 0;
+      }
+      updateMusixmatch();
+    });
+  }
+  /** Writes a lookup value into a field the user has not typed in and that is still empty. */
+  const fillEmpty = (f: Field, value: string) => {
+    if (!edited[f] && !inputs[f].value) inputs[f].value = value;
+  };
   updateMusixmatch();
 
   const views: SiteView[] = deps.sites.map((site) => {
@@ -267,9 +277,7 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
 
   /** Fills the empty title, lyricist, and composer fields as soon as the work request returns. */
   const fillWorkCredits = (credits: WorkCredits) => {
-    for (const f of ["title", "lyricist", "composer"] as const) {
-      if (!inputs[f].value) inputs[f].value = credits[f];
-    }
+    for (const f of ["title", "lyricist", "composer"] as const) fillEmpty(f, credits[f]);
     status.textContent = "Looking up the artist in the recordings…";
     setArtistPending(true);
     updateMusixmatch();
@@ -278,7 +286,8 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
   /**
    * Fills the empty people fields from the web service, and replaces an artist that an earlier
    * incomplete lookup prefilled, unless this lookup is incomplete too and read fewer recordings
-   * pages; on failure, or when the artist is incomplete, offers a retry. The work credits come
+   * pages. A field the user has typed in is never filled. On failure, or when the artist is
+   * incomplete, offers a retry. The work credits come
    * first; the artist field shows that it is pending until the recordings are read.
    */
   async function lookup(mbid: string): Promise<void> {
@@ -287,15 +296,11 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
     try {
       const people = await deps.lookupPeople(mbid, fillWorkCredits);
       setArtistPending(false);
-      for (const f of ["lyricist", "composer"] as const) {
-        if (!inputs[f].value) inputs[f].value = people[f];
-      }
-      const artist = inputs.artist.value;
-      const prefilled = artistIsPartial(artist);
-      const fewer = prefilled && people.artistIncomplete === true && (people.artistPages ?? 0) < partialPages;
-      if ((!artist || prefilled) && !fewer) {
+      for (const f of ["lyricist", "composer"] as const) fillEmpty(f, people[f]);
+      const fewer = artistPartial && people.artistIncomplete === true && (people.artistPages ?? 0) < partialPages;
+      if (!edited.artist && (!inputs.artist.value || artistPartial) && !fewer) {
         inputs.artist.value = people.artist;
-        partialArtist = people.artistSampled || people.artistIncomplete ? people.artist.trim() : null;
+        artistPartial = people.artistSampled === true || people.artistIncomplete === true;
         partialPages = people.artistIncomplete ? (people.artistPages ?? 0) : 0;
       }
       if (people.artistIncomplete) {
