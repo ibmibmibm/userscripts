@@ -39,8 +39,10 @@ export function saveSettings(store: Store, settings: Settings): void {
 }
 
 /**
- * A well-formed BCP 47 language tag whose language is a two- or three-letter code, such as "zh-TW",
- * "ja", "es-419", or "zh-Hant-TW", kept as typed. The canonical form can change the code ("tl"
+ * A tag that Intl.getCanonicalLocales accepts (a Unicode BCP 47 locale identifier) and whose
+ * language is a two- or three-letter code, such as "zh-TW", "ja", "es-419", or "zh-Hant-TW", kept
+ * as typed. That is a subset of BCP 47: an extended language subtag ("zh-yue") or a grandfathered
+ * tag ("i-klingon") is refused. The canonical form can change the code ("tl"
  * becomes "fil", "iw" becomes "he"), and Google Translate may not treat those the same. A
  * well-formed tag is not always a language that Google Translate takes.
  */

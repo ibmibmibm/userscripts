@@ -25,9 +25,12 @@ the first word of the sentence to its last word.
    applies at once and stays for the next visit.
    - Translation: turns the script on or off. The button is dimmed while the script is off.
    - Original line: shows or hides the original sentence.
-   - Language: the target language. The default is `zh-TW`. Choose "Other…" to type a BCP 47 language tag with a
-     two- or three-letter language code, for example `uk`, `pt-BR`, or `zh-Hant-TW`. The script sends the tag as you
-     type it. A valid tag is not always a language that Google Translate supports. When Google Translate refuses
+   - Language: the target language. The default is `zh-TW`. Choose "Other…" to type a language tag, for example
+     `uk`, `pt-BR`, or `zh-Hant-TW`. The script takes the tags that the browser's `Intl.getCanonicalLocales` accepts
+     (Unicode BCP 47 locale identifiers) and whose language code has two or three letters: a language, then an
+     optional script, region, variants, extensions, and private use part. This is a subset of BCP 47: a tag with an
+     extended language subtag, such as `zh-yue`, or a grandfathered tag, such as `i-klingon`, is refused; type the
+     language code alone, such as `yue`, instead. The script sends the tag as you type it. A valid tag is not always a language that Google Translate supports. When Google Translate refuses
      the tag, the original lines stay on screen.
    - Font: the font of the subtitles. Choose "Other…" to type the name of any font installed on your computer.
    - Text size: from 50% to 200% of the normal size. "Reset font" sets the default font and 100%.

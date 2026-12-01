@@ -32,7 +32,7 @@ describe("settings", () => {
     expect(normalizeTarget("")).toBeNull();
   });
 
-  it("accepts any well-formed BCP 47 language tag and keeps it as typed", () => {
+  it("accepts a Unicode BCP 47 locale identifier and keeps it as typed", () => {
     expect(normalizeTarget("zh-Hant-TW")).toBe("zh-Hant-TW");
     expect(normalizeTarget("es-419")).toBe("es-419");
     expect(normalizeTarget("sr-Latn")).toBe("sr-Latn");
@@ -44,6 +44,13 @@ describe("settings", () => {
 
   it("refuses a malformed tag and a tag without a two- or three-letter language", () => {
     for (const bad of ["zh_TW", "en-", "-en", "zh-TW-TW", "x-private", "a", "chinese-TW", "zh TW"]) expect(normalizeTarget(bad)).toBeNull();
+  });
+
+  it("refuses the BCP 47 tags that Intl.getCanonicalLocales refuses, such as an extended language subtag", () => {
+    // zh-yue is valid BCP 47, but a Unicode locale identifier has no extlang; yue is the same language.
+    expect(normalizeTarget("zh-yue")).toBeNull();
+    expect(normalizeTarget("yue")).toBe("yue");
+    expect(normalizeTarget("i-klingon")).toBeNull();
   });
 
   it("removes the characters that end a CSS value from a font name", () => {
