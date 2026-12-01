@@ -21,9 +21,8 @@ export interface MincRelease {
   trackCount: number | null;
   discs: MincDisc[];
   /**
-   * Positions of the disc wrappers that have no track table, or fewer track rows than the disc's track
-   * count, for example while MINC reloads one. While a
-   * disc is missing, the data is not complete and must not be exported.
+   * Positions of the disc wrappers that have no track table, or a table without tracks while the disc has
+   * some, for example while MINC reloads one. While a disc is missing, the data is not complete and must not be exported.
    */
   missingDiscs: number[];
   /**
@@ -32,6 +31,11 @@ export interface MincRelease {
    * some products count a disc that MINC does not list, so this gives a warning only.
    */
   unshownDiscs: number[];
+  /**
+   * Discs whose track table lists fewer tracks than MINC counts for them. MINC does this on some products,
+   * so it gives a warning only; each listed track keeps its own position.
+   */
+  shortDiscs: { position: number; listed: number; counted: number }[];
   /**
    * True when the page does not show for certain which disc is which: some discs have no "[DiscN]" label,
    * two labels are the same, a label is out of range, or there are no labels and the page shows another

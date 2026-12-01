@@ -537,8 +537,7 @@ via MINC ISRC to MusicBrainz v${version}`;
       });
     }
     if (tracks.length === 0 && (rows.length > 0 || (countedTracks ?? 0) > 0)) return null;
-    if (countedTracks !== null && countedTracks > 0 && tracks.length < countedTracks) return null;
-    return { position, format, kind: discKind(format), tracks };
+    return { disc: { position, format, kind: discKind(format), tracks }, counted: countedTracks };
   }
   function discLabel(wrapper) {
     const t = text(wrapper.querySelector(DISC_DATA)).normalize("NFKC");
@@ -567,14 +566,23 @@ via MINC ISRC to MusicBrainz v${version}`;
     const singleDiscTracks = wrappers.length === 1 && (discCount === null || discCount === 1) ? trackCount : null;
     const discs = [];
     const missingDiscs = [];
+    const shortDiscs = [];
     wrappers.forEach((w, i) => {
       const d = parseDisc(w, positions[i], singleDiscTracks);
-      if (d) discs.push(d);
-      else missingDiscs.push(positions[i]);
+      if (!d) {
+        missingDiscs.push(positions[i]);
+        return;
+      }
+      discs.push(d.disc);
+      const listed = d.disc.tracks.length;
+      if (d.counted !== null && d.counted > 0 && listed < d.counted) {
+        shortDiscs.push({ position: positions[i], listed, counted: d.counted });
+      }
     });
     if (discs.length === 0) return null;
     discs.sort((a, b) => a.position - b.position);
     missingDiscs.sort((a, b) => a - b);
+    shortDiscs.sort((a, b) => a.position - b.position);
     const unshownDiscs = [];
     const lastPosition = Math.max(discCount ?? 0, ...positions);
     for (let p = 1; !unknown && p <= lastPosition; p += 1) if (!positions.includes(p)) unshownDiscs.push(p);
@@ -592,6 +600,7 @@ via MINC ISRC to MusicBrainz v${version}`;
       discs,
       missingDiscs,
       unshownDiscs,
+      shortDiscs,
       positionsUnknown: unknown
     };
   }
@@ -707,6 +716,9 @@ via MINC ISRC to MusicBrainz v${version}`;
       if (release.unshownDiscs.length > 0) {
         const list = release.unshownDiscs.map((p) => `Disc ${p}`).join(", ");
         lines.push(`Warning: the set count is ${release.discCount} but MINC shows ${release.discs.length} disc(s); ${list} not exported. Check the mapping.`);
+      }
+      for (const s of release.shortDiscs) {
+        lines.push(`Warning: MINC counts ${s.counted} tracks on Disc ${s.position} but lists ${s.listed}; only the listed tracks are exported`);
       }
       for (const d of analysis.duplicateIsrcs) lines.push(`Warning: ISRC ${d.isrc} appears on ${d.where.join(" and ")}`);
       for (const m of check.marks) lines.push(`Warning: ${m}`);

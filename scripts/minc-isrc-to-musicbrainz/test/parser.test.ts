@@ -89,20 +89,24 @@ describe("parseProductModal", () => {
     expect(r.missingDiscs).toEqual([2]);
   });
 
-  it("lists a disc as missing when its table has fewer track rows than its disc data counts", () => {
+  it("keeps a disc whose table has fewer track rows than its disc data counts, and lists it as short", () => {
     const body = loadFixture("two-cd-dvd");
     const table = body.querySelectorAll("table.cd-detail2-track-list")[1];
-    // A table that loads in parts: only the first rows are there yet.
-    Array.from(table.querySelectorAll("tr:not(.header)")).slice(5).forEach((tr) => tr.remove());
+    const rows = Array.from(table.querySelectorAll("tr:not(.header)"));
+    rows.slice(5).forEach((tr) => tr.remove());
     const r = parseProductModal(body)!;
-    expect(r.discs.map((d) => d.position)).toEqual([1, 3]);
-    expect(r.missingDiscs).toEqual([2]);
+    expect(r.discs.map((d) => d.position)).toEqual([1, 2, 3]);
+    expect(r.missingDiscs).toEqual([]);
+    expect(r.shortDiscs).toEqual([{ position: 2, listed: 5, counted: rows.length }]);
   });
 
-  it("gives no release when the only disc has fewer track rows than the product counts", () => {
+  it("keeps the only disc when its table lists fewer tracks than the product counts (VTCL-60021)", () => {
     const body = loadFixture("single-cd");
     body.querySelectorAll("table.cd-detail2-track-list tr:not(.header)")[2].remove();
-    expect(parseProductModal(body)).toBeNull();
+    const r = parseProductModal(body)!;
+    expect(r.missingDiscs).toEqual([]);
+    expect(r.discs[0].tracks).toHaveLength(2);
+    expect(r.shortDiscs).toEqual([{ position: 1, listed: 2, counted: 3 }]);
   });
 
   it("uses the product track count for the only disc when its disc data has no count yet", () => {
@@ -111,7 +115,7 @@ describe("parseProductModal", () => {
     const shell = body.ownerDocument.createElement("div");
     shell.className = "disk_data";
     body.querySelector(".table_wrapper")!.prepend(shell);
-    expect(parseProductModal(body)).toBeNull();
+    expect(parseProductModal(body)!.shortDiscs).toEqual([{ position: 1, listed: 2, counted: 3 }]);
   });
 
   it("keeps a declared count of 0 on the only disc apart from a missing count", () => {

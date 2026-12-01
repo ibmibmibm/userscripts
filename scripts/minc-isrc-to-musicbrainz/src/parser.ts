@@ -44,7 +44,11 @@ export function discKind(format: string): DiscKind {
  * the product has this one disc only and the disc data gives no count (or there is no disc data). A count
  * of 0 in the disc data is a count, not a missing one.
  */
-function parseDisc(wrapper: Element, position: number, productTracks: number | null): MincDisc | null {
+function parseDisc(
+  wrapper: Element,
+  position: number,
+  productTracks: number | null,
+): { disc: MincDisc; counted: number | null } | null {
   const table = wrapper.querySelector(TRACK_LIST);
   if (!table) return null;
 
@@ -77,11 +81,9 @@ function parseDisc(wrapper: Element, position: number, productTracks: number | n
   // A table that gives no tracks, while the page shows that the disc has some, is not complete (for
   // example while MINC reloads it). A disc whose data counts no tracks and whose table has no rows is empty.
   if (tracks.length === 0 && (rows.length > 0 || (countedTracks ?? 0) > 0)) return null;
-  // A table with fewer tracks than the disc data counts is only partly loaded. Rows with a blank ISRC count
-  // as tracks. A count of 0 is not checked: MINC gives 0 for some video discs that list tracks.
-  if (countedTracks !== null && countedTracks > 0 && tracks.length < countedTracks) return null;
-
-  return { position, format, kind: discKind(format), tracks };
+  // A table with fewer tracks than the count is still a disc: MINC lists 30 of the 31 tracks it counts on
+  // some products (VTCL-60021). The tracks keep their own positions, so the caller only warns about it.
+  return { disc: { position, format, kind: discKind(format), tracks }, counted: countedTracks };
 }
 
 /** The disc number of a wrapper's "[DiscN]" label, or null when the wrapper has no label. */
@@ -126,14 +128,25 @@ export function parseProductModal(modalBody: Element): MincRelease | null {
   const singleDiscTracks = wrappers.length === 1 && (discCount === null || discCount === 1) ? trackCount : null;
   const discs: MincDisc[] = [];
   const missingDiscs: number[] = [];
+  const shortDiscs: MincRelease["shortDiscs"] = [];
   wrappers.forEach((w, i) => {
     const d = parseDisc(w, positions[i], singleDiscTracks);
-    if (d) discs.push(d);
-    else missingDiscs.push(positions[i]);
+    if (!d) {
+      missingDiscs.push(positions[i]);
+      return;
+    }
+    discs.push(d.disc);
+    // Rows with a blank ISRC count as tracks. A count of 0 is not compared: MINC gives 0 for some video
+    // discs that list tracks.
+    const listed = d.disc.tracks.length;
+    if (d.counted !== null && d.counted > 0 && listed < d.counted) {
+      shortDiscs.push({ position: positions[i], listed, counted: d.counted });
+    }
   });
   if (discs.length === 0) return null;
   discs.sort((a, b) => a.position - b.position);
   missingDiscs.sort((a, b) => a - b);
+  shortDiscs.sort((a, b) => a.position - b.position);
   // The positions that the set count, or a higher disc label, expects but that no wrapper shows.
   const unshownDiscs: number[] = [];
   const lastPosition = Math.max(discCount ?? 0, ...positions);
@@ -155,6 +168,7 @@ export function parseProductModal(modalBody: Element): MincRelease | null {
     discs,
     missingDiscs,
     unshownDiscs,
+    shortDiscs,
     positionsUnknown: unknown,
   };
 }

@@ -365,24 +365,20 @@ describe("enhanceModalBody", () => {
     expect(body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.disabled).toBe(false);
   });
 
-  it("disables export while a track table has fewer rows than the product counts", async () => {
+  it("adds the panel and warns when the track table lists fewer tracks than the product counts", async () => {
     const body = loadFixture("single-cd");
+    body.querySelectorAll("table.cd-detail2-track-list tr:not(.header)")[2].remove();
     const { d, opened } = deps({ search: async () => [hit("barcode-single-cd")] });
-    enhanceModalBody(body, d);
+    expect(enhanceModalBody(body, d)).toBe(true);
     body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
     await tick();
-
-    const row = body.querySelectorAll("table.cd-detail2-track-list tr:not(.header)")[2];
-    const parent = row.parentElement!;
-    row.remove();
-    expect(enhanceModalBody(body, d)).toBe(false);
+    expect(body.querySelector(".minc-isrc-mb-warnings")!.textContent).toContain(
+      "MINC counts 3 tracks on Disc 1 but lists 2; only the listed tracks are exported",
+    );
     const open = body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!;
-    expect(open.disabled).toBe(true);
+    expect(open.disabled).toBe(false);
     open.click();
-    expect(opened).toHaveLength(0);
-
-    parent.appendChild(row);
-    expect(enhanceModalBody(body, d)).toBe(true);
+    expect(opened).toHaveLength(1);
   });
 
   it("adds no panel while the first disc of a multi-disc release has no track table", () => {
