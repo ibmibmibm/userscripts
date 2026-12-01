@@ -13,6 +13,14 @@
 // ==/UserScript==
 "use strict";
 (() => {
+  // lib/musicbrainz-json.ts
+  function arr(v) {
+    return Array.isArray(v) ? v : [];
+  }
+  function luceneQuote(s) {
+    return '"' + s.replace(/(["\\])/g, "\\$1") + '"';
+  }
+
   // lib/musicbrainz-queue.ts
   var MB_REQUEST_GAP_MS = 1e3;
   var defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -103,9 +111,6 @@
   function str(v) {
     return typeof v === "string" && v.length > 0 ? v : null;
   }
-  function arr(v) {
-    return Array.isArray(v) ? v : [];
-  }
   function request(path, opts) {
     return mbGetJson(WS + path, {
       queue: opts.queue ?? shared,
@@ -116,9 +121,6 @@
       signal: opts.signal,
       notFound: () => new MbNotFound()
     });
-  }
-  function luceneQuote(s) {
-    return '"' + s.replace(/(["\\])/g, "\\$1") + '"';
   }
   function iswcQuery(iswc) {
     return `iswc:${luceneQuote(iswc)}`;

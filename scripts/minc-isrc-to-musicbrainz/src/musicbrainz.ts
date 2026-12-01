@@ -1,3 +1,4 @@
+import { luceneQuote, type Json } from "../../../lib/musicbrainz-json";
 import { createRequestQueue, type RequestQueue } from "../../../lib/musicbrainz-queue";
 import { mbGetJson } from "../../../lib/musicbrainz-request";
 import type { MbMedium, MbReleaseHit, MincRelease } from "./types";
@@ -11,10 +12,6 @@ export function catnoForQuery(catalogNumber: string): string {
   return catalogNumber.split("/")[0].trim();
 }
 
-function luceneQuote(s: string): string {
-  return '"' + s.replace(/(["\\])/g, "\\$1") + '"';
-}
-
 export function buildQueries(release: MincRelease): string[] {
   const queries: string[] = [];
   if (release.barcode) queries.push(`barcode:${release.barcode}`);
@@ -22,8 +19,6 @@ export function buildQueries(release: MincRelease): string[] {
   if (catno.length > 0) queries.push(`catno:${luceneQuote(catno)}`);
   return queries;
 }
-
-type Json = Record<string, unknown>;
 
 function str(v: unknown): string | null {
   return typeof v === "string" && v.length > 0 ? v : null;

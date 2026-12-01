@@ -13,6 +13,11 @@
 // ==/UserScript==
 "use strict";
 (() => {
+  // lib/musicbrainz-json.ts
+  function luceneQuote(s) {
+    return '"' + s.replace(/(["\\])/g, "\\$1") + '"';
+  }
+
   // lib/musicbrainz-queue.ts
   var MB_REQUEST_GAP_MS = 1e3;
   var defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -95,9 +100,6 @@
   var mbQueue = createRequestQueue();
   function catnoForQuery(catalogNumber) {
     return catalogNumber.split("/")[0].trim();
-  }
-  function luceneQuote(s) {
-    return '"' + s.replace(/(["\\])/g, "\\$1") + '"';
   }
   function buildQueries(release) {
     const queries = [];

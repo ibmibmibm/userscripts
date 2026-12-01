@@ -131,6 +131,11 @@
     };
   }
 
+  // lib/musicbrainz-json.ts
+  function arr(v) {
+    return Array.isArray(v) ? v : [];
+  }
+
   // lib/timeout-signal.ts
   function timeoutSignal(ms, signal) {
     const timeout = typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(ms) : fallbackTimeout(ms);
@@ -190,9 +195,6 @@
   var EDIT_PATH = new RegExp(`^/work/(${UUID})/edit$`, "i");
   function str(v) {
     return typeof v === "string" ? v : "";
-  }
-  function arr(v) {
-    return Array.isArray(v) ? v : [];
   }
   function mbidFromUrl(href) {
     let path;

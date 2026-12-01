@@ -1,3 +1,4 @@
+import { arr, type Json } from "../../../lib/musicbrainz-json";
 import type { RequestQueue } from "../../../lib/musicbrainz-queue";
 import { mbGetJson } from "../../../lib/musicbrainz-request";
 import type { WorkPeople } from "./types";
@@ -6,14 +7,8 @@ const WS = "https://musicbrainz.org/ws/2/";
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const EDIT_PATH = new RegExp(`^/work/(${UUID})/edit$`, "i");
 
-type Json = Record<string, unknown>;
-
 function str(v: unknown): string {
   return typeof v === "string" ? v : "";
-}
-
-function arr(v: unknown): Json[] {
-  return Array.isArray(v) ? (v as Json[]) : [];
 }
 
 /** Lower-cased MBID from a work edit URL, null for other pages. */

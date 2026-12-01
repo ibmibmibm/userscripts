@@ -1,3 +1,4 @@
+import { arr, luceneQuote, type Json } from "../../../lib/musicbrainz-json";
 import { createRequestQueue, type RequestQueue } from "../../../lib/musicbrainz-queue";
 import { mbGetJson } from "../../../lib/musicbrainz-request";
 import type { MbRelation, MbWork, WorkHit } from "./types";
@@ -24,14 +25,8 @@ export interface MbOptions {
   signal?: AbortSignal;
 }
 
-type Json = Record<string, unknown>;
-
 function str(v: unknown): string | null {
   return typeof v === "string" && v.length > 0 ? v : null;
-}
-
-function arr(v: unknown): Json[] {
-  return Array.isArray(v) ? (v as Json[]) : [];
 }
 
 /** GETs JSON; retries twice after two seconds on 503, and rejects a 404 with MbNotFound. */
@@ -45,10 +40,6 @@ function request(path: string, opts: MbOptions): Promise<unknown> {
     signal: opts.signal,
     notFound: () => new MbNotFound(),
   });
-}
-
-function luceneQuote(s: string): string {
-  return '"' + s.replace(/(["\\])/g, "\\$1") + '"';
 }
 
 export function iswcQuery(iswc: string): string {
