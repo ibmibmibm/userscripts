@@ -18,7 +18,8 @@ MagicISRC handles the MusicBrainz login, the preview, and the submit.
 3. Click "Submit ISRCs to MusicBrainz".
 4. If MusicBrainz returns several releases, pick one. If it returns none, use "No MBID" and paste the MBID in MagicISRC.
 5. Check the disc mapping table. Audio discs are included by default, DVD and Blu-ray discs are not. Change the
-   MusicBrainz medium for a disc if the counts do not line up.
+   MusicBrainz medium for a disc if the counts do not line up. If a disc has an ISRC for a track that the
+   chosen medium does not have, the script does not export.
 6. Click "Open MagicISRC", review, and submit there.
 
 ## Develop

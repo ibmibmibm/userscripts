@@ -4,6 +4,9 @@ import { enhanceModalBody, type UiDeps } from "../src/ui";
 import type { MbReleaseHit } from "../src/types";
 
 const hit = (name: string): MbReleaseHit => mbHits(name, toReleaseHit)[0];
+/** A release with one 14-track CD: room for every ISRC of either disc of two-cd-duplicate. */
+const oneCd14 = (): MbReleaseHit =>
+  toReleaseHit({ id: "a3795c60-64d5-47b3-920b-702b89c481f8", title: "One CD", media: [{ format: "CD", "track-count": 14 }] });
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -155,6 +158,9 @@ describe("enhanceModalBody", () => {
 
   it("lets the user change the medium", async () => {
     const body = loadFixture("cd-bluray");
+    // Disc 1 keeps ISRCs on tracks 1 to 10 only, so they fit the 10-track medium 2.
+    const isrcCells = body.querySelectorAll(".table_wrapper")[0].querySelectorAll("td[data-th='ISRC']");
+    Array.from(isrcCells).slice(10).forEach((td) => (td.textContent = ""));
     const { d, opened } = deps({ search: async () => [hit("barcode-cd-bluray")] });
     enhanceModalBody(body, d);
     body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
@@ -166,6 +172,24 @@ describe("enhanceModalBody", () => {
     expect(body.querySelector(".minc-isrc-mb-warnings")!.textContent).toContain("track count differs");
     body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!.click();
     expect(new URL(opened[0]).searchParams.get("isrc2-1")).toBe("JPU901601692");
+  });
+
+  it("blocks export while an exported ISRC's track is past the chosen medium's last track", async () => {
+    const body = loadFixture("cd-bluray");
+    const { d, opened } = deps({ search: async () => [hit("barcode-cd-bluray")] });
+    enhanceModalBody(body, d);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+    const select = body.querySelector<HTMLSelectElement>(".minc-isrc-mb-mapping select")!;
+    select.value = "2";
+    select.dispatchEvent(new (body.ownerDocument.defaultView as Window & typeof globalThis).Event("change"));
+    expect(body.querySelector(".minc-isrc-mb-warnings")!.textContent).toContain(
+      "Disc 1 has ISRCs for tracks 11, 12, 13, but medium 2 has 10 tracks",
+    );
+    const open = body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!;
+    expect(open.disabled).toBe(true);
+    open.click();
+    expect(opened).toHaveLength(0);
   });
 
   it("offers the no-MBID path on zero hits and on failure", async () => {
@@ -192,7 +216,7 @@ describe("enhanceModalBody", () => {
 
   it("unchecks a disc that overflows the chosen release's media, warns on collision, and disables export", async () => {
     const body = loadFixture("two-cd-duplicate");
-    const { d, opened } = deps({ search: async () => [hit("barcode-single-cd")] });
+    const { d, opened } = deps({ search: async () => [oneCd14()] });
     enhanceModalBody(body, d);
     body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
     await tick();
@@ -219,7 +243,7 @@ describe("enhanceModalBody", () => {
     const body = loadFixture("two-cd-duplicate");
     const disc1 = body.querySelectorAll(".table_wrapper")[0];
     Array.from(disc1.querySelectorAll("td[data-th='ISRC']")).slice(0, 13).forEach((td) => (td.textContent = ""));
-    const { d, opened } = deps({ search: async () => [hit("barcode-single-cd")] });
+    const { d, opened } = deps({ search: async () => [oneCd14()] });
     enhanceModalBody(body, d);
     body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
     await tick();

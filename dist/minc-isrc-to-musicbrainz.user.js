@@ -337,8 +337,29 @@
   function unknownMediumMessage({ disc, medium }) {
     return `Disc ${disc} is mapped to medium ${medium}, which the MusicBrainz release does not have; choose another medium`;
   }
-  function mappingErrors(mapping, hit) {
-    return [...sharedMedia(mapping).map(sharedMediumMessage), ...unknownMedia(mapping, hit).map(unknownMediumMessage)];
+  function tracksBeyondMedia(release, mapping, hit) {
+    if (!hit) return [];
+    const out = [];
+    for (const m of mapping) {
+      if (!m.included) continue;
+      const disc = release.discs.find((d) => d.position === m.disc);
+      const medium = hit.media.find((x) => x.position === m.medium);
+      if (!disc || !medium) continue;
+      const tracks = disc.tracks.filter((t) => t.isrc !== null && t.position > medium.trackCount).map((t) => t.position).sort((a, b) => a - b);
+      if (tracks.length > 0) out.push({ disc: m.disc, medium: m.medium, trackCount: medium.trackCount, tracks });
+    }
+    return out;
+  }
+  function tracksBeyondMediumMessage({ disc, medium, trackCount, tracks }) {
+    const plural = tracks.length === 1 ? "track" : "tracks";
+    return `Disc ${disc} has ISRCs for ${plural} ${tracks.join(", ")}, but medium ${medium} has ${trackCount} tracks; choose another medium or leave the disc out`;
+  }
+  function mappingErrors(release, mapping, hit) {
+    return [
+      ...sharedMedia(mapping).map(sharedMediumMessage),
+      ...unknownMedia(mapping, hit).map(unknownMediumMessage),
+      ...tracksBeyondMedia(release, mapping, hit).map(tracksBeyondMediumMessage)
+    ];
   }
   function sharedMedia(mapping) {
     const includedByMedium = /* @__PURE__ */ new Map();
@@ -356,7 +377,7 @@
     return `${discList} ${verb} to medium ${medium}; only one disc's ISRCs can be sent per medium`;
   }
   function checkMapping(release, mapping, hit) {
-    const errors = mappingErrors(mapping, hit);
+    const errors = mappingErrors(release, mapping, hit);
     if (!hit) return { errors, marks: errors.slice() };
     const marks = [];
     const needed = mapping.length;

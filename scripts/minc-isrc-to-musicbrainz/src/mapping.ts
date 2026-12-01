@@ -45,9 +45,55 @@ export function unknownMediumMessage({ disc, medium }: DiscMapping): string {
   return `Disc ${disc} is mapped to medium ${medium}, which the MusicBrainz release does not have; choose another medium`;
 }
 
-/** The problems that block export: shared media and media that the release does not have. */
-export function mappingErrors(mapping: DiscMapping[], hit: MbReleaseHit | null): string[] {
-  return [...sharedMedia(mapping).map(sharedMediumMessage), ...unknownMedia(mapping, hit).map(unknownMediumMessage)];
+export interface TracksBeyondMedium {
+  disc: number;
+  medium: number;
+  /** The medium's track count on MusicBrainz. */
+  trackCount: number;
+  /** The positions of the disc's tracks with an ISRC that are higher than the track count, in order. */
+  tracks: number[];
+}
+
+/**
+ * The included discs that have an ISRC at a track position that the chosen medium does not have. Export
+ * sends each ISRC to its track position, so it must not run then. Without a release, there is no medium
+ * to check.
+ */
+export function tracksBeyondMedia(release: MincRelease, mapping: DiscMapping[], hit: MbReleaseHit | null): TracksBeyondMedium[] {
+  if (!hit) return [];
+  const out: TracksBeyondMedium[] = [];
+  for (const m of mapping) {
+    if (!m.included) continue;
+    const disc = release.discs.find((d) => d.position === m.disc);
+    const medium = hit.media.find((x) => x.position === m.medium);
+    if (!disc || !medium) continue;
+    const tracks = disc.tracks
+      .filter((t) => t.isrc !== null && t.position > medium.trackCount)
+      .map((t) => t.position)
+      .sort((a, b) => a - b);
+    if (tracks.length > 0) out.push({ disc: m.disc, medium: m.medium, trackCount: medium.trackCount, tracks });
+  }
+  return out;
+}
+
+export function tracksBeyondMediumMessage({ disc, medium, trackCount, tracks }: TracksBeyondMedium): string {
+  const plural = tracks.length === 1 ? "track" : "tracks";
+  return (
+    `Disc ${disc} has ISRCs for ${plural} ${tracks.join(", ")}, but medium ${medium} has ${trackCount} tracks; ` +
+    "choose another medium or leave the disc out"
+  );
+}
+
+/**
+ * The problems that block export: shared media, media that the release does not have, and ISRCs at track
+ * positions that the chosen medium does not have.
+ */
+export function mappingErrors(release: MincRelease, mapping: DiscMapping[], hit: MbReleaseHit | null): string[] {
+  return [
+    ...sharedMedia(mapping).map(sharedMediumMessage),
+    ...unknownMedia(mapping, hit).map(unknownMediumMessage),
+    ...tracksBeyondMedia(release, mapping, hit).map(tracksBeyondMediumMessage),
+  ];
 }
 
 export interface SharedMedium {
@@ -89,7 +135,7 @@ export interface MappingCheck {
 
 /** Checks the mapping once, so the export button and the warnings use one result. */
 export function checkMapping(release: MincRelease, mapping: DiscMapping[], hit: MbReleaseHit | null): MappingCheck {
-  const errors = mappingErrors(mapping, hit);
+  const errors = mappingErrors(release, mapping, hit);
   if (!hit) return { errors, marks: errors.slice() };
   const marks: string[] = [];
   const needed = mapping.length;

@@ -2,9 +2,19 @@ import { loadFixture, mbHits } from "./helpers";
 import { parseProductModal } from "../src/parser";
 import { analyze } from "../src/analyze";
 import { toReleaseHit } from "../src/musicbrainz";
-import { checkMapping, defaultMapping, mappingErrors, isVideoFormat, sharedMedia, unknownMedia } from "../src/mapping";
+import {
+  checkMapping,
+  defaultMapping,
+  mappingErrors,
+  isVideoFormat,
+  sharedMedia,
+  tracksBeyondMedia,
+  unknownMedia,
+} from "../src/mapping";
 
 const hit = (name: string) => mbHits(name, toReleaseHit)[0];
+/** A release with one 14-track CD: room for every ISRC of either disc of two-cd-duplicate. */
+const oneCd14 = () => toReleaseHit({ id: "x", title: "One CD", media: [{ format: "CD", "track-count": 14 }] });
 
 describe("isVideoFormat", () => {
   it("detects video formats", () => {
@@ -61,7 +71,7 @@ describe("defaultMapping", () => {
 describe("checkMapping", () => {
   it("gives the errors that block export once, and the same errors among the marks", () => {
     const r = parseProductModal(loadFixture("two-cd-duplicate"))!;
-    const h = hit("barcode-single-cd");
+    const h = oneCd14();
     const m = [
       { disc: 1, included: true, medium: 1 },
       { disc: 2, included: true, medium: 1 },
@@ -111,7 +121,38 @@ describe("unknownMedia", () => {
     const m = defaultMapping(r, analyze(r), h);
     const message = "Disc 1 is mapped to medium 1, which the MusicBrainz release does not have; choose another medium";
     expect(checkMapping(r, m, h).marks).toContain(message);
-    expect(mappingErrors(m, h)).toEqual([message]);
+    expect(mappingErrors(r, m, h)).toEqual([message]);
+  });
+});
+
+describe("tracksBeyondMedia", () => {
+  it("blocks export when an included disc has an ISRC past the chosen medium's last track", () => {
+    const r = parseProductModal(loadFixture("cd-bluray"))!;
+    const h = hit("barcode-cd-bluray");
+    const m = [{ disc: 1, included: true, medium: 2 }];
+    expect(tracksBeyondMedia(r, m, h)).toEqual([{ disc: 1, medium: 2, trackCount: 10, tracks: [11, 12, 13] }]);
+    expect(checkMapping(r, m, h).errors).toEqual([
+      "Disc 1 has ISRCs for tracks 11, 12, 13, but medium 2 has 10 tracks; choose another medium or leave the disc out",
+    ]);
+    expect(tracksBeyondMedia(r, [{ disc: 1, included: false, medium: 2 }], h)).toEqual([]);
+    expect(tracksBeyondMedia(r, m, null)).toEqual([]);
+  });
+
+  it("only warns about a track count difference when every exported position is on the medium", () => {
+    const r = parseProductModal(loadFixture("cd-bluray"))!;
+    for (const t of r.discs[0].tracks) if (t.position > 10) t.isrc = null;
+    const h = hit("barcode-cd-bluray");
+    const check = checkMapping(r, [{ disc: 1, included: true, medium: 2 }], h);
+    expect(check.errors).toEqual([]);
+    expect(check.marks).toEqual([
+      "Disc 1 (CD12cm, 13 tracks) is mapped to medium 2 (Blu-ray, 10 tracks): track count differs, kind differs",
+    ]);
+  });
+
+  it("does not check track positions without a MusicBrainz release", () => {
+    const r = parseProductModal(loadFixture("thirteen-discs"))!;
+    const m = defaultMapping(r, analyze(r), null);
+    expect(checkMapping(r, m, null).errors).toEqual([]);
   });
 });
 
@@ -131,6 +172,7 @@ describe("checkMapping marks", () => {
     ];
     const marks = checkMapping(r, m, h).marks;
     expect(marks).toEqual([
+      "Disc 1 has ISRCs for tracks 11, 12, 13, but medium 2 has 10 tracks; choose another medium or leave the disc out",
       "Disc 1 (CD12cm, 13 tracks) is mapped to medium 2 (Blu-ray, 10 tracks): track count differs, kind differs",
       "Disc 2 (Blu-rayDisc Video, 10 tracks) is mapped to medium 1 (CD, 13 tracks): track count differs, kind differs",
     ]);
