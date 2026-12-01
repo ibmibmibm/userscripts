@@ -11,6 +11,8 @@ Userscripts by Shen-Ta Hsieh. Each script lives in `scripts/<name>/` and is buil
 
 ## Develop
 
+Use Node.js 24 or later. The GitHub Actions workflow builds with Node.js 24.
+
     npm install
     npm run typecheck
     npm test
