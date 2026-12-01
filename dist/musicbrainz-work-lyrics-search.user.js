@@ -67,6 +67,11 @@
   function hasLink(doc, url) {
     return existingLinks(doc).has(normalizeUrl(url));
   }
+  function linkKey(url) {
+    let key = normalizeUrl(url).replace(/^https?:\/\//i, "").replace(/^www\./i, "");
+    key = key.replace(/^[^/?#]*/, (host) => host.toLowerCase());
+    return key.replace(/^kashinavi\.com\/(?:song_view\.html\?|lyrics\/)(\d+)$/, "kashinavi.com/lyrics/$1");
+  }
   var defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
   async function addLink(doc, url, sleep = defaultSleep) {
     const win = doc.defaultView;
@@ -75,19 +80,23 @@
     if (!win || !input) return false;
     const setter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value")?.set;
     if (!setter) return false;
-    const links = linkAnchors(doc).length;
+    const key = linkKey(url);
+    const oldLinks = new Set(linkAnchors(doc));
     setter.call(input, url);
     input.dispatchEvent(new win.Event("input", { bubbles: true }));
     input.dispatchEvent(new win.Event("focusout", { bubbles: true }));
-    for (let i = 0; i < 10; i++) {
+    const taken = () => {
       const inputs = urlInputs(doc);
-      const committed = linkAnchors(doc).length > links;
-      const newRow = inputs.some((x) => x.value === "" && !before.has(x));
-      const taken = committed || inputs.some((x) => x.value === url);
-      if ((committed || newRow) && taken && inputs.some((x) => x.value === "")) return true;
+      if (!inputs.some((x) => x.value === "")) return false;
+      const linked = linkAnchors(doc).some((a) => !oldLinks.has(a) && linkKey(a.getAttribute("href") ?? "") === key);
+      const typed = inputs.some((x) => x.value !== "" && linkKey(x.value) === key) && inputs.some((x) => x.value === "" && !before.has(x));
+      return linked || typed;
+    };
+    for (let i = 0; i < 10; i++) {
+      if (taken()) return true;
       await sleep(100);
     }
-    return false;
+    return taken();
   }
 
   // scripts/musicbrainz-work-lyrics-search/src/musicbrainz.ts

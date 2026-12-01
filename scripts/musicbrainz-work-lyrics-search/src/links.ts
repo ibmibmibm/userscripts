@@ -31,6 +31,17 @@ export function hasLink(doc: Document, url: string): boolean {
   return existingLinks(doc).has(normalizeUrl(url));
 }
 
+/**
+ * A form of the URL that survives the cleaning the editor does: no scheme, no "www.", no trailing
+ * slash, a lower case host, and 歌詞ナビ song pages in one form (song_view.html?<id> and
+ * /lyrics/<id>/ name the same page).
+ */
+function linkKey(url: string): string {
+  let key = normalizeUrl(url).replace(/^https?:\/\//i, "").replace(/^www\./i, "");
+  key = key.replace(/^[^/?#]*/, (host) => host.toLowerCase());
+  return key.replace(/^kashinavi\.com\/(?:song_view\.html\?|lyrics\/)(\d+)$/, "kashinavi.com/lyrics/$1");
+}
+
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /**
@@ -39,11 +50,12 @@ const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
  *
  * The editor cleans the URL and replaces the input with a link when the input loses the focus, so
  * the focusout event is part of typing a link: without it the row stays a half typed input. The
- * editor can clean the URL into another form, so the wait accepts a new link as well as an input
- * that still holds the URL.
+ * editor can clean the URL into another form (https, no trailing slash, another 歌詞ナビ path), so
+ * the URLs are compared by linkKey.
  *
- * The URL in the input is our own write, so it proves nothing alone. Success also needs a change
- * only the editor makes: a new link, or a new empty input it adds after the typed row.
+ * Success is tied to the URL we wrote: a new link to that URL, or the typed input still holding it
+ * next to a new empty input the editor added. A new link to another URL proves nothing, and the URL
+ * in the input alone is our own write. The editor is read once more after the last wait.
  */
 export async function addLink(doc: Document, url: string, sleep: (ms: number) => Promise<void> = defaultSleep): Promise<boolean> {
   const win = doc.defaultView;
@@ -52,17 +64,21 @@ export async function addLink(doc: Document, url: string, sleep: (ms: number) =>
   if (!win || !input) return false;
   const setter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value")?.set;
   if (!setter) return false;
-  const links = linkAnchors(doc).length;
+  const key = linkKey(url);
+  const oldLinks = new Set(linkAnchors(doc));
   setter.call(input, url);
   input.dispatchEvent(new win.Event("input", { bubbles: true }));
   input.dispatchEvent(new win.Event("focusout", { bubbles: true }));
-  for (let i = 0; i < 10; i++) {
+  const taken = (): boolean => {
     const inputs = urlInputs(doc);
-    const committed = linkAnchors(doc).length > links;
-    const newRow = inputs.some((x) => x.value === "" && !before.has(x));
-    const taken = committed || inputs.some((x) => x.value === url);
-    if ((committed || newRow) && taken && inputs.some((x) => x.value === "")) return true;
+    if (!inputs.some((x) => x.value === "")) return false;
+    const linked = linkAnchors(doc).some((a) => !oldLinks.has(a) && linkKey(a.getAttribute("href") ?? "") === key);
+    const typed = inputs.some((x) => x.value !== "" && linkKey(x.value) === key) && inputs.some((x) => x.value === "" && !before.has(x));
+    return linked || typed;
+  };
+  for (let i = 0; i < 10; i++) {
+    if (taken()) return true;
     await sleep(100);
   }
-  return false;
+  return taken();
 }

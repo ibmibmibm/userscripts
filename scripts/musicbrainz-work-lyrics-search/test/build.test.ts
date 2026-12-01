@@ -18,7 +18,7 @@ describe("build", () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
   it("writes one user.js file with the header, grants, and connects", () => {
-    execFileSync("node", ["build.mjs", "musicbrainz-work-lyrics-search", "--out", dir], { stdio: "pipe" });
+    execFileSync(process.execPath, ["build.mjs", "musicbrainz-work-lyrics-search", "--out", dir], { stdio: "pipe" });
     const out = readFileSync(join(dir, "musicbrainz-work-lyrics-search.user.js"), "utf8");
     const header = readFileSync("scripts/musicbrainz-work-lyrics-search/header.txt", "utf8");
     const version = versionFromHeader(header);

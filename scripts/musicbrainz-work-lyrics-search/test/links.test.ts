@@ -62,12 +62,49 @@ describe("addLink", () => {
     expect(hasLink(doc, NEW)).toBe(true);
   });
 
-  it("counts a link the editor cleaned into another form as taken", async () => {
+  it("does not count a link that is another URL after cleaning as taken", async () => {
     const doc = editDocument();
     committingEditor(doc, (url) => url.replace("https://utaten.com/lyric/", "https://utaten.com/lyric/x/"));
-    await expect(addLink(doc, NEW, async () => {})).resolves.toBe(true);
-    expect(hasLink(doc, NEW)).toBe(false);
-    expect(hasLink(doc, "https://utaten.com/lyric/x/sa18020902/")).toBe(true);
+    await expect(addLink(doc, NEW, async () => {})).resolves.toBe(false);
+  });
+
+  it("accepts the URL the editor reformatted in the row it wrote", async () => {
+    for (const [url, cleaned] of [
+      ["http://utaten.com/lyric/sa18020902", "https://utaten.com/lyric/sa18020902/"],
+      ["https://www.utaten.com/lyric/sa18020902/", "https://utaten.com/lyric/sa18020902"],
+      ["https://kashinavi.com/song_view.html?12345", "https://kashinavi.com/lyrics/12345/"],
+      ["https://kashinavi.com/lyrics/12345/", "https://kashinavi.com/song_view.html?12345"],
+    ]) {
+      const doc = editDocument();
+      committingEditor(doc, () => cleaned);
+      await expect(addLink(doc, url, async () => {})).resolves.toBe(true);
+    }
+  });
+
+  it("does not count an unrelated new link next to an emptied input as taken", async () => {
+    const doc = editDocument();
+    doc.querySelector("#external-links-editor")!.addEventListener("focusout", (e) => {
+      const input = e.target as HTMLInputElement;
+      input.value = "";
+      const a = doc.createElement("a");
+      a.className = "url";
+      a.setAttribute("href", "https://example.invalid/other");
+      input.closest("tbody")!.appendChild(a);
+    });
+    await expect(addLink(doc, NEW, async () => {})).resolves.toBe(false);
+  });
+
+  it("reads the editor once more after the last wait", async () => {
+    const doc = editDocument();
+    const input = doc.querySelector<HTMLInputElement>("#external-links-editor input[type=url]")!;
+    let waited = 0;
+    const sleep = async () => {
+      if (++waited < 10) return;
+      reactLikeEditor(doc);
+      input.dispatchEvent(new doc.defaultView!.Event("input", { bubbles: true }));
+    };
+    await expect(addLink(doc, NEW, sleep)).resolves.toBe(true);
+    expect(waited).toBe(10);
   });
 
   it("resolves false when the editor does not react or is missing", async () => {
