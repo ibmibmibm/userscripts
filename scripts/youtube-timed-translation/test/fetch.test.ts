@@ -18,4 +18,13 @@ describe("gmPostForm", () => {
     await expect(gmPostForm("u", {}, (d) => d.onerror())).rejects.toThrow("Request failed");
     await expect(gmPostForm("u", {}, (d) => d.ontimeout())).rejects.toThrow("Timed out");
   });
+
+  it("aborts the request when the signal aborts", async () => {
+    let aborted = false;
+    const controller = new AbortController();
+    const promise = gmPostForm("u", {}, () => ({ abort: () => (aborted = true) }), controller.signal);
+    controller.abort();
+    await expect(promise).rejects.toMatchObject({ name: "AbortError" });
+    expect(aborted).toBe(true);
+  });
 });

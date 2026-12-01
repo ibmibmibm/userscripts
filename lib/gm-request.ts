@@ -18,12 +18,17 @@ export interface GmDetails {
   ontimeout: () => void;
 }
 
+/** What GM_xmlhttpRequest returns. Tampermonkey and Violentmonkey give an abort function. */
+export interface GmControl {
+  abort?: () => void;
+}
+
 /** GM_xmlhttpRequest, or a fake of it in tests. */
-export type GmRequest = (d: GmDetails) => void;
+export type GmRequest = (d: GmDetails) => GmControl | void;
 
 declare global {
   /** The request function of the userscript manager. A script that calls it must @grant it. */
-  function GM_xmlhttpRequest(details: GmDetails): void;
+  function GM_xmlhttpRequest(details: GmDetails): GmControl | void;
 }
 
 /** True for a 2xx status. */
@@ -31,19 +36,56 @@ export function isSuccess(status: number): boolean {
   return status >= 200 && status < 300;
 }
 
+/** The abort reason of a signal, or an AbortError when it has none. */
+function abortReason(signal: AbortSignal): unknown {
+  return signal.reason ?? new DOMException("The request was aborted.", "AbortError");
+}
+
 /**
  * Sends a request through the userscript manager (cross-origin). It resolves with the response
  * when one comes, whatever its status, and rejects with "Request failed" on a network error and
- * with "Timed out" when no answer comes in `details.timeout` ms.
+ * with "Timed out" when no answer comes in `details.timeout` ms. When `signal` aborts first, it
+ * rejects with the reason of the signal (an AbortError by default) and aborts the request if the
+ * manager gave an abort function. An aborted signal starts no request.
  */
-export function gmRequest(details: Omit<GmDetails, "onload" | "onerror" | "ontimeout">, request: GmRequest): Promise<GmResponse> {
+export function gmRequest(
+  details: Omit<GmDetails, "onload" | "onerror" | "ontimeout">,
+  request: GmRequest,
+  signal?: AbortSignal,
+): Promise<GmResponse> {
   return new Promise<GmResponse>((resolve, reject) => {
-    request({
+    if (signal?.aborted) {
+      reject(abortReason(signal));
+      return;
+    }
+    let control: GmControl | void = undefined;
+    let done = false;
+    const onAbort = () => {
+      control?.abort?.();
+      reject(abortReason(signal!));
+    };
+    // Each answer ends the request, so a later abort has nothing to stop.
+    const settle = () => {
+      done = true;
+      signal?.removeEventListener("abort", onAbort);
+    };
+    control = request({
       ...details,
-      onload: (r) => resolve({ status: r.status, responseText: r.responseText }),
-      onerror: () => reject(new Error("Request failed")),
-      ontimeout: () => reject(new Error("Timed out")),
+      onload: (r) => {
+        settle();
+        resolve({ status: r.status, responseText: r.responseText });
+      },
+      onerror: () => {
+        settle();
+        reject(new Error("Request failed"));
+      },
+      ontimeout: () => {
+        settle();
+        reject(new Error("Timed out"));
+      },
     });
+    // A fake can answer inside the call; then no listener is needed.
+    if (!done) signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 

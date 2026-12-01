@@ -3,7 +3,8 @@
  * Google Translate is the only one now. A Gemini translator can implement the same interface later.
  */
 export interface Translator {
-  translate(lines: string[], target: string): Promise<string[]>;
+  /** An abort of signal stops the request and rejects. */
+  translate(lines: string[], target: string, signal?: AbortSignal): Promise<string[]>;
 }
 
 export const GOOGLE_URL = "https://translate.googleapis.com/translate_a/single";
@@ -16,12 +17,12 @@ export function parseGoogleAnswer(json: string): string[] {
   return text.replace(/\n$/, "").split("\n");
 }
 
-/** The free Google Translate endpoint. postForm POSTs a form and resolves the response text. */
-export function googleTranslator(postForm: (url: string, form: Record<string, string>) => Promise<string>): Translator {
+/** The free Google Translate endpoint. postForm POSTs a form, stops when signal aborts, and resolves the response text. */
+export function googleTranslator(postForm: (url: string, form: Record<string, string>, signal?: AbortSignal) => Promise<string>): Translator {
   return {
-    async translate(lines, target) {
+    async translate(lines, target, signal) {
       const url = `${GOOGLE_URL}?client=gtx&sl=auto&tl=${encodeURIComponent(target)}&dt=t`;
-      return parseGoogleAnswer(await postForm(url, { q: lines.join("\n") }));
+      return parseGoogleAnswer(await postForm(url, { q: lines.join("\n") }, signal));
     },
   };
 }
@@ -77,16 +78,17 @@ export const SPLIT_REQUESTS = 16;
  * batch again, down to single lines, so that one bad line costs few extra requests. The halves of
  * a batch together make at most SPLIT_REQUESTS requests. A line is null when its request fails
  * twice, when its translation is blank, when the batch has no requests left for it, or when
- * cancelled() turns true before its request. No request starts after cancelled() turns true.
- * budget is for the halves; a caller leaves it out.
+ * signal aborts before or during its request. Every request gets signal, and no request starts
+ * after it aborts. budget is for the halves; a caller leaves it out.
  */
 export async function translateBatch(
   lines: string[],
   target: string,
   translator: Translator,
-  cancelled: () => boolean = () => false,
+  signal?: AbortSignal,
   budget?: { left: number },
 ): Promise<(string | null)[]> {
+  const cancelled = () => signal?.aborted === true;
   const failed = () => lines.map(() => null);
   // Spend one request of the budget, or return false when none is left. The whole batch is free.
   const spend = () => {
@@ -99,7 +101,7 @@ export async function translateBatch(
   let result: string[];
   try {
     // The retry is skipped when the budget has no request left for it.
-    result = await withRetry(() => translator.translate(lines, target), () => cancelled() || !spend());
+    result = await withRetry(() => translator.translate(lines, target, signal), () => cancelled() || !spend());
   } catch {
     return failed();
   }
@@ -107,27 +109,28 @@ export async function translateBatch(
   if (lines.length === 1) return [checked(lines[0], result.join(" "))];
   const halves = budget ?? { left: SPLIT_REQUESTS };
   const half = Math.ceil(lines.length / 2);
-  const head = await translateBatch(lines.slice(0, half), target, translator, cancelled, halves);
-  const tail = await translateBatch(lines.slice(half), target, translator, cancelled, halves);
+  const head = await translateBatch(lines.slice(0, half), target, translator, signal, halves);
+  const tail = await translateBatch(lines.slice(half), target, translator, signal, halves);
   return [...head, ...tail];
 }
 
 /**
  * Translate every line in batches, in order. onBatch receives the first index and the translated
  * lines of each batch as it arrives; a failed line is null. Stops early, also inside a batch, when
- * cancelled() turns true.
+ * signal aborts, and reports no batch after that.
  */
 export async function translateAll(
   lines: string[],
   target: string,
   translator: Translator,
   onBatch: (start: number, translated: (string | null)[]) => void,
-  cancelled: () => boolean = () => false,
+  signal?: AbortSignal,
 ): Promise<void> {
   for (const batch of batches(lines)) {
-    if (cancelled()) return;
-    const translated = await translateBatch(batch.lines, target, translator, cancelled);
-    if (cancelled()) return;
+    if (signal?.aborted) return;
+    const translated = await translateBatch(batch.lines, target, translator, signal);
+    // A late answer of a request whose manager could not stop it is dropped here.
+    if (signal?.aborted) return;
     onBatch(batch.start, translated);
   }
 }

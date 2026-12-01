@@ -40,8 +40,11 @@ export class TimedTranslation {
   private lastTrackUrl: string | null = null;
   /** Changes on every new video or track, so that a late track answer is dropped. */
   private loadToken = 0;
-  /** Changes on every new video, track, or target language, so that late translations are dropped. */
-  private translateToken = 0;
+  /**
+   * The running translation of the current track and its target language. A new video, track, or
+   * translation, or turning the script off, aborts its requests and drops its late answers.
+   */
+  private translation: { target: string; controller: AbortController } | null = null;
   private overlay: Overlay | null = null;
   private panel: Panel | null = null;
   private player: HTMLElement | null = null;
@@ -105,7 +108,7 @@ export class TimedTranslation {
     if (!("enabled" in patch) && !("target" in patch)) return;
     if (!this.settings.enabled) {
       // Stop the running translation. Turning the script on starts it again.
-      this.translateToken += 1;
+      this.stopTranslation();
       this.updateActive();
       return;
     }
@@ -119,8 +122,16 @@ export class TimedTranslation {
       return;
     }
     this.updateActive();
-    // A track that is still loading starts its translation when it arrives.
-    if (this.track.sentences.length > 0 && this.track.target !== this.settings.target) this.translate(this.track);
+    // A track that is still loading starts its translation when it arrives. A run into the same
+    // language goes on.
+    const target = this.settings.target;
+    if (this.track.sentences.length > 0 && this.track.target !== target && this.translation?.target !== target) this.translate(this.track);
+  }
+
+  /** Abort the requests of the running translation and drop its late answers. */
+  private stopTranslation(): void {
+    this.translation?.controller.abort();
+    this.translation = null;
   }
 
   /** Hide YouTube's caption box only while the script has sentences to show. */
@@ -136,7 +147,7 @@ export class TimedTranslation {
     this.track = null;
     this.lastTrackUrl = null;
     this.loadToken += 1;
-    this.translateToken += 1;
+    this.stopTranslation();
     this.updateActive();
     if (!id) this.releasePlayer();
     if (id) this.startFrames();
@@ -186,7 +197,7 @@ export class TimedTranslation {
     this.track?.controller.abort();
     const track: Track = { key, sentences: [], target: null, controller: new AbortController() };
     this.track = track;
-    this.translateToken += 1;
+    this.stopTranslation();
     // YouTube's captions show until the new track has sentences.
     this.updateActive();
     void this.load(url, track, ++this.loadToken);
@@ -221,7 +232,7 @@ export class TimedTranslation {
 
   /** Show the cached translations of the track, and translate the lines that have none. */
   private translate(track: Track): void {
-    const token = ++this.translateToken;
+    this.stopTranslation();
     const target = this.settings.target;
     const cacheKey = `${track.key}|${target}`;
     const saved = this.cache.get(cacheKey) ?? new Map<string, string>();
@@ -240,7 +251,9 @@ export class TimedTranslation {
       return;
     }
     let failed = false;
-    const cancelled = () => token !== this.translateToken;
+    const run = { target, controller: new AbortController() };
+    this.translation = run;
+    const signal = run.controller.signal;
     const texts = [...missing.keys()];
     void translateAll(
       texts,
@@ -258,9 +271,11 @@ export class TimedTranslation {
         });
         if (lines.some((t) => t !== null)) this.cache.set(cacheKey, saved);
       },
-      cancelled,
+      signal,
     ).then(() => {
-      if (!cancelled() && !failed) track.target = target;
+      if (signal.aborted) return;
+      this.translation = null;
+      if (!failed) track.target = target;
     });
   }
 
@@ -324,7 +339,7 @@ export class TimedTranslation {
 function start(): void {
   const store: Store = { get: (key, fallback) => GM_getValue(key, fallback), set: (key, value) => GM_setValue(key, value) };
   const settings = loadSettings(store);
-  const translator = googleTranslator((url, form) => gmPostForm(url, form, GM_xmlhttpRequest));
+  const translator = googleTranslator((url, form, signal) => gmPostForm(url, form, GM_xmlhttpRequest, signal));
   const app = new TimedTranslation(document, settings, translator, (s) => saveSettings(store, s));
   installMenu({ register: GM_registerMenuCommand }, () => app.openPanel());
   app.start();

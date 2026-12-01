@@ -5,8 +5,8 @@ export type { GmDetails, GmRequest };
 /** A request with no answer after this long fails. */
 const TIMEOUT_MS = 15000;
 
-/** POST a form through the userscript manager (cross-origin). A non-2xx status rejects. */
-export async function gmPostForm(url: string, form: Record<string, string>, request: GmRequest): Promise<string> {
+/** POST a form through the userscript manager (cross-origin). A non-2xx status rejects, and so does an abort of signal. */
+export async function gmPostForm(url: string, form: Record<string, string>, request: GmRequest, signal?: AbortSignal): Promise<string> {
   const r = await gmRequest(
     {
       method: "POST",
@@ -16,6 +16,7 @@ export async function gmPostForm(url: string, form: Record<string, string>, requ
       timeout: TIMEOUT_MS,
     },
     request,
+    signal,
   );
   return successText(r);
 }

@@ -38,6 +38,17 @@ describe("googleTranslator", () => {
     await expect(t.translate(["one", "two"], "zh-TW")).resolves.toEqual(["一", "二"]);
     expect(calls).toEqual([["https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-TW&dt=t", { q: "one\ntwo" }]]);
   });
+
+  it("passes the signal on to the request", async () => {
+    const seen: (AbortSignal | undefined)[] = [];
+    const t = googleTranslator(async (_url, _form, signal) => {
+      seen.push(signal);
+      return JSON.stringify([[["一", "one"]]]);
+    });
+    const signal = new AbortController().signal;
+    await t.translate(["one"], "zh-TW", signal);
+    expect(seen[0] === signal).toBe(true);
+  });
 });
 
 describe("batches", () => {
@@ -50,12 +61,15 @@ describe("batches", () => {
   });
 });
 
-function fake(answer: (lines: string[]) => string[] | Error): Translator & { calls: string[][] } {
+function fake(answer: (lines: string[]) => string[] | Error): Translator & { calls: string[][]; signals: (AbortSignal | undefined)[] } {
   const calls: string[][] = [];
+  const signals: (AbortSignal | undefined)[] = [];
   return {
     calls,
-    async translate(lines) {
+    signals,
+    async translate(lines, _target, signal) {
       calls.push(lines);
+      signals.push(signal);
       const r = answer(lines);
       if (r instanceof Error) throw r;
       return r;
@@ -127,23 +141,24 @@ describe("translateBatch", () => {
   });
 
   it("starts no request for the halves after a cancel during a mismatched answer", async () => {
-    let cancel = false;
+    const controller = new AbortController();
     const t = fake(() => {
-      cancel = true;
+      controller.abort();
       return ["merged"];
     });
     const lines = Array.from({ length: BATCH_LINES }, (_, i) => `${i}`);
-    await expect(translateBatch(lines, "ja", t, () => cancel)).resolves.toEqual(lines.map(() => null));
+    await expect(translateBatch(lines, "ja", t, controller.signal)).resolves.toEqual(lines.map(() => null));
     expect(t.calls).toHaveLength(1);
+    expect(t.signals[0] === controller.signal).toBe(true);
   });
 
   it("does not try a failed request again after a cancel", async () => {
-    let cancel = false;
+    const controller = new AbortController();
     const t = fake(() => {
-      cancel = true;
+      controller.abort();
       return new Error("HTTP 429");
     });
-    await expect(translateBatch(["a"], "ja", t, () => cancel)).resolves.toEqual([null]);
+    await expect(translateBatch(["a"], "ja", t, controller.signal)).resolves.toEqual([null]);
     expect(t.calls).toHaveLength(1);
   });
 });
@@ -155,18 +170,18 @@ describe("translateAll", () => {
     await translateAll(lines, "ja", fake((l) => l), (start, t) => seen.push([start, t.length]));
     expect(seen).toEqual([[0, BATCH_LINES], [BATCH_LINES, 1]]);
     const none: number[] = [];
-    await translateAll(lines, "ja", fake((l) => l), (start) => none.push(start), () => true);
+    await translateAll(lines, "ja", fake((l) => l), (start) => none.push(start), AbortSignal.abort());
     expect(none).toEqual([]);
   });
 
   it("reports no batch and starts no request after a cancel inside a split batch", async () => {
-    let cancel = false;
+    const controller = new AbortController();
     const t = fake((l) => {
-      cancel = true;
+      controller.abort();
       return l.length > 1 ? ["merged"] : l;
     });
     const seen: number[] = [];
-    await translateAll(["a", "b", "c"], "ja", t, (start) => seen.push(start), () => cancel);
+    await translateAll(["a", "b", "c"], "ja", t, (start) => seen.push(start), controller.signal);
     expect(t.calls).toHaveLength(1);
     expect(seen).toEqual([]);
   });

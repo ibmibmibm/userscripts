@@ -111,14 +111,41 @@
   function isSuccess(status) {
     return status >= 200 && status < 300;
   }
-  function gmRequest(details, request) {
+  function abortReason(signal) {
+    return signal.reason ?? new DOMException("The request was aborted.", "AbortError");
+  }
+  function gmRequest(details, request, signal) {
     return new Promise((resolve, reject) => {
-      request({
+      if (signal?.aborted) {
+        reject(abortReason(signal));
+        return;
+      }
+      let control = void 0;
+      let done = false;
+      const onAbort = () => {
+        control?.abort?.();
+        reject(abortReason(signal));
+      };
+      const settle = () => {
+        done = true;
+        signal?.removeEventListener("abort", onAbort);
+      };
+      control = request({
         ...details,
-        onload: (r) => resolve({ status: r.status, responseText: r.responseText }),
-        onerror: () => reject(new Error("Request failed")),
-        ontimeout: () => reject(new Error("Timed out"))
+        onload: (r) => {
+          settle();
+          resolve({ status: r.status, responseText: r.responseText });
+        },
+        onerror: () => {
+          settle();
+          reject(new Error("Request failed"));
+        },
+        ontimeout: () => {
+          settle();
+          reject(new Error("Timed out"));
+        }
       });
+      if (!done) signal?.addEventListener("abort", onAbort, { once: true });
     });
   }
   function successText(r) {
@@ -128,7 +155,7 @@
 
   // scripts/youtube-timed-translation/src/fetch.ts
   var TIMEOUT_MS = 15e3;
-  async function gmPostForm(url, form, request) {
+  async function gmPostForm(url, form, request, signal) {
     const r = await gmRequest(
       {
         method: "POST",
@@ -137,7 +164,8 @@
         headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
         timeout: TIMEOUT_MS
       },
-      request
+      request,
+      signal
     );
     return successText(r);
   }
@@ -681,9 +709,9 @@
   }
   function googleTranslator(postForm) {
     return {
-      async translate(lines, target) {
+      async translate(lines, target, signal) {
         const url = `${GOOGLE_URL}?client=gtx&sl=auto&tl=${encodeURIComponent(target)}&dt=t`;
-        return parseGoogleAnswer(await postForm(url, { q: lines.join("\n") }));
+        return parseGoogleAnswer(await postForm(url, { q: lines.join("\n") }, signal));
       }
     };
   }
@@ -720,7 +748,8 @@
     }
   }
   var SPLIT_REQUESTS = 16;
-  async function translateBatch(lines, target, translator, cancelled = () => false, budget) {
+  async function translateBatch(lines, target, translator, signal, budget) {
+    const cancelled = () => signal?.aborted === true;
     const failed = () => lines.map(() => null);
     const spend = () => {
       if (!budget) return true;
@@ -731,7 +760,7 @@
     if (cancelled() || !spend()) return failed();
     let result;
     try {
-      result = await withRetry(() => translator.translate(lines, target), () => cancelled() || !spend());
+      result = await withRetry(() => translator.translate(lines, target, signal), () => cancelled() || !spend());
     } catch {
       return failed();
     }
@@ -739,15 +768,15 @@
     if (lines.length === 1) return [checked(lines[0], result.join(" "))];
     const halves = budget ?? { left: SPLIT_REQUESTS };
     const half = Math.ceil(lines.length / 2);
-    const head = await translateBatch(lines.slice(0, half), target, translator, cancelled, halves);
-    const tail = await translateBatch(lines.slice(half), target, translator, cancelled, halves);
+    const head = await translateBatch(lines.slice(0, half), target, translator, signal, halves);
+    const tail = await translateBatch(lines.slice(half), target, translator, signal, halves);
     return [...head, ...tail];
   }
-  async function translateAll(lines, target, translator, onBatch, cancelled = () => false) {
+  async function translateAll(lines, target, translator, onBatch, signal) {
     for (const batch of batches(lines)) {
-      if (cancelled()) return;
-      const translated = await translateBatch(batch.lines, target, translator, cancelled);
-      if (cancelled()) return;
+      if (signal?.aborted) return;
+      const translated = await translateBatch(batch.lines, target, translator, signal);
+      if (signal?.aborted) return;
       onBatch(batch.start, translated);
     }
   }
@@ -770,8 +799,11 @@
       this.lastTrackUrl = null;
       /** Changes on every new video or track, so that a late track answer is dropped. */
       this.loadToken = 0;
-      /** Changes on every new video, track, or target language, so that late translations are dropped. */
-      this.translateToken = 0;
+      /**
+       * The running translation of the current track and its target language. A new video, track, or
+       * translation, or turning the script off, aborts its requests and drops its late answers.
+       */
+      this.translation = null;
       this.overlay = null;
       this.panel = null;
       this.player = null;
@@ -822,7 +854,7 @@
       this.save(this.settings);
       if (!("enabled" in patch) && !("target" in patch)) return;
       if (!this.settings.enabled) {
-        this.translateToken += 1;
+        this.stopTranslation();
         this.updateActive();
         return;
       }
@@ -835,7 +867,13 @@
         return;
       }
       this.updateActive();
-      if (this.track.sentences.length > 0 && this.track.target !== this.settings.target) this.translate(this.track);
+      const target = this.settings.target;
+      if (this.track.sentences.length > 0 && this.track.target !== target && this.translation?.target !== target) this.translate(this.track);
+    }
+    /** Abort the requests of the running translation and drop its late answers. */
+    stopTranslation() {
+      this.translation?.controller.abort();
+      this.translation = null;
     }
     /** Hide YouTube's caption box only while the script has sentences to show. */
     updateActive() {
@@ -849,7 +887,7 @@
       this.track = null;
       this.lastTrackUrl = null;
       this.loadToken += 1;
-      this.translateToken += 1;
+      this.stopTranslation();
       this.updateActive();
       if (!id) this.releasePlayer();
       if (id) this.startFrames();
@@ -892,7 +930,7 @@
       this.track?.controller.abort();
       const track = { key, sentences: [], target: null, controller: new AbortController() };
       this.track = track;
-      this.translateToken += 1;
+      this.stopTranslation();
       this.updateActive();
       void this.load(url, track, ++this.loadToken);
     }
@@ -922,7 +960,7 @@
     }
     /** Show the cached translations of the track, and translate the lines that have none. */
     translate(track) {
-      const token = ++this.translateToken;
+      this.stopTranslation();
       const target = this.settings.target;
       const cacheKey = `${track.key}|${target}`;
       const saved = this.cache.get(cacheKey) ?? /* @__PURE__ */ new Map();
@@ -940,7 +978,9 @@
         return;
       }
       let failed = false;
-      const cancelled = () => token !== this.translateToken;
+      const run = { target, controller: new AbortController() };
+      this.translation = run;
+      const signal = run.controller.signal;
       const texts = [...missing.keys()];
       void translateAll(
         texts,
@@ -958,9 +998,11 @@
           });
           if (lines.some((t) => t !== null)) this.cache.set(cacheKey, saved);
         },
-        cancelled
+        signal
       ).then(() => {
-        if (!cancelled() && !failed) track.target = target;
+        if (signal.aborted) return;
+        this.translation = null;
+        if (!failed) track.target = target;
       });
     }
     tick() {
@@ -1017,7 +1059,7 @@
   function start() {
     const store = { get: (key, fallback) => GM_getValue(key, fallback), set: (key, value) => GM_setValue(key, value) };
     const settings = loadSettings(store);
-    const translator = googleTranslator((url, form) => gmPostForm(url, form, GM_xmlhttpRequest));
+    const translator = googleTranslator((url, form, signal) => gmPostForm(url, form, GM_xmlhttpRequest, signal));
     const app = new TimedTranslation(document, settings, translator, (s) => saveSettings(store, s));
     installMenu({ register: GM_registerMenuCommand }, () => app.openPanel());
     app.start();

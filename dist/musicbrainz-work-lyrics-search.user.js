@@ -25,14 +25,41 @@
   function isSuccess(status) {
     return status >= 200 && status < 300;
   }
-  function gmRequest(details, request) {
+  function abortReason(signal) {
+    return signal.reason ?? new DOMException("The request was aborted.", "AbortError");
+  }
+  function gmRequest(details, request, signal) {
     return new Promise((resolve, reject) => {
-      request({
+      if (signal?.aborted) {
+        reject(abortReason(signal));
+        return;
+      }
+      let control = void 0;
+      let done = false;
+      const onAbort = () => {
+        control?.abort?.();
+        reject(abortReason(signal));
+      };
+      const settle = () => {
+        done = true;
+        signal?.removeEventListener("abort", onAbort);
+      };
+      control = request({
         ...details,
-        onload: (r) => resolve({ status: r.status, responseText: r.responseText }),
-        onerror: () => reject(new Error("Request failed")),
-        ontimeout: () => reject(new Error("Timed out"))
+        onload: (r) => {
+          settle();
+          resolve({ status: r.status, responseText: r.responseText });
+        },
+        onerror: () => {
+          settle();
+          reject(new Error("Request failed"));
+        },
+        ontimeout: () => {
+          settle();
+          reject(new Error("Timed out"));
+        }
       });
+      if (!done) signal?.addEventListener("abort", onAbort, { once: true });
     });
   }
   function successText(r) {

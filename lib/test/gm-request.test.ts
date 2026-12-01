@@ -18,6 +18,42 @@ describe("gmRequest", () => {
     await expect(gmRequest(details, (d) => d.onerror())).rejects.toThrow("Request failed");
     await expect(gmRequest(details, (d) => d.ontimeout())).rejects.toThrow("Timed out");
   });
+
+  it("aborts the started request and rejects with an AbortError when the signal aborts", async () => {
+    let aborted = 0;
+    const controller = new AbortController();
+    const promise = gmRequest({ method: "GET", url: "u", timeout: 1 }, () => ({ abort: () => (aborted += 1) }), controller.signal);
+    controller.abort();
+    await expect(promise).rejects.toMatchObject({ name: "AbortError" });
+    expect(aborted).toBe(1);
+  });
+
+  it("rejects on an abort also when the manager gives no abort function", async () => {
+    const controller = new AbortController();
+    const promise = gmRequest({ method: "GET", url: "u", timeout: 1 }, () => {}, controller.signal);
+    controller.abort();
+    await expect(promise).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("starts no request for a signal that has aborted already", async () => {
+    let started = 0;
+    const controller = new AbortController();
+    controller.abort();
+    await expect(gmRequest({ method: "GET", url: "u", timeout: 1 }, () => void (started += 1), controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(started).toBe(0);
+  });
+
+  it("does not abort a request that has an answer", async () => {
+    let aborted = 0;
+    const controller = new AbortController();
+    const request = (d: GmDetails) => {
+      d.onload({ status: 200, responseText: "ok" });
+      return { abort: () => (aborted += 1) };
+    };
+    await expect(gmRequest({ method: "GET", url: "u", timeout: 1 }, request, controller.signal)).resolves.toEqual({ status: 200, responseText: "ok" });
+    controller.abort();
+    expect(aborted).toBe(0);
+  });
 });
 
 describe("successText", () => {

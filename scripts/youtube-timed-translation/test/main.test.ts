@@ -66,10 +66,13 @@ function setup(init: Partial<Settings> = {}) {
     });
   });
   const targets: string[] = [];
+  /** The signal of each translation request, in order. */
+  const translateSignals: (AbortSignal | undefined)[] = [];
   let answer = prefixed;
   const translator: Translator = {
-    async translate(lines, target) {
+    async translate(lines, target, signal) {
       targets.push(target);
+      translateSignals.push(signal);
       const r = await answer(lines, target);
       if (r instanceof Error) throw r;
       return r;
@@ -94,7 +97,7 @@ function setup(init: Partial<Settings> = {}) {
   };
   const active = () => player.classList.contains(`${MARKER}-active`);
   const frameCount = () => frames;
-  return { app, doc, player, video, report, answers, fetched, signals, targets, hold, setAnswer, setBody, frame, frameCount, shown, active };
+  return { app, doc, player, video, report, answers, fetched, signals, targets, translateSignals, hold, setAnswer, setBody, frame, frameCount, shown, active };
 }
 
 /** A json3 body with one sentence for each [text, start ms]; each sentence lasts one second. */
@@ -137,6 +140,46 @@ describe("TimedTranslation", () => {
     answers[0]();
     await settle();
     expect(targets).toEqual(["ja"]);
+  });
+
+  it("aborts the requests of a language that the user leaves, and keeps a run whose language stays", async () => {
+    const { app, report, answers, targets, translateSignals, hold, shown } = setup({ target: "en" });
+    const held = hold();
+    report(REQUEST);
+    answers[0]();
+    await settle();
+    expect(targets).toEqual(["en"]);
+    // A setting update with the same language does not start the translation again.
+    app.change({ target: "en" });
+    await settle();
+    expect(targets).toEqual(["en"]);
+    expect(translateSignals[0]!.aborted).toBe(false);
+    app.change({ target: "ja" });
+    await settle();
+    expect(translateSignals[0]!.aborted).toBe(true);
+    app.change({ target: "en" });
+    await settle();
+    expect(targets).toEqual(["en", "ja", "en"]);
+    expect(translateSignals.map((s) => s!.aborted)).toEqual([true, true, false]);
+    // A late answer of an aborted run is dropped.
+    held[0]([`old:${SENTENCE}`]);
+    held[1]([`ja:${SENTENCE}`]);
+    await settle();
+    expect(shown()).toBe(SENTENCE);
+    held[2]([`en:${SENTENCE}`]);
+    await settle();
+    expect(shown()).toBe(`en:${SENTENCE}`);
+  });
+
+  it("aborts the translation requests of a track that the player leaves", async () => {
+    const { report, answers, translateSignals, hold } = setup();
+    hold();
+    report(REQUEST);
+    answers[0]();
+    await settle();
+    expect(translateSignals[0]!.aborted).toBe(false);
+    report(REQUEST.replace("lang=en", "lang=ja"));
+    expect(translateSignals[0]!.aborted).toBe(true);
   });
 
   it("loads the last caption request when the user turns the script on", async () => {
