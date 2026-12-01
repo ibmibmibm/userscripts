@@ -27,10 +27,6 @@ export function existingLinks(doc: Document): Set<string> {
   return urls;
 }
 
-export function hasLink(doc: Document, url: string): boolean {
-  return existingLinks(doc).has(normalizeUrl(url));
-}
-
 /**
  * A form of the URL that survives the cleaning the editor does: no scheme, no "www.", no trailing
  * slash, a lower case host, and 歌詞ナビ song pages in one form (song_view.html?<id> and
@@ -40,6 +36,15 @@ function linkKey(url: string): string {
   let key = normalizeUrl(url).replace(/^https?:\/\//i, "").replace(/^www\./i, "");
   key = key.replace(/^[^/?#]*/, (host) => host.toLowerCase());
   return key.replace(/^kashinavi\.com\/(?:song_view\.html\?|lyrics\/)(\d+)$/, "kashinavi.com/lyrics/$1");
+}
+
+/**
+ * True when the editor holds the URL in any form it cleans it into, so a result is not offered again
+ * for a page that a saved link already names in another form. addLink compares the same way.
+ */
+export function hasLink(doc: Document, url: string): boolean {
+  const key = linkKey(url);
+  return Array.from(existingLinks(doc)).some((u) => linkKey(u) === key);
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));

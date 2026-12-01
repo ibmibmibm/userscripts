@@ -72,13 +72,14 @@
     }
     return urls;
   }
-  function hasLink(doc, url) {
-    return existingLinks(doc).has(normalizeUrl(url));
-  }
   function linkKey(url) {
     let key = normalizeUrl(url).replace(/^https?:\/\//i, "").replace(/^www\./i, "");
     key = key.replace(/^[^/?#]*/, (host) => host.toLowerCase());
     return key.replace(/^kashinavi\.com\/(?:song_view\.html\?|lyrics\/)(\d+)$/, "kashinavi.com/lyrics/$1");
+  }
+  function hasLink(doc, url) {
+    const key = linkKey(url);
+    return Array.from(existingLinks(doc)).some((u) => linkKey(u) === key);
   }
   var defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
   async function addLink(doc, url, sleep = defaultSleep) {

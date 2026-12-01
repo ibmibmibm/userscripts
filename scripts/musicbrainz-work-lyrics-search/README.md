@@ -30,7 +30,8 @@ Musixmatch gets a plain search link because its search needs a login.
    the others.
 3. Rows with more matching fields come first. Matching fields are bold. Click a row to open the page in a new tab.
 4. Click "Add" to put the URL into the external links editor. MusicBrainz sets the relationship type to "lyrics page".
-   Rows already in the editor show "added".
+   Rows already in the editor show "added", also when the editor holds the URL in the form MusicBrainz cleans it into
+   (https, no "www.", 歌詞ナビ `/lyrics/<id>/` for `song_view.html?<id>`).
 5. Review the links and submit on MusicBrainz.
 
 ## Develop

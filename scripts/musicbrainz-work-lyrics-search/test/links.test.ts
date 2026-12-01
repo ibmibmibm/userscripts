@@ -39,6 +39,19 @@ describe("existingLinks", () => {
     expect(normalizeUrl(" https://x.invalid/a/ ")).toBe("https://x.invalid/a");
     expect(existingLinks(emptyDocument()).size).toBe(0);
   });
+
+  it("matches a URL that the editor holds in the form MusicBrainz cleans it into", () => {
+    const doc = editDocument();
+    const a = doc.createElement("a");
+    a.className = "url";
+    a.setAttribute("href", "https://kashinavi.com/lyrics/12345/");
+    doc.querySelector("#external-links-editor tbody")!.appendChild(a);
+    expect(hasLink(doc, "https://kashinavi.com/song_view.html?12345")).toBe(true);
+    expect(hasLink(doc, "https://kashinavi.com/song_view.html?99999")).toBe(false);
+    expect(hasLink(doc, "http://j-lyric.net/artist/a04d770/l01afdb.html")).toBe(true);
+    expect(hasLink(doc, "https://uta-net.com/song/96028")).toBe(true);
+    expect(hasLink(doc, "https://WWW.Uta-Net.com/song/96028/")).toBe(true);
+  });
 });
 
 describe("addLink", () => {
