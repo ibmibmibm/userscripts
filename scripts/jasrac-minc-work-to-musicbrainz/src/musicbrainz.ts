@@ -1,5 +1,5 @@
 import { createRequestQueue, type RequestQueue } from "../../../lib/musicbrainz-queue";
-import { timeoutSignal } from "../../../lib/timeout-signal";
+import { mbGetJson } from "../../../lib/musicbrainz-request";
 import type { MbRelation, MbWork, WorkHit } from "./types";
 
 const WS = "https://musicbrainz.org/ws/2/";
@@ -11,8 +11,6 @@ export class MbNotFound extends Error {
     this.name = "MbNotFound";
   }
 }
-
-const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** The one queue that all requests of this script instance share by default, retries included. */
 const shared = createRequestQueue();
@@ -36,20 +34,17 @@ function arr(v: unknown): Json[] {
   return Array.isArray(v) ? (v as Json[]) : [];
 }
 
-async function request(path: string, opts: MbOptions): Promise<unknown> {
-  const fetchFn = opts.fetchFn ?? fetch;
-  const sleep = opts.sleep ?? defaultSleep;
-  const queue = opts.queue ?? shared;
-  for (let attempt = 0; ; attempt++) {
-    const res = await queue(() => fetchFn(WS + path, { headers: { Accept: "application/json" }, signal: timeoutSignal(15000, opts.signal) }), opts.signal);
-    if (res.status === 503 && attempt < 2) {
-      await sleep(2000);
-      continue;
-    }
-    if (res.status === 404) throw new MbNotFound();
-    if (!res.ok) throw new Error(`MusicBrainz responded with HTTP ${res.status}`);
-    return res.json();
-  }
+/** GETs JSON; retries twice after two seconds on 503, and rejects a 404 with MbNotFound. */
+function request(path: string, opts: MbOptions): Promise<unknown> {
+  return mbGetJson(WS + path, {
+    queue: opts.queue ?? shared,
+    fetchFn: opts.fetchFn,
+    sleep: opts.sleep,
+    retries503: 2,
+    retryDelayMs: 2000,
+    signal: opts.signal,
+    notFound: () => new MbNotFound(),
+  });
 }
 
 function luceneQuote(s: string): string {

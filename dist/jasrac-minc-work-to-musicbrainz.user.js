@@ -67,6 +67,29 @@
     return controller.signal;
   }
 
+  // lib/musicbrainz-request.ts
+  var TIMEOUT_MS = 15e3;
+  var defaultSleep2 = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function mbGetJson(url, opts) {
+    const fetchFn = opts.fetchFn ?? fetch;
+    const sleep = opts.sleep ?? defaultSleep2;
+    const retries = opts.retries503 ?? 0;
+    const delay = opts.retryDelayMs ?? 2e3;
+    for (let attempt = 0; ; attempt++) {
+      const res = await opts.queue(
+        () => fetchFn(url, { headers: { Accept: "application/json" }, signal: timeoutSignal(TIMEOUT_MS, opts.signal) }),
+        opts.signal
+      );
+      if (res.status === 503 && attempt < retries) {
+        await sleep(delay);
+        continue;
+      }
+      if (res.status === 404 && opts.notFound) throw opts.notFound();
+      if (!res.ok) throw new Error(`MusicBrainz responded with HTTP ${res.status}`);
+      return res.json();
+    }
+  }
+
   // scripts/jasrac-minc-work-to-musicbrainz/src/musicbrainz.ts
   var WS = "https://musicbrainz.org/ws/2/";
   var UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -76,7 +99,6 @@
       this.name = "MbNotFound";
     }
   };
-  var defaultSleep2 = (ms) => new Promise((r) => setTimeout(r, ms));
   var shared = createRequestQueue();
   function str(v) {
     return typeof v === "string" && v.length > 0 ? v : null;
@@ -84,20 +106,16 @@
   function arr(v) {
     return Array.isArray(v) ? v : [];
   }
-  async function request(path, opts) {
-    const fetchFn = opts.fetchFn ?? fetch;
-    const sleep = opts.sleep ?? defaultSleep2;
-    const queue = opts.queue ?? shared;
-    for (let attempt = 0; ; attempt++) {
-      const res = await queue(() => fetchFn(WS + path, { headers: { Accept: "application/json" }, signal: timeoutSignal(15e3, opts.signal) }), opts.signal);
-      if (res.status === 503 && attempt < 2) {
-        await sleep(2e3);
-        continue;
-      }
-      if (res.status === 404) throw new MbNotFound();
-      if (!res.ok) throw new Error(`MusicBrainz responded with HTTP ${res.status}`);
-      return res.json();
-    }
+  function request(path, opts) {
+    return mbGetJson(WS + path, {
+      queue: opts.queue ?? shared,
+      fetchFn: opts.fetchFn,
+      sleep: opts.sleep,
+      retries503: 2,
+      retryDelayMs: 2e3,
+      signal: opts.signal,
+      notFound: () => new MbNotFound()
+    });
   }
   function luceneQuote(s) {
     return '"' + s.replace(/(["\\])/g, "\\$1") + '"';

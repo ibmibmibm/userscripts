@@ -1,5 +1,5 @@
 import type { RequestQueue } from "../../../lib/musicbrainz-queue";
-import { timeoutSignal } from "../../../lib/timeout-signal";
+import { mbGetJson } from "../../../lib/musicbrainz-request";
 import type { WorkPeople } from "./types";
 
 const WS = "https://musicbrainz.org/ws/2/";
@@ -30,8 +30,6 @@ export function mbidFromUrl(href: string): string | null {
 
 export type FetchJson = (url: string) => Promise<unknown>;
 
-const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-
 export interface FetchOptions {
   /** Every attempt, the retry too, waits for its turn here. Make one per script instance with createRequestQueue. */
   schedule: RequestQueue;
@@ -40,18 +38,8 @@ export interface FetchOptions {
 }
 
 /** GET JSON from the web service; retries once after two seconds on 503. */
-export async function fetchJson(url: string, opts: FetchOptions): Promise<unknown> {
-  const fetchFn = opts.fetchFn ?? fetch;
-  const sleep = opts.sleep ?? defaultSleep;
-  for (let attempt = 0; ; attempt++) {
-    const res = await opts.schedule(() => fetchFn(url, { headers: { Accept: "application/json" }, signal: timeoutSignal(15000) }));
-    if (res.status === 503 && attempt < 1) {
-      await sleep(2000);
-      continue;
-    }
-    if (!res.ok) throw new Error(`MusicBrainz responded with HTTP ${res.status}`);
-    return res.json();
-  }
+export function fetchJson(url: string, opts: FetchOptions): Promise<unknown> {
+  return mbGetJson(url, { queue: opts.schedule, fetchFn: opts.fetchFn, sleep: opts.sleep, retries503: 1, retryDelayMs: 2000 });
 }
 
 function unique(names: string[]): string[] {

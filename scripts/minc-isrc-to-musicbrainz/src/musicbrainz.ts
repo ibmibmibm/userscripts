@@ -1,5 +1,5 @@
 import { createRequestQueue, type RequestQueue } from "../../../lib/musicbrainz-queue";
-import { timeoutSignal } from "../../../lib/timeout-signal";
+import { mbGetJson } from "../../../lib/musicbrainz-request";
 import type { MbMedium, MbReleaseHit, MincRelease } from "./types";
 
 const WS = "https://musicbrainz.org/ws/2/release/";
@@ -55,11 +55,7 @@ export function toReleaseHit(json: unknown): MbReleaseHit {
 
 async function runQuery(query: string, fetchFn: typeof fetch, schedule: RequestQueue): Promise<MbReleaseHit[]> {
   const url = `${WS}?fmt=json&limit=25&query=${encodeURIComponent(query)}`;
-  const res = await schedule(() =>
-    fetchFn(url, { headers: { Accept: "application/json" }, signal: timeoutSignal(15000) }),
-  );
-  if (!res.ok) throw new Error(`MusicBrainz responded with HTTP ${res.status}`);
-  const body = (await res.json()) as Json;
+  const body = (await mbGetJson(url, { queue: schedule, fetchFn })) as Json;
   const releases = Array.isArray(body.releases) ? (body.releases as unknown[]) : [];
   return releases.map(toReleaseHit);
 }

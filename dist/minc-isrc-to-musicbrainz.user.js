@@ -67,6 +67,29 @@
     return controller.signal;
   }
 
+  // lib/musicbrainz-request.ts
+  var TIMEOUT_MS = 15e3;
+  var defaultSleep2 = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function mbGetJson(url, opts) {
+    const fetchFn = opts.fetchFn ?? fetch;
+    const sleep = opts.sleep ?? defaultSleep2;
+    const retries = opts.retries503 ?? 0;
+    const delay = opts.retryDelayMs ?? 2e3;
+    for (let attempt = 0; ; attempt++) {
+      const res = await opts.queue(
+        () => fetchFn(url, { headers: { Accept: "application/json" }, signal: timeoutSignal(TIMEOUT_MS, opts.signal) }),
+        opts.signal
+      );
+      if (res.status === 503 && attempt < retries) {
+        await sleep(delay);
+        continue;
+      }
+      if (res.status === 404 && opts.notFound) throw opts.notFound();
+      if (!res.ok) throw new Error(`MusicBrainz responded with HTTP ${res.status}`);
+      return res.json();
+    }
+  }
+
   // scripts/minc-isrc-to-musicbrainz/src/musicbrainz.ts
   var WS = "https://musicbrainz.org/ws/2/release/";
   var mbQueue = createRequestQueue();
@@ -111,11 +134,7 @@
   }
   async function runQuery(query, fetchFn, schedule) {
     const url = `${WS}?fmt=json&limit=25&query=${encodeURIComponent(query)}`;
-    const res = await schedule(
-      () => fetchFn(url, { headers: { Accept: "application/json" }, signal: timeoutSignal(15e3) })
-    );
-    if (!res.ok) throw new Error(`MusicBrainz responded with HTTP ${res.status}`);
-    const body = await res.json();
+    const body = await mbGetJson(url, { queue: schedule, fetchFn });
     const releases = Array.isArray(body.releases) ? body.releases : [];
     return releases.map(toReleaseHit);
   }

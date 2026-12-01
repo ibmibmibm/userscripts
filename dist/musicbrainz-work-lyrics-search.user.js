@@ -153,6 +153,29 @@
     return controller.signal;
   }
 
+  // lib/musicbrainz-request.ts
+  var TIMEOUT_MS = 15e3;
+  var defaultSleep3 = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function mbGetJson(url, opts) {
+    const fetchFn = opts.fetchFn ?? fetch;
+    const sleep = opts.sleep ?? defaultSleep3;
+    const retries = opts.retries503 ?? 0;
+    const delay = opts.retryDelayMs ?? 2e3;
+    for (let attempt = 0; ; attempt++) {
+      const res = await opts.queue(
+        () => fetchFn(url, { headers: { Accept: "application/json" }, signal: timeoutSignal(TIMEOUT_MS, opts.signal) }),
+        opts.signal
+      );
+      if (res.status === 503 && attempt < retries) {
+        await sleep(delay);
+        continue;
+      }
+      if (res.status === 404 && opts.notFound) throw opts.notFound();
+      if (!res.ok) throw new Error(`MusicBrainz responded with HTTP ${res.status}`);
+      return res.json();
+    }
+  }
+
   // scripts/musicbrainz-work-lyrics-search/src/musicbrainz.ts
   var WS = "https://musicbrainz.org/ws/2/";
   var UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -173,19 +196,8 @@
     const m = EDIT_PATH.exec(path);
     return m ? m[1].toLowerCase() : null;
   }
-  var defaultSleep3 = (ms) => new Promise((r) => setTimeout(r, ms));
-  async function fetchJson(url, opts) {
-    const fetchFn = opts.fetchFn ?? fetch;
-    const sleep = opts.sleep ?? defaultSleep3;
-    for (let attempt = 0; ; attempt++) {
-      const res = await opts.schedule(() => fetchFn(url, { headers: { Accept: "application/json" }, signal: timeoutSignal(15e3) }));
-      if (res.status === 503 && attempt < 1) {
-        await sleep(2e3);
-        continue;
-      }
-      if (!res.ok) throw new Error(`MusicBrainz responded with HTTP ${res.status}`);
-      return res.json();
-    }
+  function fetchJson(url, opts) {
+    return mbGetJson(url, { queue: opts.schedule, fetchFn: opts.fetchFn, sleep: opts.sleep, retries503: 1, retryDelayMs: 2e3 });
   }
   function unique(names) {
     return names.filter((n, i) => n.length > 0 && names.indexOf(n) === i);
