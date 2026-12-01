@@ -161,6 +161,13 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
   pageChangedLine.style.marginLeft = "8px";
   actions.append(create, " ", update, pageChangedLine);
   const notice = el(doc, "div", "notice");
+  // The link offered when the browser blocked the popup. It holds the URL of that click, so it is
+  // removed once the work on the page or the selected MusicBrainz work changes.
+  let fallbackLink: HTMLAnchorElement | null = null;
+  const clearFallback = () => {
+    fallbackLink?.remove();
+    fallbackLink = null;
+  };
 
   panel.append(heading, summary, relsTable, skippedLine, targetRow, picker, diffBox, actions, notice);
 
@@ -292,6 +299,7 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
 
   // A new target replaces a running search: the search is aborted and its result is dropped.
   const setTarget = (mbid: string | null) => {
+    clearFallback();
     cancelSearch();
     cancelLookup();
     state.target = mbid;
@@ -364,6 +372,7 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
 
   const openUrl = (build: (note: string) => string) => {
     notice.textContent = "";
+    fallbackLink = null;
     const fit = fitUrl(build, info, deps.version);
     if (fit.oversized) {
       notice.textContent =
@@ -380,6 +389,7 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
       a.target = "_blank";
       a.rel = "noopener";
       notice.appendChild(a);
+      fallbackLink = a;
     }
   };
 
@@ -406,6 +416,7 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
 
   const updateInfo = (next: WorkInfo) => {
     info = next;
+    clearFallback();
     renderInfo();
     if (state.work) state.diff = diffWork(info, state.seeds, state.kind, state.work);
     renderDiff();
@@ -414,6 +425,7 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
   const setPageChanged = (changed: boolean) => {
     if (state.pageChanged === changed) return;
     state.pageChanged = changed;
+    if (changed) clearFallback();
     create.disabled = changed;
     pageChangedLine.textContent = changed ? "Page changed, reading again…" : "";
     renderDiff();

@@ -274,6 +274,21 @@ describe("watch", () => {
     observer.disconnect();
   });
 
+  it("drops the popup fallback link with the old title when the host edits the title", async () => {
+    const doc = jwidDocument("jwid-70342415");
+    const observer = watch(doc, "jwid", deps);
+    const panel = doc.querySelector(".jasrac-minc-mb")!;
+    panel.querySelector<HTMLButtonElement>(".jasrac-minc-mb-create")!.click();
+    const notice = panel.querySelector(".jasrac-minc-mb-notice")!;
+    expect(new URL(notice.querySelector("a")!.href).searchParams.get("edit-work.name")).toBe("YOUTHFUL");
+    (doc.querySelector(".baseinfo--name")!.firstChild as Text).data = "ＯＴＨＥＲ";
+    await flush();
+    expect(notice.querySelector("a") === null).toBe(true);
+    await vi.advanceTimersByTimeAsync(RECHECK_DELAY_MS);
+    expect(notice.querySelector("a") === null).toBe(true);
+    observer.disconnect();
+  });
+
   it("enables Create again when a page change leaves the work as it was", async () => {
     const doc = jwidDocument("jwid-70342415");
     const observer = watch(doc, "jwid", deps);

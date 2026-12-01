@@ -823,6 +823,11 @@
     pageChangedLine.style.marginLeft = "8px";
     actions.append(create, " ", update, pageChangedLine);
     const notice = el(doc, "div", "notice");
+    let fallbackLink = null;
+    const clearFallback = () => {
+      fallbackLink?.remove();
+      fallbackLink = null;
+    };
     panel.append(heading, summary, relsTable, skippedLine, targetRow, picker, diffBox, actions, notice);
     const setStatus = (msg, retry) => {
       status.textContent = msg;
@@ -939,6 +944,7 @@
       { once: true }
     );
     const setTarget = (mbid) => {
+      clearFallback();
       cancelSearch();
       cancelLookup();
       state.target = mbid;
@@ -1003,6 +1009,7 @@
     search2.addEventListener("click", () => startSearch("title"));
     const openUrl = (build) => {
       notice.textContent = "";
+      fallbackLink = null;
       const fit = fitUrl(build, info, deps.version);
       if (fit.oversized) {
         notice.textContent = `Not opened: the MusicBrainz URL would be ${fit.length} characters, over the ${MAX_URL} limit, even with a short edit note. Too many relationships to seed in one URL; add some of them by hand on MusicBrainz.`;
@@ -1017,6 +1024,7 @@
         a.target = "_blank";
         a.rel = "noopener";
         notice.appendChild(a);
+        fallbackLink = a;
       }
     };
     create.addEventListener("click", () => {
@@ -1040,6 +1048,7 @@
     }
     const updateInfo = (next) => {
       info = next;
+      clearFallback();
       renderInfo();
       if (state.work) state.diff = diffWork(info, state.seeds, state.kind, state.work);
       renderDiff();
@@ -1047,6 +1056,7 @@
     const setPageChanged = (changed) => {
       if (state.pageChanged === changed) return;
       state.pageChanged = changed;
+      if (changed) clearFallback();
       create.disabled = changed;
       pageChangedLine.textContent = changed ? "Page changed, reading again…" : "";
       renderDiff();

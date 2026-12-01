@@ -420,6 +420,34 @@ describe("enhancePage", () => {
     expect(link.target).toBe("_blank");
   });
 
+  it("removes the popup fallback link when the page changes, the info is updated, or the target changes", async () => {
+    const doc = jwidDocument("jwid-70342415");
+    const info = parseJwid(doc)!;
+    const { d } = deps({ open: () => null });
+    const panel = enhancePage(doc, info, d);
+    const notice = q(panel.element, "notice");
+    const block = () => {
+      q<HTMLButtonElement>(panel.element, "create").click();
+      expect(notice.querySelector("a") === null).toBe(false);
+    };
+    block();
+    panel.setPageChanged(true);
+    expect(notice.querySelector("a") === null).toBe(true);
+    panel.setPageChanged(false);
+    block();
+    panel.update({ ...info, title: "ＯＴＨＥＲ" });
+    expect(notice.querySelector("a") === null).toBe(true);
+    const input = q<HTMLInputElement>(panel.element, "ref");
+    input.value = LEMON;
+    input.dispatchEvent(new (doc.defaultView as Window & typeof globalThis).Event("input"));
+    await settle();
+    q<HTMLButtonElement>(panel.element, "update").click();
+    expect(notice.querySelector("a")!.href).toContain(`/work/${LEMON}/edit?`);
+    input.value = "";
+    input.dispatchEvent(new (doc.defaultView as Window & typeof globalThis).Event("input"));
+    expect(notice.querySelector("a") === null).toBe(true);
+  });
+
   it("tells when the edit note was shortened", () => {
     const doc = jwidDocument("jwid-70342415");
     const info = parseJwid(doc)!;
