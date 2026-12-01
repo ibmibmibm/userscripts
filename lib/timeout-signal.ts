@@ -33,3 +33,12 @@ function fallbackAny(signals: AbortSignal[]): AbortSignal {
   });
   return controller.signal;
 }
+
+/**
+ * Throws the abort reason when `signal` has aborted, like AbortSignal.prototype.throwIfAborted,
+ * which older browsers do not have. A signal from a browser that gives no reason throws an AbortError.
+ */
+export function throwIfAborted(signal?: AbortSignal): void {
+  if (!signal?.aborted) return;
+  throw signal.reason !== undefined ? signal.reason : new DOMException("The operation was aborted.", "AbortError");
+}

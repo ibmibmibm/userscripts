@@ -1,3 +1,5 @@
+import { throwIfAborted } from "./timeout-signal";
+
 /** The MusicBrainz web service allows an average of one request per second per IP address. */
 export const MB_REQUEST_GAP_MS = 1000;
 
@@ -36,10 +38,10 @@ export function createRequestQueue(opts: RequestQueueOptions = {}): RequestQueue
   return <T>(task: () => Promise<T>, signal?: AbortSignal) =>
     new Promise<T>((resolve, reject) => {
       const turn = queue.then(async () => {
-        signal?.throwIfAborted();
+        throwIfAborted(signal);
         for (let wait = lastStart + gap - now(); wait > 0; wait = lastStart + gap - now()) {
           await sleep(wait);
-          signal?.throwIfAborted();
+          throwIfAborted(signal);
         }
         // Check, record the start and start the task in one step, so that an abort cannot come
         // between them. The turn ends here: the next turn does not wait for the task to finish.

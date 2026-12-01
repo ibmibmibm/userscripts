@@ -1,4 +1,4 @@
-import { timeoutSignal } from "../timeout-signal";
+import { throwIfAborted, timeoutSignal } from "../timeout-signal";
 
 /** Resolves with the abort reason of `signal`. */
 function abortReason(signal: AbortSignal): Promise<unknown> {
@@ -74,5 +74,37 @@ describe("timeoutSignal native use", () => {
     const spy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(native);
     expect(timeoutSignal(1000)).toBe(native);
     expect(spy).toHaveBeenCalledWith(1000);
+  });
+});
+
+/** A signal like the one of a browser that has no AbortSignal.prototype.throwIfAborted. */
+function withoutThrowIfAborted(signal: AbortSignal): AbortSignal {
+  Object.defineProperty(signal, "throwIfAborted", { value: undefined });
+  return signal;
+}
+
+describe("throwIfAborted", () => {
+  it("does nothing without a signal or with an open signal", () => {
+    expect(() => throwIfAborted()).not.toThrow();
+    expect(() => throwIfAborted(withoutThrowIfAborted(new AbortController().signal))).not.toThrow();
+  });
+
+  it("throws the abort reason without AbortSignal.prototype.throwIfAborted", () => {
+    const ctrl = new AbortController();
+    const signal = withoutThrowIfAborted(ctrl.signal);
+    ctrl.abort(new Error("stale"));
+    expect(() => throwIfAborted(signal)).toThrow("stale");
+  });
+
+  it("throws an AbortError when the signal has no reason", () => {
+    const signal = { aborted: true, reason: undefined } as AbortSignal;
+    let thrown: unknown;
+    try {
+      throwIfAborted(signal);
+    } catch (e) {
+      thrown = e;
+    }
+    expect(thrown).toBeInstanceOf(DOMException);
+    expect((thrown as DOMException).name).toBe("AbortError");
   });
 });

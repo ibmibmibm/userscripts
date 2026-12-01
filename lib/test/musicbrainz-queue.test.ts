@@ -188,6 +188,22 @@ describe("createRequestQueue with a signal", () => {
     }
   });
 
+  it("works where signals have no throwIfAborted method", async () => {
+    const clock = manualClock();
+    const queue = createRequestQueue({ gap: 1000, now: clock.now, sleep: clock.sleep });
+    const open = new AbortController();
+    Object.defineProperty(open.signal, "throwIfAborted", { value: undefined });
+    await expect(queue(async () => "ran", open.signal)).resolves.toBe("ran");
+    const stale = new AbortController();
+    Object.defineProperty(stale.signal, "throwIfAborted", { value: undefined });
+    const p = queue(async () => "ran", stale.signal);
+    await flush();
+    stale.abort(new Error("stale"));
+    clock.set(1000);
+    clock.release();
+    await expect(p).rejects.toThrow("stale");
+  });
+
   it("runs nothing for a signal that is already aborted", async () => {
     const queue = createRequestQueue();
     let ran = false;

@@ -1,8 +1,9 @@
 import type { RequestQueue } from "../musicbrainz-queue";
 import { mbGetJson } from "../musicbrainz-request";
+import { throwIfAborted } from "../timeout-signal";
 
 const direct: RequestQueue = (task, signal) => {
-  signal?.throwIfAborted();
+  throwIfAborted(signal);
   return task();
 };
 

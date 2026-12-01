@@ -21,37 +21,6 @@
     return '"' + s.replace(/(["\\])/g, "\\$1") + '"';
   }
 
-  // lib/musicbrainz-queue.ts
-  var MB_REQUEST_GAP_MS = 1e3;
-  var defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  function createRequestQueue(opts = {}) {
-    const gap = opts.gap ?? MB_REQUEST_GAP_MS;
-    const now = opts.now ?? (() => performance.now());
-    const sleep = opts.sleep ?? defaultSleep;
-    let lastStart = -Infinity;
-    let queue = Promise.resolve();
-    return (task, signal) => new Promise((resolve, reject) => {
-      const turn = queue.then(async () => {
-        signal?.throwIfAborted();
-        for (let wait = lastStart + gap - now(); wait > 0; wait = lastStart + gap - now()) {
-          await sleep(wait);
-          signal?.throwIfAborted();
-        }
-        lastStart = now();
-        let started;
-        try {
-          started = task();
-        } catch (e) {
-          started = Promise.reject(e);
-        }
-        started.then(resolve, reject);
-      });
-      turn.catch(reject);
-      queue = turn.catch(() => {
-      });
-    });
-  }
-
   // lib/timeout-signal.ts
   function timeoutSignal(ms, signal) {
     const timeout = typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(ms) : fallbackTimeout(ms);
@@ -80,6 +49,41 @@
       return listener;
     });
     return controller.signal;
+  }
+  function throwIfAborted(signal) {
+    if (!signal?.aborted) return;
+    throw signal.reason !== void 0 ? signal.reason : new DOMException("The operation was aborted.", "AbortError");
+  }
+
+  // lib/musicbrainz-queue.ts
+  var MB_REQUEST_GAP_MS = 1e3;
+  var defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  function createRequestQueue(opts = {}) {
+    const gap = opts.gap ?? MB_REQUEST_GAP_MS;
+    const now = opts.now ?? (() => performance.now());
+    const sleep = opts.sleep ?? defaultSleep;
+    let lastStart = -Infinity;
+    let queue = Promise.resolve();
+    return (task, signal) => new Promise((resolve, reject) => {
+      const turn = queue.then(async () => {
+        throwIfAborted(signal);
+        for (let wait = lastStart + gap - now(); wait > 0; wait = lastStart + gap - now()) {
+          await sleep(wait);
+          throwIfAborted(signal);
+        }
+        lastStart = now();
+        let started;
+        try {
+          started = task();
+        } catch (e) {
+          started = Promise.reject(e);
+        }
+        started.then(resolve, reject);
+      });
+      turn.catch(reject);
+      queue = turn.catch(() => {
+      });
+    });
   }
 
   // lib/musicbrainz-request.ts
