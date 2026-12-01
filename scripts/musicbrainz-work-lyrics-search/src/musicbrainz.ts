@@ -37,18 +37,23 @@ export const MB_REQUEST_GAP_MS = 1000;
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /**
- * Starts requests at least `gap` ms apart, in the order they come. Make one per script instance and
- * send every web service request through it. It cannot see the requests of other tabs or programs,
- * so it cannot hold the per-IP limit across them.
+ * Starts requests one after the other, in the order they come, each at least `gap` ms after the
+ * previous one actually started. A timer can fire late, so the wait is measured again after it
+ * wakes instead of trusting a planned start time. `now` is elapsed time (performance.now), which a
+ * change of the system clock does not move. Make one per script instance and send every web service
+ * request through it. It cannot see the requests of other tabs or programs, so it cannot hold the
+ * per-IP limit across them.
  */
-export function requestScheduler(gap = MB_REQUEST_GAP_MS, now: () => number = () => Date.now(), sleep = defaultSleep): Schedule {
-  let nextStart = -Infinity;
-  return async (request) => {
-    const start = Math.max(now(), nextStart);
-    nextStart = start + gap;
-    const wait = start - now();
-    if (wait > 0) await sleep(wait);
-    return request();
+export function requestScheduler(gap = MB_REQUEST_GAP_MS, now: () => number = () => performance.now(), sleep = defaultSleep): Schedule {
+  let lastStart = -Infinity;
+  let queue: Promise<void> = Promise.resolve();
+  return (request) => {
+    const turn = queue.then(async () => {
+      for (let wait = lastStart + gap - now(); wait > 0; wait = lastStart + gap - now()) await sleep(wait);
+      lastStart = now();
+    });
+    queue = turn.catch(() => {});
+    return turn.then(request);
   };
 }
 

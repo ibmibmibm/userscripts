@@ -131,7 +131,7 @@ describe("fetchJson", () => {
 });
 
 describe("requestScheduler", () => {
-  beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }));
+  beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] }));
   afterEach(() => vi.useRealTimers());
 
   /** A fetch that records when each request starts; the URLs in `busy` answer 503 once. */
@@ -191,5 +191,60 @@ describe("requestScheduler", () => {
     await vi.advanceTimersByTimeAsync(5000);
     await expect(people).resolves.toEqual({ artist: "結城アイラ", lyricist: "畑亜貴", composer: "伊藤真澄" });
     expect(starts).toEqual([0, 1000]);
+  });
+});
+
+describe("requestScheduler with late timers", () => {
+  /** A clock the test sets and a sleep that wakes only when the test releases it, as late as it likes. */
+  function manualClock() {
+    let t = 0;
+    const sleeping: Array<() => void> = [];
+    return {
+      now: () => t,
+      sleep: (_ms: number) => new Promise<void>((r) => sleeping.push(r)),
+      set: (v: number) => (t = v),
+      release: () => sleeping.splice(0).forEach((r) => r()),
+    };
+  }
+  const flush = async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  };
+
+  it("measures the gap from the previous actual start when timers fire late together", async () => {
+    const clock = manualClock();
+    const schedule = requestScheduler(1000, clock.now, clock.sleep);
+    const starts: number[] = [];
+    const all = Promise.all(["a", "b", "c"].map(() => schedule(async () => void starts.push(clock.now()))));
+    await flush();
+    expect(starts).toEqual([0]);
+    clock.set(3000);
+    clock.release();
+    await flush();
+    clock.release();
+    await flush();
+    expect(starts).toEqual([0, 3000]);
+    clock.set(3999);
+    clock.release();
+    await flush();
+    expect(starts).toEqual([0, 3000]);
+    clock.set(4500);
+    clock.release();
+    await flush();
+    await all;
+    expect(starts).toEqual([0, 3000, 4500]);
+    for (let i = 1; i < starts.length; i++) expect(starts[i] - starts[i - 1]).toBeGreaterThanOrEqual(1000);
+  });
+
+  it("lets the next request start after a failed one", async () => {
+    const clock = manualClock();
+    const schedule = requestScheduler(1000, clock.now, clock.sleep);
+    const a = schedule(async () => {
+      throw new Error("boom");
+    });
+    const b = schedule(async () => "b");
+    await expect(a).rejects.toThrow("boom");
+    clock.set(1000);
+    clock.release();
+    await expect(b).resolves.toBe("b");
   });
 });

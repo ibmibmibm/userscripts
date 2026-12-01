@@ -112,14 +112,17 @@
   }
   var MB_REQUEST_GAP_MS = 1e3;
   var defaultSleep2 = (ms) => new Promise((r) => setTimeout(r, ms));
-  function requestScheduler(gap = MB_REQUEST_GAP_MS, now = () => Date.now(), sleep = defaultSleep2) {
-    let nextStart = -Infinity;
-    return async (request) => {
-      const start2 = Math.max(now(), nextStart);
-      nextStart = start2 + gap;
-      const wait = start2 - now();
-      if (wait > 0) await sleep(wait);
-      return request();
+  function requestScheduler(gap = MB_REQUEST_GAP_MS, now = () => performance.now(), sleep = defaultSleep2) {
+    let lastStart = -Infinity;
+    let queue = Promise.resolve();
+    return (request) => {
+      const turn = queue.then(async () => {
+        for (let wait = lastStart + gap - now(); wait > 0; wait = lastStart + gap - now()) await sleep(wait);
+        lastStart = now();
+      });
+      queue = turn.catch(() => {
+      });
+      return turn.then(request);
     };
   }
   async function fetchJson(url, opts) {
