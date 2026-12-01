@@ -12,7 +12,7 @@ describe("build", () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
   it("writes one user.js file with the header, grants, and connect", () => {
-    execFileSync("node", ["build.mjs", "youtube-timed-translation", "--out", dir], { stdio: "pipe" });
+    execFileSync(process.execPath, ["build.mjs", "youtube-timed-translation", "--out", dir], { stdio: "pipe" });
     const out = readFileSync(join(dir, "youtube-timed-translation.user.js"), "utf8");
     const header = readFileSync("scripts/youtube-timed-translation/header.txt", "utf8");
     expect(out.startsWith(header.trimEnd() + "\n")).toBe(true);
