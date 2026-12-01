@@ -27,7 +27,7 @@
     const sleep = opts.sleep ?? defaultSleep;
     let lastStart = -Infinity;
     let queue = Promise.resolve();
-    return (task, signal) => {
+    return (task, signal) => new Promise((resolve, reject) => {
       const turn = queue.then(async () => {
         signal?.throwIfAborted();
         for (let wait = lastStart + gap - now(); wait > 0; wait = lastStart + gap - now()) {
@@ -35,11 +35,18 @@
           signal?.throwIfAborted();
         }
         lastStart = now();
+        let started;
+        try {
+          started = task();
+        } catch (e) {
+          started = Promise.reject(e);
+        }
+        started.then(resolve, reject);
       });
+      turn.catch(reject);
       queue = turn.catch(() => {
       });
-      return turn.then(task);
-    };
+    });
   }
 
   // lib/timeout-signal.ts

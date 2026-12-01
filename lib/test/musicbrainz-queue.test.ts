@@ -165,6 +165,29 @@ describe("createRequestQueue with a signal", () => {
     expect(ran).toEqual(["first", "third"]);
   });
 
+  it("never starts a task that had not started when its signal aborted", async () => {
+    // Abort after each number of microtask ticks in turn. The abort must win unless the task had
+    // already started, and a task that did not start must leave the gap free for the next one.
+    for (let ticks = 0; ticks < 8; ticks++) {
+      const clock = manualClock();
+      const queue = createRequestQueue({ gap: 1000, now: clock.now, sleep: clock.sleep });
+      const ctrl = new AbortController();
+      let started = false;
+      const p = queue(async () => void (started = true), ctrl.signal);
+      for (let i = 0; i < ticks; i++) await Promise.resolve();
+      const startedBeforeAbort = started;
+      ctrl.abort(new Error("stale"));
+      await p.catch(() => {});
+      await flush();
+      expect({ ticks, started }).toEqual({ ticks, started: startedBeforeAbort });
+      if (!startedBeforeAbort) {
+        await expect(p).rejects.toThrow("stale");
+        await queue(async () => {});
+        expect(clock.sleeps).toEqual([]);
+      }
+    }
+  });
+
   it("runs nothing for a signal that is already aborted", async () => {
     const queue = createRequestQueue();
     let ran = false;

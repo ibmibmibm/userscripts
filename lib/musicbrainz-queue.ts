@@ -33,16 +33,26 @@ export function createRequestQueue(opts: RequestQueueOptions = {}): RequestQueue
   const sleep = opts.sleep ?? defaultSleep;
   let lastStart = -Infinity;
   let queue: Promise<void> = Promise.resolve();
-  return (task, signal) => {
-    const turn = queue.then(async () => {
-      signal?.throwIfAborted();
-      for (let wait = lastStart + gap - now(); wait > 0; wait = lastStart + gap - now()) {
-        await sleep(wait);
+  return <T>(task: () => Promise<T>, signal?: AbortSignal) =>
+    new Promise<T>((resolve, reject) => {
+      const turn = queue.then(async () => {
         signal?.throwIfAborted();
-      }
-      lastStart = now();
+        for (let wait = lastStart + gap - now(); wait > 0; wait = lastStart + gap - now()) {
+          await sleep(wait);
+          signal?.throwIfAborted();
+        }
+        // Check, record the start and start the task in one step, so that an abort cannot come
+        // between them. The turn ends here: the next turn does not wait for the task to finish.
+        lastStart = now();
+        let started: Promise<T>;
+        try {
+          started = task();
+        } catch (e) {
+          started = Promise.reject(e);
+        }
+        started.then(resolve, reject);
+      });
+      turn.catch(reject);
+      queue = turn.catch(() => {});
     });
-    queue = turn.catch(() => {});
-    return turn.then(task);
-  };
 }
