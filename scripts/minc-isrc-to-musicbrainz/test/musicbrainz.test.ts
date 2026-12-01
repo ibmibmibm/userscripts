@@ -131,7 +131,7 @@ describe("searchReleases", () => {
 
 describe("request spacing", () => {
   beforeEach(() => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -192,6 +192,20 @@ describe("request spacing", () => {
     await both;
     expect(starts).toHaveLength(2);
     expect(starts[1] - starts[0]).toBeGreaterThanOrEqual(MB_REQUEST_SPACING_MS);
+  });
+
+  it("keeps the spacing when the system clock jumps forward", async () => {
+    const r = parseProductModal(loadFixture("single-cd"))!;
+    const schedule = createScheduler();
+    const first = timedFetch({ "barcode:4988021823012": mb("barcode-single-cd") });
+    await searchReleases(r, first.f, schedule);
+    vi.setSystemTime(Date.now() + 60_000);
+    const second = timedFetch({ "barcode:4988021823012": mb("barcode-single-cd") });
+    const next = searchReleases(r, second.f, schedule);
+    await vi.advanceTimersByTimeAsync(MB_REQUEST_SPACING_MS - 1);
+    expect(second.starts).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await next).toHaveLength(1);
   });
 });
 

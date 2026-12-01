@@ -17,9 +17,12 @@ export function createScheduler(spacingMs: number = MB_REQUEST_SPACING_MS): Requ
   let gate: Promise<void> = Promise.resolve();
   return <T>(task: () => Promise<T>): Promise<T> => {
     const turn = gate.then(async () => {
-      const wait = nextStart - Date.now();
-      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-      nextStart = Date.now() + spacingMs;
+      // performance.now() is an elapsed-time clock, so a change of the system clock cannot shorten or stretch the gap.
+      // The wait is measured again after each timer, in case a timer fires early.
+      for (let wait = nextStart - performance.now(); wait > 0; wait = nextStart - performance.now()) {
+        await new Promise((r) => setTimeout(r, wait));
+      }
+      nextStart = performance.now() + spacingMs;
     });
     gate = turn;
     return turn.then(task);
