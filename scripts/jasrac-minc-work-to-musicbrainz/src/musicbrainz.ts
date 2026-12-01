@@ -17,7 +17,8 @@ const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 /** Waits for the turn of the next request. */
 export interface Scheduler {
-  wait(): Promise<void>;
+  /** Rejects, without taking a turn, when `signal` has aborted by the time the turn comes. */
+  wait(signal?: AbortSignal): Promise<void>;
 }
 
 /**
@@ -27,6 +28,8 @@ export interface Scheduler {
  * after each sleep instead of trusting the planned start time.
  * It sees only the requests of this script instance, so it cannot keep the
  * per-IP limit of MusicBrainz across other tabs or applications.
+ * A request whose signal aborts while it waits gives up its turn, so an
+ * obsolete request does not delay the ones behind it.
  */
 export function createScheduler(
   opts: { spacing?: number; now?: () => number; sleep?: (ms: number) => Promise<void> } = {},
@@ -37,9 +40,13 @@ export function createScheduler(
   let last = -Infinity;
   let queue: Promise<void> = Promise.resolve();
   return {
-    wait() {
+    wait(signal) {
       const turn = queue.then(async () => {
-        for (let delay = last + spacing - now(); delay > 0; delay = last + spacing - now()) await sleep(delay);
+        signal?.throwIfAborted();
+        for (let delay = last + spacing - now(); delay > 0; delay = last + spacing - now()) {
+          await sleep(delay);
+          signal?.throwIfAborted();
+        }
         last = now();
       });
       queue = turn.catch(() => {});
@@ -56,6 +63,8 @@ export interface MbOptions {
   /** Wait between 503 retries. */
   sleep?: (ms: number) => Promise<void>;
   scheduler?: Scheduler;
+  /** Abort to drop a request that is no longer needed. It sends nothing if it aborts before its turn. */
+  signal?: AbortSignal;
 }
 
 type Json = Record<string, unknown>;
@@ -73,7 +82,7 @@ async function request(path: string, opts: MbOptions): Promise<unknown> {
   const sleep = opts.sleep ?? defaultSleep;
   const scheduler = opts.scheduler ?? shared;
   for (let attempt = 0; ; attempt++) {
-    await scheduler.wait();
+    await scheduler.wait(opts.signal);
     const res = await fetchFn(WS + path, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15000) });
     if (res.status === 503 && attempt < 2) {
       await sleep(2000);

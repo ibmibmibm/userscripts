@@ -242,3 +242,41 @@ describe("createScheduler with an early timer", () => {
     expect(t).toBe(1000);
   });
 });
+
+describe("obsolete requests", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("skips a request whose signal aborts before its turn and gives its slot to the next one", async () => {
+    const scheduler = createScheduler();
+    const body = mbJson("mb-work-lookup");
+    const starts: number[] = [];
+    const fake = fakeFetch([{ status: 200, body }, { status: 200, body }]);
+    const fetchFn = ((input: RequestInfo | URL) => {
+      starts.push(Date.now());
+      return fake.fetchFn(input);
+    }) as typeof fetch;
+    const t0 = Date.now();
+    const first = lookupWork(LEMON, { fetchFn, scheduler });
+    const stale = new AbortController();
+    const second = lookupWork("11111111-1111-4111-8111-111111111111", { fetchFn, scheduler, signal: stale.signal });
+    const third = lookupWork("22222222-2222-4222-8222-222222222222", { fetchFn, scheduler });
+    const secondFailed = expect(second).rejects.toThrow();
+    stale.abort();
+    await vi.advanceTimersByTimeAsync(MB_REQUEST_SPACING_MS);
+    await Promise.all([first, third, secondFailed]);
+    expect(fake.calls.length).toBe(2);
+    expect(fake.calls[1]).toContain("22222222-2222-4222-8222-222222222222");
+    expect(starts).toEqual([t0, t0 + MB_REQUEST_SPACING_MS]);
+  });
+
+  it("sends nothing for a signal that is already aborted", async () => {
+    const { fetchFn, calls } = fakeFetch([]);
+    await expect(lookupWork(LEMON, { fetchFn, scheduler: createScheduler(), signal: AbortSignal.abort() })).rejects.toThrow();
+    expect(calls).toEqual([]);
+  });
+});

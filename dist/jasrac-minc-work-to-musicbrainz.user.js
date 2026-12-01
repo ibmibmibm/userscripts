@@ -31,9 +31,13 @@
     let last = -Infinity;
     let queue = Promise.resolve();
     return {
-      wait() {
+      wait(signal) {
         const turn = queue.then(async () => {
-          for (let delay = last + spacing - now(); delay > 0; delay = last + spacing - now()) await sleep(delay);
+          signal?.throwIfAborted();
+          for (let delay = last + spacing - now(); delay > 0; delay = last + spacing - now()) {
+            await sleep(delay);
+            signal?.throwIfAborted();
+          }
           last = now();
         });
         queue = turn.catch(() => {
@@ -54,7 +58,7 @@
     const sleep = opts.sleep ?? defaultSleep;
     const scheduler = opts.scheduler ?? shared;
     for (let attempt = 0; ; attempt++) {
-      await scheduler.wait();
+      await scheduler.wait(opts.signal);
       const res = await fetchFn(WS + path, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15e3) });
       if (res.status === 503 && attempt < 2) {
         await sleep(2e3);
@@ -605,7 +609,8 @@
       work: null,
       diff: null,
       seq: 0,
-      searching: false
+      searching: false,
+      lookup: null
     };
     const panel = el(doc, "div", "panel");
     panel.classList.add(MARKER);
@@ -728,15 +733,22 @@
         picker.appendChild(label);
       }
     };
+    const cancelLookup = () => {
+      state.lookup?.abort();
+      state.lookup = null;
+    };
     const runLookup = () => {
       const mbid = state.target;
       if (!mbid) return;
+      cancelLookup();
       const seq = ++state.seq;
+      const lookup = new AbortController();
+      state.lookup = lookup;
       state.work = null;
       state.diff = null;
       renderDiff();
       setStatus("Loading work…");
-      deps.lookupWork(mbid).then(
+      deps.lookupWork(mbid, lookup.signal).then(
         (work) => {
           if (seq !== state.seq || !panel.isConnected) return;
           state.work = work;
@@ -752,6 +764,7 @@
       );
     };
     const setTarget = (mbid) => {
+      cancelLookup();
       state.target = mbid;
       state.seq++;
       state.work = null;

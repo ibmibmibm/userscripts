@@ -1,4 +1,4 @@
-import { MbNotFound, toMbWork, toWorkHit } from "../src/musicbrainz";
+import { createScheduler, lookupWork, MbNotFound, toMbWork, toWorkHit } from "../src/musicbrainz";
 import { parseJwid, parseMinc } from "../src/parser";
 import { enhancePage, MARKER, type UiDeps } from "../src/ui";
 import type { MbWork, WorkHit } from "../src/types";
@@ -239,6 +239,28 @@ describe("enhancePage", () => {
     pending[1]({ ...lemonWork(), title: "FRESH" });
     await settle();
     expect(q<HTMLButtonElement>(panel, "update").textContent).toBe('Update "FRESH"');
+  });
+
+  it("sends a request only for the newest of several fast target changes", async () => {
+    const doc = jwidDocument("jwid-70342415");
+    const requested: string[] = [];
+    const fetchFn = (async (input: RequestInfo | URL) => {
+      requested.push(String(input));
+      return { ok: true, status: 200, json: async () => mbJson("mb-work-lookup") } as Response;
+    }) as typeof fetch;
+    const scheduler = createScheduler({ spacing: 1000, sleep: async () => {} });
+    const { d } = deps({ lookupWork: (mbid, signal) => lookupWork(mbid, { fetchFn, scheduler, signal }) });
+    const panel = enhancePage(doc, parseJwid(doc)!, d);
+    const input = q<HTMLInputElement>(panel, "ref");
+    for (const id of ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", LEMON]) {
+      input.value = id;
+      input.dispatchEvent(new (doc.defaultView as Window & typeof globalThis).Event("input"));
+    }
+    await settle();
+    expect(requested.length).toBe(1);
+    expect(requested[0]).toContain(LEMON);
+    expect(q<HTMLButtonElement>(panel, "update").textContent).toContain("Update");
+    expect(q(panel, "status").textContent).toBe("");
   });
 
   it("drops a search result that arrives after the host page removed the panel", async () => {

@@ -11,7 +11,8 @@ export interface UiDeps {
   version: string;
   searchByIswc: (iswc: string) => Promise<WorkHit[]>;
   searchByTitle: (title: string) => Promise<WorkHit[]>;
-  lookupWork: (mbid: string) => Promise<MbWork>;
+  /** `signal` aborts when the panel no longer needs the work, so a queued request can be skipped. */
+  lookupWork: (mbid: string, signal?: AbortSignal) => Promise<MbWork>;
   /** Opens the URL in a new tab. Returns null only when the browser blocked the popup. */
   open: (url: string) => Window | null;
 }
@@ -38,6 +39,8 @@ interface State {
   diff: WorkDiff | null;
   seq: number;
   searching: boolean;
+  /** Aborts the running lookup once it is obsolete. */
+  lookup: AbortController | null;
 }
 
 const PANEL_STYLE = "margin:8px 0;padding:8px;border:1px solid #999;background:#f7f7ff;color:#000;font-size:13px;line-height:1.5";
@@ -54,6 +57,7 @@ export function enhancePage(doc: Document, info: WorkInfo, deps: UiDeps): HTMLEl
     diff: null,
     seq: 0,
     searching: false,
+    lookup: null,
   };
 
   const panel = el(doc, "div", "panel");
@@ -191,16 +195,25 @@ export function enhancePage(doc: Document, info: WorkInfo, deps: UiDeps): HTMLEl
     }
   };
 
+  const cancelLookup = () => {
+    state.lookup?.abort();
+    state.lookup = null;
+  };
+
   // A result for a panel that the host page removed is dropped, so it starts no further request.
+  // A lookup that a newer one replaces is aborted, so it gives up its place in the request queue.
   const runLookup = () => {
     const mbid = state.target;
     if (!mbid) return;
+    cancelLookup();
     const seq = ++state.seq;
+    const lookup = new AbortController();
+    state.lookup = lookup;
     state.work = null;
     state.diff = null;
     renderDiff();
     setStatus("Loading work…");
-    deps.lookupWork(mbid).then(
+    deps.lookupWork(mbid, lookup.signal).then(
       (work) => {
         if (seq !== state.seq || !panel.isConnected) return;
         state.work = work;
@@ -217,6 +230,7 @@ export function enhancePage(doc: Document, info: WorkInfo, deps: UiDeps): HTMLEl
   };
 
   const setTarget = (mbid: string | null) => {
+    cancelLookup();
     state.target = mbid;
     state.seq++;
     state.work = null;
