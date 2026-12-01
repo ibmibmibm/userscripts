@@ -163,16 +163,23 @@ describe("lookupWorkPeople", () => {
     });
   });
 
-  it("skips a recording row that is not an object and still counts it for the next offset", async () => {
-    const { fake: paged, offsets } = pagedFake(101, (i) => (i < 100 ? "A" : "C"));
+  it("marks the artist incomplete at a page with a recording row that is not an object", async () => {
+    const { fake: paged, offsets } = pagedFake(250, (i) => (i < 100 ? "A" : i < 200 ? "B" : "C"));
     const fake = async (url: string) => {
       const json = (await paged(url)) as { recordings?: unknown[] };
-      if (url.includes("offset=0")) json.recordings![0] = null;
+      if (url.includes("offset=100")) json.recordings![0] = null;
       return json;
     };
     const people = await lookupWorkPeople(MBID, fake);
     expect(offsets).toEqual([0, 100]);
-    expect(people).toEqual({ artist: "A / C", lyricist: "畑亜貴", composer: "伊藤真澄" });
+    expect(people).toEqual({
+      artist: "A",
+      lyricist: "畑亜貴",
+      composer: "伊藤真澄",
+      artistIncomplete: true,
+      artistError: expect.stringContaining("recordings page"),
+      artistPages: 1,
+    });
   });
 
   it("keeps the artists of earlier pages when reading a later page throws", async () => {
@@ -196,6 +203,83 @@ describe("lookupWorkPeople", () => {
       artistError: "bad row",
       artistPages: 1,
     });
+  });
+
+  /** pagedFake of 101 recordings whose second page is replaced by `page2`. */
+  function badSecondPage(page2: unknown) {
+    const paged = pagedFake(101, (i) => (i < 100 ? "A" : "C"));
+    const fake = async (url: string) => {
+      const json = await paged.fake(url);
+      return url.includes("offset=100") ? page2 : json;
+    };
+    return { fake, offsets: paged.offsets };
+  }
+
+  it.each([
+    ["an empty object", {}],
+    ["recordings that are not an array", { "recording-count": 101, recordings: { 0: {} } }],
+    ["a missing recording count", { recordings: [{ "artist-credit": [{ name: "C", joinphrase: "" }] }] }],
+    ["a recording count that is not a number", { "recording-count": "101", recordings: [] }],
+  ])("keeps the earlier artists and marks the artist incomplete when a later page is %s", async (_name, page2) => {
+    const { fake, offsets } = badSecondPage(page2);
+    const people = await lookupWorkPeople(MBID, fake);
+    expect(offsets).toEqual([0, 100]);
+    expect(people).toEqual({
+      artist: "A",
+      lyricist: "畑亜貴",
+      composer: "伊藤真澄",
+      artistIncomplete: true,
+      artistError: expect.stringContaining("recordings page"),
+      artistPages: 1,
+    });
+  });
+
+  it.each([
+    ["an empty page before the declared total", { "recording-count": 101, "recording-offset": 100, recordings: [] }],
+    ["a page of one null row", { "recording-count": 101, "recording-offset": 100, recordings: [null] }],
+  ])("keeps the earlier artists and marks the artist incomplete, not sampled, when a later page is %s", async (_name, page2) => {
+    const { fake, offsets } = badSecondPage(page2);
+    const people = await lookupWorkPeople(MBID, fake);
+    expect(offsets).toEqual([0, 100]);
+    expect(people).toEqual({
+      artist: "A",
+      lyricist: "畑亜貴",
+      composer: "伊藤真澄",
+      artistIncomplete: true,
+      artistError: expect.stringContaining("recordings page"),
+      artistPages: 1,
+    });
+  });
+
+  it("takes a first page of zero recordings as complete when the count is zero", async () => {
+    const { fake, offsets } = pagedFake(0, () => "A");
+    const people = await lookupWorkPeople(MBID, fake);
+    expect(offsets).toEqual([0]);
+    expect(people).toEqual({ artist: "", lyricist: "畑亜貴", composer: "伊藤真澄" });
+  });
+
+  it("marks the artist incomplete when the first page is empty but the count is not zero", async () => {
+    const fake = async (url: string) => (url.includes("/work/") ? mbJson("mb-work-artist-rels") : { "recording-count": 5, "recording-offset": 0, recordings: [] });
+    await expect(lookupWorkPeople(MBID, fake)).resolves.toMatchObject({ artist: "", artistIncomplete: true, artistPages: 0 });
+  });
+
+  it("does not mark a sample when the last planned page ends the recordings", async () => {
+    const { fake, offsets } = pagedFake(MAX_RECORDING_PAGES * 100, () => "A");
+    const people = await lookupWorkPeople(MBID, fake);
+    expect(offsets).toHaveLength(MAX_RECORDING_PAGES);
+    expect(people).toEqual({ artist: "A", lyricist: "畑亜貴", composer: "伊藤真澄" });
+  });
+
+  it("marks the artist incomplete when the first recordings page is unreadable", async () => {
+    const fake = async (url: string) => (url.includes("/work/") ? mbJson("mb-work-artist-rels") : {});
+    await expect(lookupWorkPeople(MBID, fake)).resolves.toMatchObject({ artist: "", artistIncomplete: true, artistPages: 0 });
+  });
+
+  it("takes an explicit empty last page with a count as the end of a complete lookup", async () => {
+    const { fake, offsets } = badSecondPage({ "recording-count": 100, "recording-offset": 100, recordings: [] });
+    const people = await lookupWorkPeople(MBID, fake);
+    expect(offsets).toEqual([0, 100]);
+    expect(people).toEqual({ artist: "A", lyricist: "畑亜貴", composer: "伊藤真澄" });
   });
 
   it("keeps the work when the first recordings page fails", async () => {

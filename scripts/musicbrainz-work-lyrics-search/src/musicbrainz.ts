@@ -70,9 +70,10 @@ export const MAX_RECORDING_PAGES = 5;
 
 /**
  * The work's people. The artist comes from up to MAX_RECORDING_PAGES pages of recordings; when the
- * work has more recordings, artistSampled is true. When a recordings page fails, the work's people
- * and the artists of the pages read so far are kept, artistIncomplete is true, artistError tells
- * why, and artistPages counts the pages read. Only a failed work request rejects.
+ * work has more recordings, artistSampled is true. When a recordings page fails, cannot be read,
+ * or comes back empty before the recording count is reached, the work's people and the artists of
+ * the pages read so far are kept, artistIncomplete is true, artistError tells why, and artistPages
+ * counts the pages read. Only a failed work request rejects.
  *
  * The recordings requests take a second each, so onWork gets the work's title, lyricist, and
  * composer as soon as the work request returns, before the first recordings request.
@@ -89,13 +90,24 @@ export async function lookupWorkPeople(mbid: string, fetchJsonFn: FetchJson, onW
   let page = 0;
   for (; page < MAX_RECORDING_PAGES; page++) {
     const offset = page * RECORDINGS_PAGE_SIZE;
-    let json: Json;
     let got: unknown[];
+    let count: number;
     let pagePhrases: string[];
-    // A page that fails to arrive or to read ends the lookup; the pages read before it stay.
+    // A page that fails to arrive or to read ends the lookup; the pages read before it stay. A page
+    // without a recordings list or a recording count, or with a row that is not an object, cannot be
+    // read. An empty list ends a complete lookup only when the count says no recordings are left.
     try {
-      json = (await fetchJsonFn(`${WS}recording?work=${mbid}&inc=artist-credits&fmt=json&limit=${RECORDINGS_PAGE_SIZE}&offset=${offset}`)) as Json;
-      got = arr(json?.recordings);
+      const json = (await fetchJsonFn(`${WS}recording?work=${mbid}&inc=artist-credits&fmt=json&limit=${RECORDINGS_PAGE_SIZE}&offset=${offset}`)) as Json;
+      const recordings = json?.recordings;
+      const pageCount = json?.["recording-count"];
+      if (!Array.isArray(recordings) || typeof pageCount !== "number" || !recordings.every(isJson)) {
+        throw new Error(`MusicBrainz sent a recordings page that could not be read (offset ${offset})`);
+      }
+      if (recordings.length === 0 && read < pageCount) {
+        throw new Error(`MusicBrainz sent an empty recordings page after ${read} of ${pageCount} recordings`);
+      }
+      got = recordings;
+      count = pageCount;
       pagePhrases = creditPhrases(got);
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
@@ -103,10 +115,11 @@ export async function lookupWorkPeople(mbid: string, fetchJsonFn: FetchJson, onW
     }
     addNames(phrases, pagePhrases);
     read += got.length;
-    const count = json?.["recording-count"];
-    total = typeof count === "number" ? count : read;
-    if (got.length === 0 || read >= total) break;
+    total = count;
+    if (read >= total) break;
   }
+  // The loop ends early only with an error or with every recording read, so recordings left over
+  // here mean the page limit was reached.
   const people: WorkPeople = { artist: joinNames(phrases), ...credits };
   if (error !== null) {
     people.artistIncomplete = true;

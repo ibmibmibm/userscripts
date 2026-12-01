@@ -353,12 +353,21 @@
     let page = 0;
     for (; page < MAX_RECORDING_PAGES; page++) {
       const offset = page * RECORDINGS_PAGE_SIZE;
-      let json;
       let got;
+      let count;
       let pagePhrases;
       try {
-        json = await fetchJsonFn(`${WS}recording?work=${mbid}&inc=artist-credits&fmt=json&limit=${RECORDINGS_PAGE_SIZE}&offset=${offset}`);
-        got = arr(json?.recordings);
+        const json = await fetchJsonFn(`${WS}recording?work=${mbid}&inc=artist-credits&fmt=json&limit=${RECORDINGS_PAGE_SIZE}&offset=${offset}`);
+        const recordings = json?.recordings;
+        const pageCount = json?.["recording-count"];
+        if (!Array.isArray(recordings) || typeof pageCount !== "number" || !recordings.every(isJson)) {
+          throw new Error(`MusicBrainz sent a recordings page that could not be read (offset ${offset})`);
+        }
+        if (recordings.length === 0 && read < pageCount) {
+          throw new Error(`MusicBrainz sent an empty recordings page after ${read} of ${pageCount} recordings`);
+        }
+        got = recordings;
+        count = pageCount;
         pagePhrases = creditPhrases(got);
       } catch (e) {
         error = e instanceof Error ? e.message : String(e);
@@ -366,9 +375,8 @@
       }
       addNames(phrases, pagePhrases);
       read += got.length;
-      const count = json?.["recording-count"];
-      total = typeof count === "number" ? count : read;
-      if (got.length === 0 || read >= total) break;
+      total = count;
+      if (read >= total) break;
     }
     const people = { artist: joinNames(phrases), ...credits };
     if (error !== null) {
