@@ -1,4 +1,4 @@
-import { arr, artistCreditPhrase, luceneQuote, type Json } from "../../../lib/musicbrainz-json";
+import { arr, artistCreditPhrase, isJson, luceneQuote, objects, type Json } from "../../../lib/musicbrainz-json";
 import { createRequestQueue, type RequestQueue } from "../../../lib/musicbrainz-queue";
 import { mbGetJson } from "../../../lib/musicbrainz-request";
 import { throwIfAborted } from "../../../lib/timeout-signal";
@@ -28,14 +28,21 @@ function str(v: unknown): string | null {
 export function toReleaseHit(json: unknown): MbReleaseHit {
   const j = (json ?? {}) as Json;
   const artist = artistCreditPhrase(j["artist-credit"]);
-  const catalogNumbers = arr(j["label-info"])
+  const catalogNumbers = objects(j["label-info"])
     .map((li) => str(li["catalog-number"]))
     .filter((c): c is string => c !== null);
-  const media: MbMedium[] = arr(j.media).map((m, i) => ({
-    position: typeof m.position === "number" ? m.position : i + 1,
-    format: str(m.format),
-    trackCount: typeof m["track-count"] === "number" ? (m["track-count"] as number) : 0,
-  }));
+  // A medium without a position takes its place in the array, counted with the members that are not objects.
+  const media: MbMedium[] = arr(j.media).flatMap((m, i) =>
+    isJson(m)
+      ? [
+          {
+            position: typeof m.position === "number" ? m.position : i + 1,
+            format: str(m.format),
+            trackCount: typeof m["track-count"] === "number" ? m["track-count"] : 0,
+          },
+        ]
+      : [],
+  );
   return {
     mbid: str(j.id) ?? "",
     title: str(j.title) ?? "",
@@ -56,7 +63,7 @@ async function runQuery(
 ): Promise<MbReleaseHit[]> {
   const url = `${WS}?fmt=json&limit=25&query=${encodeURIComponent(query)}`;
   const body = (await mbGetJson(url, { queue: schedule, fetchFn, signal })) as Json;
-  return arr(body.releases).map(toReleaseHit);
+  return objects(body?.releases).map(toReleaseHit);
 }
 
 /**

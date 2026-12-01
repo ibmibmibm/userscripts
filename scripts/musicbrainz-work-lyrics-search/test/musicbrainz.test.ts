@@ -38,6 +38,11 @@ describe("peopleFromWork", () => {
     expect(peopleFromWork(json)).toEqual({ lyricist: "A / B", composer: "B" });
     expect(peopleFromWork({})).toEqual({ lyricist: "", composer: "" });
   });
+
+  it("skips a null or non-object relation", () => {
+    const json = { relations: [null, "x", { type: "lyricist", artist: { name: "A" } }, { type: "composer", artist: null }] };
+    expect(peopleFromWork(json)).toEqual({ lyricist: "A", composer: "" });
+  });
 });
 
 describe("artistFromRecordings", () => {
@@ -52,6 +57,10 @@ describe("artistFromRecordings", () => {
     };
     expect(artistFromRecordings(json)).toBe("A feat. B / C");
     expect(artistFromRecordings({})).toBe("");
+  });
+
+  it("skips credit members that are not objects", () => {
+    expect(artistFromRecordings({ recordings: [{ "artist-credit": [null, { name: "C", joinphrase: "" }] }] })).toBe("C");
   });
 
   it("skips rows that are not objects", () => {
@@ -199,6 +208,12 @@ describe("lookupWorkPeople", () => {
       artistError: "MusicBrainz responded with HTTP 503",
       artistPages: 0,
     });
+  });
+
+  it("still finds the people when the work response has a null relation", async () => {
+    const fake = async (url: string) =>
+      url.includes("/work/") ? { title: "T", relations: [null, { type: "lyricist", artist: { name: "A" } }] } : mbJson("mb-recordings-by-work");
+    await expect(lookupWorkPeople(MBID, fake)).resolves.toEqual({ artist: "結城アイラ", lyricist: "A", composer: "" });
   });
 
   it("fails when the work request fails", async () => {

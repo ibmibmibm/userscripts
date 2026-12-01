@@ -17,12 +17,18 @@
   function arr(v) {
     return Array.isArray(v) ? v : [];
   }
+  function isJson(v) {
+    return typeof v === "object" && v !== null && !Array.isArray(v);
+  }
+  function objects(v) {
+    return arr(v).filter(isJson);
+  }
   function luceneQuote(s) {
     return '"' + s.replace(/(["\\])/g, "\\$1") + '"';
   }
   function artistCreditPhrase(credit) {
     const s = (v) => typeof v === "string" ? v : "";
-    return arr(credit).map((c) => s(c.name) + s(c.joinphrase)).join("");
+    return objects(credit).map((c) => s(c.name) + s(c.joinphrase)).join("");
   }
 
   // lib/timeout-signal.ts
@@ -167,12 +173,16 @@
   function toReleaseHit(json) {
     const j = json ?? {};
     const artist = artistCreditPhrase(j["artist-credit"]);
-    const catalogNumbers = arr(j["label-info"]).map((li) => str(li["catalog-number"])).filter((c) => c !== null);
-    const media = arr(j.media).map((m, i) => ({
-      position: typeof m.position === "number" ? m.position : i + 1,
-      format: str(m.format),
-      trackCount: typeof m["track-count"] === "number" ? m["track-count"] : 0
-    }));
+    const catalogNumbers = objects(j["label-info"]).map((li) => str(li["catalog-number"])).filter((c) => c !== null);
+    const media = arr(j.media).flatMap(
+      (m, i) => isJson(m) ? [
+        {
+          position: typeof m.position === "number" ? m.position : i + 1,
+          format: str(m.format),
+          trackCount: typeof m["track-count"] === "number" ? m["track-count"] : 0
+        }
+      ] : []
+    );
     return {
       mbid: str(j.id) ?? "",
       title: str(j.title) ?? "",
@@ -187,7 +197,7 @@
   async function runQuery(query, fetchFn, schedule, signal) {
     const url = `${WS}?fmt=json&limit=25&query=${encodeURIComponent(query)}`;
     const body = await mbGetJson(url, { queue: schedule, fetchFn, signal });
-    return arr(body.releases).map(toReleaseHit);
+    return objects(body?.releases).map(toReleaseHit);
   }
   async function searchReleases(release, fetchFn = fetch, schedule = mbQueue, signal) {
     for (const query of buildQueries(release)) {

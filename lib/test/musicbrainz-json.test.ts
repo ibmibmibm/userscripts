@@ -1,4 +1,4 @@
-import { arr, artistCreditPhrase, luceneQuote, MBID_PATTERN } from "../musicbrainz-json";
+import { arr, artistCreditPhrase, isJson, luceneQuote, MBID_PATTERN, objects, strings } from "../musicbrainz-json";
 
 describe("luceneQuote", () => {
   it("quotes the text", () => {
@@ -19,6 +19,38 @@ describe("arr", () => {
     expect(arr(a)).toBe(a);
     expect(arr(undefined)).toEqual([]);
     expect(arr({ length: 1 })).toEqual([]);
+  });
+
+  it("keeps every member, null included", () => {
+    expect(arr([1, null, "a"])).toEqual([1, null, "a"]);
+  });
+});
+
+describe("isJson", () => {
+  it("accepts a non-null object that is not an array", () => {
+    expect(isJson({})).toBe(true);
+    expect(isJson(null)).toBe(false);
+    expect(isJson([])).toBe(false);
+    expect(isJson("a")).toBe(false);
+    expect(isJson(1)).toBe(false);
+    expect(isJson(undefined)).toBe(false);
+  });
+});
+
+describe("objects", () => {
+  it("keeps only the object members of an array", () => {
+    const a = { x: 1 };
+    const b = { y: 2 };
+    expect(objects([a, null, "s", 1, [], undefined, b])).toEqual([a, b]);
+    expect(objects(undefined)).toEqual([]);
+    expect(objects({ x: 1 })).toEqual([]);
+  });
+});
+
+describe("strings", () => {
+  it("keeps only the string members of an array", () => {
+    expect(strings(["a", null, 1, {}, "", "b"])).toEqual(["a", "", "b"]);
+    expect(strings(null)).toEqual([]);
   });
 });
 
@@ -57,6 +89,10 @@ describe("artistCreditPhrase", () => {
 
   it("reads a missing or non-string name or join phrase as empty", () => {
     expect(artistCreditPhrase([{ joinphrase: 1 }, { name: null }, { name: "C" }])).toBe("C");
+  });
+
+  it("skips a credit member that is not an object", () => {
+    expect(artistCreditPhrase([null, { name: "A", joinphrase: " & " }, "x", { name: "B" }])).toBe("A & B");
   });
 
   it("gives an empty string for no credit", () => {

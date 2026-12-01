@@ -1,4 +1,4 @@
-import { arr, luceneQuote, MBID_PATTERN, type Json } from "../../../lib/musicbrainz-json";
+import { isJson, luceneQuote, MBID_PATTERN, objects, strings, type Json } from "../../../lib/musicbrainz-json";
 import { createRequestQueue, type RequestQueue } from "../../../lib/musicbrainz-queue";
 import { mbGetJson } from "../../../lib/musicbrainz-request";
 import type { MbRelation, MbWork, WorkHit } from "./types";
@@ -54,30 +54,30 @@ export function titleQuery(title: string): string {
 
 export function toWorkHit(json: unknown): WorkHit {
   const j = (json ?? {}) as Json;
-  const writers = arr(j.relations)
-    .filter((r) => r.artist)
+  const writers = objects(j.relations)
+    .filter((r) => isJson(r.artist))
     .map((r) => `${str((r.artist as Json).name) ?? ""} (${str(r.type) ?? ""})`)
     .join(", ");
   return {
     mbid: str(j.id) ?? "",
     title: str(j.title) ?? "",
     type: str(j.type),
-    iswcs: arr(j.iswcs).map(String),
+    iswcs: strings(j.iswcs),
     disambiguation: str(j.disambiguation),
     writers,
   };
 }
 
 function toRelation(r: Json): MbRelation | null {
-  const target = (r.artist ?? r.label) as Json | undefined;
-  if (!target) return null;
+  const target = r.artist ?? r.label;
+  if (!isJson(target)) return null;
   return {
     linkTypeId: str(r["type-id"]) ?? "",
     targetType: r.artist ? "artist" : "label",
     name: str(target.name) ?? "",
     sortName: str(target["sort-name"]) ?? "",
-    attributes: arr(r.attributes).map(String),
-    attributeIds: Object.values((r["attribute-ids"] ?? {}) as Json).map(String),
+    attributes: strings(r.attributes),
+    attributeIds: isJson(r["attribute-ids"]) ? strings(Object.values(r["attribute-ids"])) : [],
   };
 }
 
@@ -87,10 +87,10 @@ export function toMbWork(json: unknown): MbWork {
     mbid: str(j.id) ?? "",
     title: str(j.title) ?? "",
     type: str(j.type),
-    languages: arr(j.languages).map(String),
-    iswcs: arr(j.iswcs).map(String),
-    attributes: arr(j.attributes).map((a) => ({ type: str(a.type) ?? "", value: str(a.value) ?? "" })),
-    relations: arr(j.relations)
+    languages: strings(j.languages),
+    iswcs: strings(j.iswcs),
+    attributes: objects(j.attributes).map((a) => ({ type: str(a.type) ?? "", value: str(a.value) ?? "" })),
+    relations: objects(j.relations)
       .map(toRelation)
       .filter((r): r is MbRelation => r !== null),
   };
@@ -98,7 +98,7 @@ export function toMbWork(json: unknown): MbWork {
 
 async function search(query: string, opts: MbOptions): Promise<WorkHit[]> {
   const body = (await request(`work/?fmt=json&limit=25&query=${encodeURIComponent(query)}`, opts)) as Json;
-  return arr(body.works).map(toWorkHit);
+  return objects(body?.works).map(toWorkHit);
 }
 
 export async function searchByIswc(iswc: string, opts: MbOptions = {}): Promise<WorkHit[]> {

@@ -1,4 +1,4 @@
-import { arr, artistCreditPhrase, MBID_PATTERN, type Json } from "../../../lib/musicbrainz-json";
+import { arr, artistCreditPhrase, isJson, MBID_PATTERN, objects, type Json } from "../../../lib/musicbrainz-json";
 import type { RequestQueue } from "../../../lib/musicbrainz-queue";
 import { mbGetJson } from "../../../lib/musicbrainz-request";
 import type { WorkCredits, WorkPeople } from "./types";
@@ -48,8 +48,8 @@ const joinNames = (set: Set<string>): string => Array.from(set).join(" / ");
 
 /** Names of related artists with link type "lyricist" and "composer", joined with " / ". */
 export function peopleFromWork(json: unknown): { lyricist: string; composer: string } {
-  const rels = arr((json as Json)?.relations);
-  const names = (type: string) => joinNames(addNames(new Set(), rels.filter((r) => str(r.type) === type && r.artist).map((r) => str((r.artist as Json).name))));
+  const rels = objects((json as Json)?.relations);
+  const names = (type: string) => joinNames(addNames(new Set(), rels.filter((r) => str(r.type) === type && isJson(r.artist)).map((r) => str((r.artist as Json).name))));
   return { lyricist: names("lyricist"), composer: names("composer") };
 }
 
@@ -60,7 +60,7 @@ export function artistFromRecordings(json: unknown): string {
 
 /** The artist credit of each recording row as one phrase; a row that is not an object gives none. */
 function creditPhrases(rows: unknown[]): string[] {
-  return rows.filter((rec): rec is Json => typeof rec === "object" && rec !== null).map((rec) => artistCreditPhrase(rec["artist-credit"]));
+  return rows.filter(isJson).map((rec) => artistCreditPhrase(rec["artist-credit"]));
 }
 
 /** Recordings per page, the most the web service gives. */

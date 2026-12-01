@@ -51,6 +51,12 @@ describe("toWorkHit", () => {
     expect(hit.writers).toContain("米津玄師 (composer)");
     expect(hit.writers).toContain("米津玄師 (lyricist)");
   });
+
+  it("skips null and other non-object relations and non-string ISWCs", () => {
+    const hit = toWorkHit({ id: "x", title: "T", relations: [null, "r", { type: "composer", artist: { name: "A" } }], iswcs: [null, "T-1", 2] });
+    expect(hit.writers).toBe("A (composer)");
+    expect(hit.iswcs).toEqual(["T-1"]);
+  });
 });
 
 describe("toMbWork", () => {
@@ -79,6 +85,30 @@ describe("toMbWork", () => {
         },
       ],
     });
+    expect(w.relations[0].attributes).toEqual(["additional"]);
+    expect(w.relations[0].attributeIds).toEqual(["0a5341f8-3b1d-4f99-a0c6-26b7f4e42c7f"]);
+  });
+
+  it("skips null members of the work arrays", () => {
+    const w = toMbWork({
+      id: "x",
+      languages: [null, "jpn"],
+      iswcs: [null, "T-1"],
+      attributes: [null, { type: "JASRAC ID", value: "1" }],
+      relations: [
+        null,
+        {
+          "type-id": LINK.lyricist,
+          attributes: [null, "additional"],
+          "attribute-ids": { additional: "0a5341f8-3b1d-4f99-a0c6-26b7f4e42c7f", bad: null },
+          artist: { name: "A", "sort-name": "A" },
+        },
+      ],
+    });
+    expect(w.languages).toEqual(["jpn"]);
+    expect(w.iswcs).toEqual(["T-1"]);
+    expect(w.attributes).toEqual([{ type: "JASRAC ID", value: "1" }]);
+    expect(w.relations.length).toBe(1);
     expect(w.relations[0].attributes).toEqual(["additional"]);
     expect(w.relations[0].attributeIds).toEqual(["0a5341f8-3b1d-4f99-a0c6-26b7f4e42c7f"]);
   });
@@ -112,6 +142,12 @@ describe("searchByIswc", () => {
 });
 
 describe("searchByTitle", () => {
+  it("skips a null work in the search result", async () => {
+    const { fetchFn } = fakeFetch([{ status: 200, body: { works: [null, { id: LEMON, title: "Lemon" }] } }]);
+    const hits = await searchByTitle("Lemon", { fetchFn, sleep: noSleep, queue: noWait });
+    expect(hits.map((h) => h.mbid)).toEqual([LEMON]);
+  });
+
   it("requests the quoted title", async () => {
     const { fetchFn, calls } = fakeFetch([{ status: 200, body: mbJson("mb-work-search-title") }]);
     const hits = await searchByTitle("Lemon", { fetchFn, sleep: noSleep, queue: noWait });

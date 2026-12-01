@@ -223,10 +223,16 @@
   function arr(v) {
     return Array.isArray(v) ? v : [];
   }
+  function isJson(v) {
+    return typeof v === "object" && v !== null && !Array.isArray(v);
+  }
+  function objects(v) {
+    return arr(v).filter(isJson);
+  }
   var MBID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
   function artistCreditPhrase(credit) {
     const s = (v) => typeof v === "string" ? v : "";
-    return arr(credit).map((c) => s(c.name) + s(c.joinphrase)).join("");
+    return objects(credit).map((c) => s(c.name) + s(c.joinphrase)).join("");
   }
 
   // lib/musicbrainz-request.ts
@@ -312,12 +318,12 @@
   }
   var joinNames = (set) => Array.from(set).join(" / ");
   function peopleFromWork(json) {
-    const rels = arr(json?.relations);
-    const names = (type) => joinNames(addNames(/* @__PURE__ */ new Set(), rels.filter((r) => str(r.type) === type && r.artist).map((r) => str(r.artist.name))));
+    const rels = objects(json?.relations);
+    const names = (type) => joinNames(addNames(/* @__PURE__ */ new Set(), rels.filter((r) => str(r.type) === type && isJson(r.artist)).map((r) => str(r.artist.name))));
     return { lyricist: names("lyricist"), composer: names("composer") };
   }
   function creditPhrases(rows) {
-    return rows.filter((rec) => typeof rec === "object" && rec !== null).map((rec) => artistCreditPhrase(rec["artist-credit"]));
+    return rows.filter(isJson).map((rec) => artistCreditPhrase(rec["artist-credit"]));
   }
   var RECORDINGS_PAGE_SIZE = 100;
   var MAX_RECORDING_PAGES = 5;

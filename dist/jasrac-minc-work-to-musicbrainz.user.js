@@ -17,6 +17,15 @@
   function arr(v) {
     return Array.isArray(v) ? v : [];
   }
+  function isJson(v) {
+    return typeof v === "object" && v !== null && !Array.isArray(v);
+  }
+  function objects(v) {
+    return arr(v).filter(isJson);
+  }
+  function strings(v) {
+    return arr(v).filter((s) => typeof s === "string");
+  }
   function luceneQuote(s) {
     return '"' + s.replace(/(["\\])/g, "\\$1") + '"';
   }
@@ -177,26 +186,26 @@
   }
   function toWorkHit(json) {
     const j = json ?? {};
-    const writers = arr(j.relations).filter((r) => r.artist).map((r) => `${str(r.artist.name) ?? ""} (${str(r.type) ?? ""})`).join(", ");
+    const writers = objects(j.relations).filter((r) => isJson(r.artist)).map((r) => `${str(r.artist.name) ?? ""} (${str(r.type) ?? ""})`).join(", ");
     return {
       mbid: str(j.id) ?? "",
       title: str(j.title) ?? "",
       type: str(j.type),
-      iswcs: arr(j.iswcs).map(String),
+      iswcs: strings(j.iswcs),
       disambiguation: str(j.disambiguation),
       writers
     };
   }
   function toRelation(r) {
     const target = r.artist ?? r.label;
-    if (!target) return null;
+    if (!isJson(target)) return null;
     return {
       linkTypeId: str(r["type-id"]) ?? "",
       targetType: r.artist ? "artist" : "label",
       name: str(target.name) ?? "",
       sortName: str(target["sort-name"]) ?? "",
-      attributes: arr(r.attributes).map(String),
-      attributeIds: Object.values(r["attribute-ids"] ?? {}).map(String)
+      attributes: strings(r.attributes),
+      attributeIds: isJson(r["attribute-ids"]) ? strings(Object.values(r["attribute-ids"])) : []
     };
   }
   function toMbWork(json) {
@@ -205,15 +214,15 @@
       mbid: str(j.id) ?? "",
       title: str(j.title) ?? "",
       type: str(j.type),
-      languages: arr(j.languages).map(String),
-      iswcs: arr(j.iswcs).map(String),
-      attributes: arr(j.attributes).map((a) => ({ type: str(a.type) ?? "", value: str(a.value) ?? "" })),
-      relations: arr(j.relations).map(toRelation).filter((r) => r !== null)
+      languages: strings(j.languages),
+      iswcs: strings(j.iswcs),
+      attributes: objects(j.attributes).map((a) => ({ type: str(a.type) ?? "", value: str(a.value) ?? "" })),
+      relations: objects(j.relations).map(toRelation).filter((r) => r !== null)
     };
   }
   async function search(query, opts) {
     const body = await request(`work/?fmt=json&limit=25&query=${encodeURIComponent(query)}`, opts);
-    return arr(body.works).map(toWorkHit);
+    return objects(body?.works).map(toWorkHit);
   }
   async function searchByIswc(iswc, opts = {}) {
     const hits = await search(iswcQuery(iswc), opts);

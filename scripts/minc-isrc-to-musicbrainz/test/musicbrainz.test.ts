@@ -68,6 +68,19 @@ describe("toReleaseHit", () => {
     const hit = toReleaseHit({ id: "x", title: "T" });
     expect(hit).toEqual({ mbid: "x", title: "T", artist: "", date: null, country: null, catalogNumbers: [], barcode: null, media: [] });
   });
+
+  it("skips null members of the release arrays", () => {
+    const hit = toReleaseHit({
+      id: "x",
+      title: "T",
+      "artist-credit": [null, { name: "A" }],
+      "label-info": [null, { "catalog-number": "C-1" }],
+      media: [null, { format: "CD", "track-count": 3 }],
+    });
+    expect(hit.artist).toBe("A");
+    expect(hit.catalogNumbers).toEqual(["C-1"]);
+    expect(hit.media).toEqual([{ position: 2, format: "CD", trackCount: 3 }]);
+  });
 });
 
 describe("searchReleases", () => {
@@ -93,6 +106,13 @@ describe("searchReleases", () => {
     const f = fakeFetch({ "barcode:4988061868516": { releases: [] }, 'catno:"TFCC-86851"': mb("catno-multi") });
     const hits = await searchReleases(r, f, unspaced);
     expect(hits).toHaveLength(2);
+  });
+
+  it("skips a null release in the search result", async () => {
+    const r = parseProductModal(loadFixture("single-cd"))!;
+    const f = fakeFetch({ "barcode:4988021823012": { releases: [null, { id: "x", title: "T", barcode: "4988021823012" }] } });
+    const hits = await searchReleases(r, f, unspaced);
+    expect(hits.map((h) => h.mbid)).toEqual(["x"]);
   });
 
   it("rejects on HTTP error", async () => {
