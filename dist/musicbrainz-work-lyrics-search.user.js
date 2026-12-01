@@ -190,6 +190,11 @@
   function arr(v) {
     return Array.isArray(v) ? v : [];
   }
+  var MBID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+  function artistCreditPhrase(credit) {
+    const s = (v) => typeof v === "string" ? v : "";
+    return arr(credit).map((c) => s(c.name) + s(c.joinphrase)).join("");
+  }
 
   // lib/musicbrainz-request.ts
   var TIMEOUT_MS = 15e3;
@@ -251,8 +256,7 @@
 
   // scripts/musicbrainz-work-lyrics-search/src/musicbrainz.ts
   var WS = "https://musicbrainz.org/ws/2/";
-  var UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-  var EDIT_PATH = new RegExp(`^/work/(${UUID})/edit$`, "i");
+  var EDIT_PATH = new RegExp(`^/work/(${MBID_PATTERN})/edit$`, "i");
   function str(v) {
     return typeof v === "string" ? v : "";
   }
@@ -280,7 +284,7 @@
     return { lyricist: names("lyricist"), composer: names("composer") };
   }
   function creditPhrase(rec) {
-    return arr(rec["artist-credit"]).map((c) => str(c.name) + str(c.joinphrase)).join("");
+    return artistCreditPhrase(rec["artist-credit"]);
   }
   var RECORDINGS_PAGE_SIZE = 100;
   var MAX_RECORDING_PAGES = 5;

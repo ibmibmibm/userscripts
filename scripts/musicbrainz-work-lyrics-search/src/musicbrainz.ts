@@ -1,11 +1,10 @@
-import { arr, type Json } from "../../../lib/musicbrainz-json";
+import { arr, artistCreditPhrase, MBID_PATTERN, type Json } from "../../../lib/musicbrainz-json";
 import type { RequestQueue } from "../../../lib/musicbrainz-queue";
 import { mbGetJson } from "../../../lib/musicbrainz-request";
 import type { WorkCredits, WorkPeople } from "./types";
 
 const WS = "https://musicbrainz.org/ws/2/";
-const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const EDIT_PATH = new RegExp(`^/work/(${UUID})/edit$`, "i");
+const EDIT_PATH = new RegExp(`^/work/(${MBID_PATTERN})/edit$`, "i");
 
 function str(v: unknown): string {
   return typeof v === "string" ? v : "";
@@ -61,7 +60,7 @@ export function artistFromRecordings(json: unknown): string {
 
 /** The artist credit of one recording as one phrase: names with their join phrases. */
 function creditPhrase(rec: Json): string {
-  return arr(rec["artist-credit"]).map((c) => str(c.name) + str(c.joinphrase)).join("");
+  return artistCreditPhrase(rec["artist-credit"]);
 }
 
 /** Recordings per page, the most the web service gives. */

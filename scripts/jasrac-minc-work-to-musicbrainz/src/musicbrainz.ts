@@ -1,10 +1,9 @@
-import { arr, luceneQuote, type Json } from "../../../lib/musicbrainz-json";
+import { arr, luceneQuote, MBID_PATTERN, type Json } from "../../../lib/musicbrainz-json";
 import { createRequestQueue, type RequestQueue } from "../../../lib/musicbrainz-queue";
 import { mbGetJson } from "../../../lib/musicbrainz-request";
 import type { MbRelation, MbWork, WorkHit } from "./types";
 
 const WS = "https://musicbrainz.org/ws/2/";
-const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 
 export class MbNotFound extends Error {
   constructor() {
@@ -121,7 +120,7 @@ export async function lookupWork(mbid: string, opts: MbOptions = {}): Promise<Mb
  */
 export function parseWorkRef(text: string): string | null {
   const t = text.trim();
-  if (new RegExp(`^${UUID}$`, "i").test(t)) return t.toLowerCase();
+  if (new RegExp(`^${MBID_PATTERN}$`, "i").test(t)) return t.toLowerCase();
   let url: URL;
   try {
     url = new URL(t);
@@ -131,6 +130,6 @@ export function parseWorkRef(text: string): string | null {
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
   const host = url.hostname.toLowerCase();
   if (host !== "musicbrainz.org" && !host.endsWith(".musicbrainz.org")) return null;
-  const m = new RegExp(`^/work/(${UUID})(?:/|$)`, "i").exec(url.pathname);
+  const m = new RegExp(`^/work/(${MBID_PATTERN})(?:/|$)`, "i").exec(url.pathname);
   return m ? m[1].toLowerCase() : null;
 }

@@ -20,6 +20,10 @@
   function luceneQuote(s) {
     return '"' + s.replace(/(["\\])/g, "\\$1") + '"';
   }
+  function artistCreditPhrase(credit) {
+    const s = (v) => typeof v === "string" ? v : "";
+    return arr(credit).map((c) => s(c.name) + s(c.joinphrase)).join("");
+  }
 
   // lib/timeout-signal.ts
   function timeoutSignal(ms, signal) {
@@ -162,7 +166,7 @@
   }
   function toReleaseHit(json) {
     const j = json ?? {};
-    const artist = arr(j["artist-credit"]).map((c) => `${str(c.name) ?? ""}${str(c.joinphrase) ?? ""}`).join("");
+    const artist = artistCreditPhrase(j["artist-credit"]);
     const catalogNumbers = arr(j["label-info"]).map((li) => str(li["catalog-number"])).filter((c) => c !== null);
     const media = arr(j.media).map((m, i) => ({
       position: typeof m.position === "number" ? m.position : i + 1,

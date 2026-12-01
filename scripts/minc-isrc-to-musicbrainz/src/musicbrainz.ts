@@ -1,4 +1,4 @@
-import { arr, luceneQuote, type Json } from "../../../lib/musicbrainz-json";
+import { arr, artistCreditPhrase, luceneQuote, type Json } from "../../../lib/musicbrainz-json";
 import { createRequestQueue, type RequestQueue } from "../../../lib/musicbrainz-queue";
 import { mbGetJson } from "../../../lib/musicbrainz-request";
 import { throwIfAborted } from "../../../lib/timeout-signal";
@@ -27,9 +27,7 @@ function str(v: unknown): string | null {
 
 export function toReleaseHit(json: unknown): MbReleaseHit {
   const j = (json ?? {}) as Json;
-  const artist = arr(j["artist-credit"])
-    .map((c) => `${str(c.name) ?? ""}${str(c.joinphrase) ?? ""}`)
-    .join("");
+  const artist = artistCreditPhrase(j["artist-credit"]);
   const catalogNumbers = arr(j["label-info"])
     .map((li) => str(li["catalog-number"]))
     .filter((c): c is string => c !== null);

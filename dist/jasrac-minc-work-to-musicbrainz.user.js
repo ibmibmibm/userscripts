@@ -20,6 +20,7 @@
   function luceneQuote(s) {
     return '"' + s.replace(/(["\\])/g, "\\$1") + '"';
   }
+  var MBID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 
   // lib/timeout-signal.ts
   function timeoutSignal(ms, signal) {
@@ -146,7 +147,6 @@
 
   // scripts/jasrac-minc-work-to-musicbrainz/src/musicbrainz.ts
   var WS = "https://musicbrainz.org/ws/2/";
-  var UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
   var MbNotFound = class extends Error {
     constructor() {
       super("Work not found");
@@ -227,7 +227,7 @@
   }
   function parseWorkRef(text) {
     const t = text.trim();
-    if (new RegExp(`^${UUID}$`, "i").test(t)) return t.toLowerCase();
+    if (new RegExp(`^${MBID_PATTERN}$`, "i").test(t)) return t.toLowerCase();
     let url;
     try {
       url = new URL(t);
@@ -237,7 +237,7 @@
     if (url.protocol !== "https:" && url.protocol !== "http:") return null;
     const host = url.hostname.toLowerCase();
     if (host !== "musicbrainz.org" && !host.endsWith(".musicbrainz.org")) return null;
-    const m = new RegExp(`^/work/(${UUID})(?:/|$)`, "i").exec(url.pathname);
+    const m = new RegExp(`^/work/(${MBID_PATTERN})(?:/|$)`, "i").exec(url.pathname);
     return m ? m[1].toLowerCase() : null;
   }
 
