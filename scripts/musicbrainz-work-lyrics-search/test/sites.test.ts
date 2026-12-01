@@ -5,7 +5,8 @@ import { joysound } from "../src/sites/joysound";
 import { kashinavi } from "../src/sites/kashinavi";
 import { petitlyrics } from "../src/sites/petitlyrics";
 import { utaNet } from "../src/sites/uta-net";
-import { utaten } from "../src/sites/utaten";
+import { stripTieIn, utaten } from "../src/sites/utaten";
+import { rankRows } from "../src/rank";
 import type { Query } from "../src/types";
 import { siteDocument } from "./helpers";
 
@@ -45,9 +46,27 @@ describe("utaten", () => {
     const rows = utaten.parse(siteDocument("utaten-search", "https://utaten.com/search?title=Lemon"), utaten.origin);
     expect(rows.length).toBe(5);
     expect(rows[0]).toEqual({ url: "https://utaten.com/lyric/sz26060401/", title: "LEMONADE", artist: "aespa", lyricist: "", composer: "" });
-    expect(rows[1]).toEqual({ url: "https://utaten.com/lyric/sa18020902/", title: "Lemon(ドラマ 「アンナチュラル」 主題歌)", artist: "米津玄師", lyricist: "米津玄師", composer: "米津玄師" });
+    expect(rows[1]).toEqual({ url: "https://utaten.com/lyric/sa18020902/", title: "Lemon(ドラマ 「アンナチュラル」 主題歌)", matchTitle: "Lemon", artist: "米津玄師", lyricist: "米津玄師", composer: "米津玄師" });
     expect(rows[4].lyricist).toBe("KENZIE");
     expect(rows[4].composer).toBe("Rouno / no2zcat / Andrew Choi / KENZIE / JSONG");
+    expect(rows[4].title).toBe("Lemon Tang (Japanese Ver.)");
+    expect(rows[4].matchTitle).toBeUndefined();
+  });
+
+  it("ranks the tie-in titled Lemon above LEMONADE on a title-only search", () => {
+    const rows = utaten.parse(siteDocument("utaten-search", "https://utaten.com/search?title=Lemon"), utaten.origin);
+    const ranked = rankRows(titleOnly, rows);
+    expect(ranked[0].row.url).toBe("https://utaten.com/lyric/sa18020902/");
+    expect(ranked[0].matched).toEqual(["title"]);
+    expect(ranked.filter((s) => s.score > 0).length).toBe(1);
+  });
+
+  it("strips tie-in notes but keeps notes that tell versions apart", () => {
+    expect(stripTieIn("Lemon(ドラマ 「アンナチュラル」 主題歌)")).toBe("Lemon");
+    expect(stripTieIn("Song (映画「X」挿入歌)（TBS系「Y」エンディングテーマ）")).toBe("Song");
+    expect(stripTieIn("Lemon Tang (Japanese Ver.)")).toBe("Lemon Tang (Japanese Ver.)");
+    expect(stripTieIn("Song (Live)")).toBe("Song (Live)");
+    expect(stripTieIn("(主題歌)")).toBe("(主題歌)");
   });
 });
 

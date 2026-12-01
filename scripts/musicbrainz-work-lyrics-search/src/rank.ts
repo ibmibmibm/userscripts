@@ -24,7 +24,7 @@ function fieldMatches(field: Field, query: PreparedQuery, value: string): boolea
 }
 
 function scorePrepared(query: PreparedQuery, row: Row): ScoredRow {
-  const matched = FIELDS.filter((f) => fieldMatches(f, query, row[f]));
+  const matched = FIELDS.filter((f) => fieldMatches(f, query, f === "title" ? (row.matchTitle ?? row.title) : row[f]));
   return { row, score: matched.length, matched };
 }
 

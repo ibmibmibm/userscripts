@@ -663,6 +663,12 @@
     const p = Array.from(cell.querySelectorAll("p")).find((x) => text(x).startsWith(label));
     return p ? Array.from(p.querySelectorAll(".songWriters a")).map(text).filter(Boolean).join(" / ") : "";
   }
+  var TIE_IN = /\s*[(（][^()（）]*(?:主題歌|挿入歌|テーマ|オープニング|エンディング|イメージソング|CMソング|CM曲|タイアップ|応援ソング)[^()（）]*[)）]\s*$/;
+  function stripTieIn(title) {
+    let out = title;
+    for (let next = out.replace(TIE_IN, ""); next !== out && next; next = out.replace(TIE_IN, "")) out = next;
+    return out;
+  }
   var utaten = {
     id: "utaten",
     name: "UtaTen",
@@ -678,10 +684,13 @@
         const url = abs(origin, link.getAttribute("href"));
         if (!url) continue;
         const writersCell = tr.querySelector(".searchResult__lyricist");
+        const title = text(link);
+        const matchTitle = stripTieIn(title);
         rows.push(
           row({
             url,
-            title: text(link),
+            title,
+            ...matchTitle !== title ? { matchTitle } : {},
             artist: text(tr.querySelector(".searchResult__artist > p a")),
             lyricist: writers(writersCell, "作詞"),
             composer: writers(writersCell, "作曲")
@@ -764,7 +773,7 @@
     return preparedNamesOverlap(query.names[field], value);
   }
   function scorePrepared(query, row2) {
-    const matched = FIELDS.filter((f) => fieldMatches(f, query, row2[f]));
+    const matched = FIELDS.filter((f) => fieldMatches(f, query, f === "title" ? row2.matchTitle ?? row2.title : row2[f]));
     return { row: row2, score: matched.length, matched };
   }
   function rankRows(query, rows) {

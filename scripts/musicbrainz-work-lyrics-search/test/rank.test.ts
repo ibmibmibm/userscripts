@@ -23,6 +23,13 @@ describe("scoreRow", () => {
   });
 });
 
+describe("matchTitle", () => {
+  it("compares the title with matchTitle when a row has one", () => {
+    const s = scoreRow({ ...q, artist: "", lyricist: "", composer: "" }, row({ title: "Lemon(ドラマ 主題歌)", matchTitle: "Lemon" }));
+    expect(s.matched).toEqual(["title"]);
+  });
+});
+
 describe("rankRows", () => {
   it("sorts by score, then keeps the site order", () => {
     const rows = [

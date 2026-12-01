@@ -16,6 +16,8 @@ export interface Row {
   artist: string;
   lyricist: string;
   composer: string;
+  /** The title to compare with the query, when the site adds text to the shown title, like a tie-in note. */
+  matchTitle?: string;
 }
 
 export interface Site {
