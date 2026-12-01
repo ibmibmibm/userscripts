@@ -323,6 +323,42 @@ describe("TimedTranslation", () => {
     expect(heights).toBe(0);
   });
 
+  /** Put a new main video at this time into the player. */
+  const addVideo = (doc: Document, player: HTMLElement, time: number) => {
+    const fresh = doc.createElement("video");
+    fresh.className = "html5-main-video";
+    Object.defineProperty(fresh, "currentTime", { value: time, writable: true });
+    player.append(fresh);
+    return fresh;
+  };
+
+  it("stops reading the clock of a video that moved out of the player", async () => {
+    const { doc, player, video, report, answers, shown } = setup();
+    report(REQUEST);
+    answers[0]();
+    await settle();
+    expect(shown()).toBe(`zh-TW:${SENTENCE}`);
+    doc.body.append(video);
+    expect(shown()).toBeNull();
+    const fresh = addVideo(doc, player, 1);
+    expect(shown()).toBeNull();
+    fresh.currentTime = 5;
+    expect(shown()).toBe(`zh-TW:${SENTENCE}`);
+  });
+
+  it("reads the new main video after the old one loses its main-video class", async () => {
+    const { doc, player, video, report, answers, shown } = setup();
+    report(REQUEST);
+    answers[0]();
+    await settle();
+    expect(shown()).toBe(`zh-TW:${SENTENCE}`);
+    video.classList.remove("html5-main-video");
+    const fresh = addVideo(doc, player, 1);
+    expect(shown()).toBeNull();
+    fresh.currentTime = 5;
+    expect(shown()).toBe(`zh-TW:${SENTENCE}`);
+  });
+
   it("ignores the timing entry of its own track request after the player switches tracks", async () => {
     const { report, answers, fetched, active, shown } = setup();
     report(REQUEST);

@@ -18,6 +18,8 @@ const CAPTION_WAIT_MS = 3000;
 export const CACHE_ENTRIES = 20;
 /** The script remembers at most this many of its own track requests whose timing entry has not arrived. */
 const OWN_REQUEST_LIMIT = 50;
+/** The player's main video, whose clock the box follows. */
+const MAIN_VIDEO = "video.html5-main-video";
 
 interface Track {
   key: string;
@@ -280,7 +282,11 @@ export class TimedTranslation {
     overlay.setFont(this.settings.fontFamily, this.settings.fontScale);
     const track = this.track;
     const usable = this.settings.enabled && track !== null && track.sentences.length > 0 && !player.classList.contains("ad-showing");
-    if (usable && !this.video?.isConnected) this.video = player.querySelector<HTMLVideoElement>("video.html5-main-video");
+    // The player can move its video out or give the main-video class to another one; look it up again then.
+    const saved = this.video;
+    if (usable && !(saved && player.contains(saved) && saved.matches(MAIN_VIDEO))) {
+      this.video = player.querySelector<HTMLVideoElement>(MAIN_VIDEO);
+    }
     const video = this.video;
     if (!usable || !track || !video) {
       overlay.show(null, "");

@@ -718,6 +718,7 @@
   var CAPTION_WAIT_MS = 3e3;
   var CACHE_ENTRIES = 20;
   var OWN_REQUEST_LIMIT = 50;
+  var MAIN_VIDEO = "video.html5-main-video";
   var TimedTranslation = class {
     constructor(doc, settings, translator, save) {
       this.doc = doc;
@@ -947,7 +948,10 @@
       overlay.setFont(this.settings.fontFamily, this.settings.fontScale);
       const track = this.track;
       const usable = this.settings.enabled && track !== null && track.sentences.length > 0 && !player.classList.contains("ad-showing");
-      if (usable && !this.video?.isConnected) this.video = player.querySelector("video.html5-main-video");
+      const saved = this.video;
+      if (usable && !(saved && player.contains(saved) && saved.matches(MAIN_VIDEO))) {
+        this.video = player.querySelector(MAIN_VIDEO);
+      }
       const video = this.video;
       if (!usable || !track || !video) {
         overlay.show(null, "");
