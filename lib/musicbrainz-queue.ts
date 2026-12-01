@@ -26,8 +26,11 @@ const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
  * the previous task actually started. A timer can wake early or late, so the wait is measured again
  * after each sleep instead of trusting a planned start time. The next turn does not wait for a task
  * to finish, and a task that fails does not block the queue. Make one per script instance and send
- * every web service request through it. It cannot see the requests of other tabs or programs, so it
- * cannot hold the per-IP limit across them.
+ * every web service request through it.
+ *
+ * The queue spaces the requests of one script instance only. It cannot see the requests of other
+ * tabs, other scripts or other programs, so together they can still go over the per-IP limit and get
+ * HTTP 503. mbGetJson adds a random jitter to its 503 retry wait so that such tabs do not retry together.
  */
 export function createRequestQueue(opts: RequestQueueOptions = {}): RequestQueue {
   const gap = opts.gap ?? MB_REQUEST_GAP_MS;

@@ -46,6 +46,32 @@ describe("mbGetJson", () => {
     expect(sleep.mock.calls).toEqual([[1234], [1234]]);
   });
 
+  it("adds up to one second of random jitter to each 503 retry wait", async () => {
+    const f = fakeFetch([503, 503, 503, 200]);
+    const sleep = vi.fn(async (_ms: number) => {});
+    const rolls = [0, 0.5, 0.999];
+    const random = () => rolls.shift()!;
+    await expect(mbGetJson("x", { queue: direct, fetchFn: f.fetchFn, sleep, random, retries503: 3 })).resolves.toEqual({ ok: true });
+    expect(sleep.mock.calls).toEqual([[2000], [2500], [2999]]);
+  });
+
+  it("uses Math.random for the jitter when neither sleep nor random is given", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0.25);
+    try {
+      const f = fakeFetch([503, 200]);
+      const p = mbGetJson("x", { queue: direct, fetchFn: f.fetchFn, retries503: 1, retryDelayMs: 100 });
+      await vi.advanceTimersByTimeAsync(349);
+      expect(f.calls).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(p).resolves.toEqual({ ok: true });
+      expect(f.calls).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
+  });
+
   it("waits 2000 ms by default and resolves when a retry succeeds", async () => {
     const f = fakeFetch([503, 200]);
     const sleep = vi.fn(async (_ms: number) => {});
