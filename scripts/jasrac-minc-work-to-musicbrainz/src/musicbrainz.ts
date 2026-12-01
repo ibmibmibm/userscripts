@@ -1,4 +1,5 @@
 import { createRequestQueue, type RequestQueue } from "../../../lib/musicbrainz-queue";
+import { timeoutSignal } from "../../../lib/timeout-signal";
 import type { MbRelation, MbWork, WorkHit } from "./types";
 
 const WS = "https://musicbrainz.org/ws/2/";
@@ -40,7 +41,7 @@ async function request(path: string, opts: MbOptions): Promise<unknown> {
   const sleep = opts.sleep ?? defaultSleep;
   const queue = opts.queue ?? shared;
   for (let attempt = 0; ; attempt++) {
-    const res = await queue(() => fetchFn(WS + path, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15000) }), opts.signal);
+    const res = await queue(() => fetchFn(WS + path, { headers: { Accept: "application/json" }, signal: timeoutSignal(15000) }), opts.signal);
     if (res.status === 503 && attempt < 2) {
       await sleep(2000);
       continue;

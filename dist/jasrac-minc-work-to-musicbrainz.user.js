@@ -37,6 +37,36 @@
     };
   }
 
+  // lib/timeout-signal.ts
+  function timeoutSignal(ms, signal) {
+    const timeout = typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(ms) : fallbackTimeout(ms);
+    if (!signal) return timeout;
+    if (typeof AbortSignal.any === "function") return AbortSignal.any([signal, timeout]);
+    return fallbackAny([signal, timeout]);
+  }
+  function fallbackTimeout(ms) {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new DOMException("The operation timed out.", "TimeoutError")), ms);
+    return controller.signal;
+  }
+  function fallbackAny(signals) {
+    const controller = new AbortController();
+    const aborted = signals.find((s) => s.aborted);
+    if (aborted) {
+      controller.abort(aborted.reason);
+      return controller.signal;
+    }
+    const listeners = signals.map((s) => {
+      const listener = () => {
+        controller.abort(s.reason);
+        signals.forEach((t, i) => t.removeEventListener("abort", listeners[i]));
+      };
+      s.addEventListener("abort", listener);
+      return listener;
+    });
+    return controller.signal;
+  }
+
   // scripts/jasrac-minc-work-to-musicbrainz/src/musicbrainz.ts
   var WS = "https://musicbrainz.org/ws/2/";
   var UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -59,7 +89,7 @@
     const sleep = opts.sleep ?? defaultSleep2;
     const queue = opts.queue ?? shared;
     for (let attempt = 0; ; attempt++) {
-      const res = await queue(() => fetchFn(WS + path, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15e3) }), opts.signal);
+      const res = await queue(() => fetchFn(WS + path, { headers: { Accept: "application/json" }, signal: timeoutSignal(15e3) }), opts.signal);
       if (res.status === 503 && attempt < 2) {
         await sleep(2e3);
         continue;

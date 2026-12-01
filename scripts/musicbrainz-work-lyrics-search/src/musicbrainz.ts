@@ -1,4 +1,5 @@
 import type { RequestQueue } from "../../../lib/musicbrainz-queue";
+import { timeoutSignal } from "../../../lib/timeout-signal";
 import type { WorkPeople } from "./types";
 
 const WS = "https://musicbrainz.org/ws/2/";
@@ -43,7 +44,7 @@ export async function fetchJson(url: string, opts: FetchOptions): Promise<unknow
   const fetchFn = opts.fetchFn ?? fetch;
   const sleep = opts.sleep ?? defaultSleep;
   for (let attempt = 0; ; attempt++) {
-    const res = await opts.schedule(() => fetchFn(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15000) }));
+    const res = await opts.schedule(() => fetchFn(url, { headers: { Accept: "application/json" }, signal: timeoutSignal(15000) }));
     if (res.status === 503 && attempt < 1) {
       await sleep(2000);
       continue;
