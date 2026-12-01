@@ -1,6 +1,7 @@
 import { enhance, RECHECK_DELAY_MS, siteOf, watch } from "../src/main";
+import { createScheduler, lookupWork } from "../src/musicbrainz";
 import type { UiDeps } from "../src/ui";
-import { emptyDocument, jwidDocument, mincDocument } from "./helpers";
+import { emptyDocument, jwidDocument, mbJson, mincDocument } from "./helpers";
 
 const deps: UiDeps = {
   version: "1.0.0",
@@ -82,6 +83,36 @@ describe("watch", () => {
     await vi.advanceTimersByTimeAsync(RECHECK_DELAY_MS);
     expect(doc.querySelectorAll(".jasrac-minc-mb").length).toBe(1);
     expect(rows()).toBe(5);
+    observer.disconnect();
+  });
+
+  it("aborts the queued lookup of a panel that it rebuilds", async () => {
+    const doc = jwidDocument("jwid-70342415");
+    const table = doc.querySelector("div#tab-def .PC table.detail")!;
+    const rowsOf = Array.from(table.querySelectorAll("tr"));
+    const homes = rowsOf.map((tr) => tr.parentNode!);
+    for (const tr of rowsOf) tr.remove();
+    const requested: string[] = [];
+    const fetchFn = (async (input: RequestInfo | URL) => {
+      requested.push(String(input));
+      return { ok: true, status: 200, json: async () => mbJson("mb-work-lookup") } as Response;
+    }) as typeof fetch;
+    const spacing = 5 * RECHECK_DELAY_MS;
+    const scheduler = createScheduler({ spacing, now: () => Date.now() });
+    await scheduler.wait(); // Another request just took a turn, so the next lookup has to wait in the queue.
+    const observer = watch(doc, "jwid", {
+      ...deps,
+      lookupWork: (mbid, signal) => lookupWork(mbid, { fetchFn, scheduler, signal }),
+    });
+    const old = doc.querySelector(".jasrac-minc-mb")!;
+    const input = old.querySelector<HTMLInputElement>(".jasrac-minc-mb-ref")!;
+    input.value = "d69ecd96-bb2c-461f-9762-29102d2b50a1";
+    input.dispatchEvent(new (doc.defaultView as Window & typeof globalThis).Event("input"));
+    rowsOf.forEach((tr, i) => homes[i].appendChild(tr));
+    await vi.advanceTimersByTimeAsync(RECHECK_DELAY_MS);
+    expect(doc.querySelector(".jasrac-minc-mb")).not.toBe(old);
+    await vi.advanceTimersByTimeAsync(spacing);
+    expect(requested).toEqual([]);
     observer.disconnect();
   });
 

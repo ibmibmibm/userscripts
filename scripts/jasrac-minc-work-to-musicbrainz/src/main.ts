@@ -37,14 +37,22 @@ export const RECHECK_DELAY_MS = 1000;
  * (the title first, the credits later), so a page change does not end the watch: after a quiet
  * moment the work is parsed again, and the panel is built again only when the parsed work differs
  * from the one it shows, or when the host took the panel away. Changes inside the panel, and the
- * insertion or removal of the panel by this function, start no recheck.
+ * insertion or removal of the panel by this function, start no recheck. A panel that is rebuilt
+ * or that the host took away is disposed, so its lookup gives up its place in the request queue.
  */
 export function watch(doc: Document, site: Site, deps: UiDeps): MutationObserver {
   let pending = false;
   let panel: HTMLElement | null = null;
+  let disposePanel: AbortController | null = null;
   let shown = "";
+  const dispose = () => {
+    disposePanel?.abort();
+    disposePanel = null;
+    panel?.remove();
+  };
   const check = () => {
     pending = false;
+    if (panel && !panel.isConnected) dispose();
     const info = site === "jwid" ? parseJwid(doc) : parseMinc(doc);
     if (!info) {
       if (!panel?.isConnected && !warned.has(doc)) {
@@ -55,8 +63,9 @@ export function watch(doc: Document, site: Site, deps: UiDeps): MutationObserver
     }
     const key = JSON.stringify(info);
     if (panel?.isConnected && key === shown) return;
-    panel?.remove();
-    panel = enhancePage(doc, info, deps);
+    dispose();
+    disposePanel = new AbortController();
+    panel = enhancePage(doc, info, deps, disposePanel.signal);
     shown = key;
   };
   check();

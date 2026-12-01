@@ -598,7 +598,7 @@
     return e;
   }
   var PANEL_STYLE = "margin:8px 0;padding:8px;border:1px solid #999;background:#f7f7ff;color:#000;font-size:13px;line-height:1.5";
-  function enhancePage(doc, info, deps) {
+  function enhancePage(doc, info, deps, dispose) {
     const { rels, skipped } = mapCredits(info.credits);
     const state = {
       seeds: rels,
@@ -739,7 +739,7 @@
     };
     const runLookup = () => {
       const mbid = state.target;
-      if (!mbid) return;
+      if (!mbid || dispose?.aborted) return;
       cancelLookup();
       const seq = ++state.seq;
       const lookup = new AbortController();
@@ -763,6 +763,7 @@
         }
       );
     };
+    dispose?.addEventListener("abort", cancelLookup, { once: true });
     const setTarget = (mbid) => {
       cancelLookup();
       state.target = mbid;
@@ -885,9 +886,16 @@
   function watch(doc, site, deps) {
     let pending = false;
     let panel = null;
+    let disposePanel = null;
     let shown = "";
+    const dispose = () => {
+      disposePanel?.abort();
+      disposePanel = null;
+      panel?.remove();
+    };
     const check = () => {
       pending = false;
+      if (panel && !panel.isConnected) dispose();
       const info = site === "jwid" ? parseJwid(doc) : parseMinc(doc);
       if (!info) {
         if (!panel?.isConnected && !warned.has(doc)) {
@@ -898,8 +906,9 @@
       }
       const key = JSON.stringify(info);
       if (panel?.isConnected && key === shown) return;
-      panel?.remove();
-      panel = enhancePage(doc, info, deps);
+      dispose();
+      disposePanel = new AbortController();
+      panel = enhancePage(doc, info, deps, disposePanel.signal);
       shown = key;
     };
     check();

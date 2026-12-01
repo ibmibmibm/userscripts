@@ -45,7 +45,11 @@ interface State {
 
 const PANEL_STYLE = "margin:8px 0;padding:8px;border:1px solid #999;background:#f7f7ff;color:#000;font-size:13px;line-height:1.5";
 
-export function enhancePage(doc: Document, info: WorkInfo, deps: UiDeps): HTMLElement {
+/**
+ * Builds the panel and puts it on the page. Aborting `dispose` retires the panel: its running or
+ * queued lookup is aborted, so it gives up its place in the request queue, and it starts no new one.
+ */
+export function enhancePage(doc: Document, info: WorkInfo, deps: UiDeps, dispose?: AbortSignal): HTMLElement {
   const { rels, skipped } = mapCredits(info.credits);
   const state: State = {
     seeds: rels,
@@ -204,7 +208,7 @@ export function enhancePage(doc: Document, info: WorkInfo, deps: UiDeps): HTMLEl
   // A lookup that a newer one replaces is aborted, so it gives up its place in the request queue.
   const runLookup = () => {
     const mbid = state.target;
-    if (!mbid) return;
+    if (!mbid || dispose?.aborted) return;
     cancelLookup();
     const seq = ++state.seq;
     const lookup = new AbortController();
@@ -228,6 +232,8 @@ export function enhancePage(doc: Document, info: WorkInfo, deps: UiDeps): HTMLEl
       },
     );
   };
+
+  dispose?.addEventListener("abort", cancelLookup, { once: true });
 
   const setTarget = (mbid: string | null) => {
     cancelLookup();
