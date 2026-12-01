@@ -92,8 +92,8 @@ export function watch(doc: Document, site: Site, deps: UiDeps): MutationObserver
 export function productionDeps(): UiDeps {
   return {
     version: VERSION,
-    searchByIswc: (iswc) => searchByIswc(iswc),
-    searchByTitle: (title) => searchByTitle(title),
+    searchByIswc: (iswc, signal) => searchByIswc(iswc, { signal }),
+    searchByTitle: (title, signal) => searchByTitle(title, { signal }),
     lookupWork: (mbid, signal) => lookupWork(mbid, { signal }),
     // Contract: returns null only when the browser blocked the popup.
     open: (url) => {

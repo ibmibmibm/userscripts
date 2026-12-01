@@ -1,5 +1,5 @@
 import { createRequestQueue } from "../../../lib/musicbrainz-queue";
-import { lookupWork, MbNotFound, toMbWork, toWorkHit } from "../src/musicbrainz";
+import { lookupWork, MbNotFound, searchByTitle, toMbWork, toWorkHit } from "../src/musicbrainz";
 import { parseJwid, parseMinc } from "../src/parser";
 import { enhancePage, MARKER, type UiDeps } from "../src/ui";
 import type { MbWork, WorkHit } from "../src/types";
@@ -331,6 +331,66 @@ describe("enhancePage", () => {
     expect(lookups).toEqual([]);
     expect(q(panel, "picker").childElementCount).toBe(0);
     expect(q(panel, "status").textContent).toBe("Searching MusicBrainz by ISWC…");
+  });
+
+  /** A queue whose next request waits until `release` is called. */
+  async function heldQueue() {
+    let t = 0;
+    let wake: () => void = () => {};
+    const queue = createRequestQueue({ gap: 1000, now: () => t, sleep: () => new Promise<void>((r) => (wake = r)) });
+    await queue(async () => {});
+    const release = () => {
+      t += 1000;
+      wake();
+    };
+    return { queue, release };
+  }
+
+  function recordingFetch() {
+    const requested: string[] = [];
+    const fetchFn = (async (input: RequestInfo | URL) => {
+      requested.push(String(input));
+      return { ok: true, status: 200, json: async () => mbJson("mb-work-search-title") } as Response;
+    }) as typeof fetch;
+    return { requested, fetchFn };
+  }
+
+  it("does not start a held title search after its panel is removed and retired", async () => {
+    const doc = jwidDocument("jwid-15233952");
+    const { requested, fetchFn } = recordingFetch();
+    const { queue, release } = await heldQueue();
+    const { d } = deps({ searchByTitle: (title, signal) => searchByTitle(title, { fetchFn, queue, signal }) });
+    const dispose = new AbortController();
+    const panel = enhancePage(doc, parseJwid(doc)!, d, dispose.signal);
+    q<HTMLButtonElement>(panel, "search").click();
+    await settle();
+    panel.remove();
+    dispose.abort();
+    release();
+    await settle();
+    expect(requested).toEqual([]);
+    expect(q(panel, "status").textContent).toBe("Searching MusicBrainz by title…");
+  });
+
+  it("aborts a running search when a pasted target replaces it, and can search again", async () => {
+    const doc = jwidDocument("jwid-15233952");
+    const signals: AbortSignal[] = [];
+    const { d } = deps({
+      searchByTitle: (_title, signal) => {
+        signals.push(signal!);
+        return new Promise<WorkHit[]>(() => {});
+      },
+    });
+    const panel = enhancePage(doc, parseJwid(doc)!, d);
+    q<HTMLButtonElement>(panel, "search").click();
+    expect(signals.length).toBe(1);
+    const input = q<HTMLInputElement>(panel, "ref");
+    input.value = LEMON;
+    input.dispatchEvent(new (doc.defaultView as Window & typeof globalThis).Event("input"));
+    expect(signals[0].aborted).toBe(true);
+    q<HTMLButtonElement>(panel, "search").click();
+    expect(signals.length).toBe(2);
+    expect(signals[1].aborted).toBe(false);
   });
 
   it("creates with a seeded URL and shows a link when the popup is blocked", () => {

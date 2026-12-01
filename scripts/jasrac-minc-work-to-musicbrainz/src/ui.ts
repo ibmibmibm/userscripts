@@ -9,8 +9,9 @@ export const MARKER = "jasrac-minc-mb";
 
 export interface UiDeps {
   version: string;
-  searchByIswc: (iswc: string) => Promise<WorkHit[]>;
-  searchByTitle: (title: string) => Promise<WorkHit[]>;
+  /** `signal` aborts when the panel no longer needs the search, so a queued request can be skipped. */
+  searchByIswc: (iswc: string, signal?: AbortSignal) => Promise<WorkHit[]>;
+  searchByTitle: (title: string, signal?: AbortSignal) => Promise<WorkHit[]>;
   /** `signal` aborts when the panel no longer needs the work, so a queued request can be skipped. */
   lookupWork: (mbid: string, signal?: AbortSignal) => Promise<MbWork>;
   /** Opens the URL in a new tab. Returns null only when the browser blocked the popup. */
@@ -38,7 +39,8 @@ interface State {
   work: MbWork | null;
   diff: WorkDiff | null;
   seq: number;
-  searching: boolean;
+  /** The running search; aborted once it is obsolete. */
+  search: AbortController | null;
   /** Aborts the running lookup once it is obsolete. */
   lookup: AbortController | null;
 }
@@ -47,7 +49,7 @@ const PANEL_STYLE = "margin:8px 0;padding:8px;border:1px solid #999;background:#
 
 /**
  * Builds the panel and puts it on the page. Aborting `dispose` retires the panel: its running or
- * queued lookup is aborted, so it gives up its place in the request queue, and it starts no new one.
+ * queued lookup or search is aborted, so it gives up its place in the request queue, and it starts no new one.
  */
 export function enhancePage(doc: Document, info: WorkInfo, deps: UiDeps, dispose?: AbortSignal): HTMLElement {
   const { rels, skipped } = mapCredits(info.credits);
@@ -60,7 +62,7 @@ export function enhancePage(doc: Document, info: WorkInfo, deps: UiDeps, dispose
     work: null,
     diff: null,
     seq: 0,
-    searching: false,
+    search: null,
     lookup: null,
   };
 
@@ -235,9 +237,23 @@ export function enhancePage(doc: Document, info: WorkInfo, deps: UiDeps, dispose
     );
   };
 
-  dispose?.addEventListener("abort", cancelLookup, { once: true });
+  const cancelSearch = () => {
+    state.search?.abort();
+    state.search = null;
+  };
 
+  dispose?.addEventListener(
+    "abort",
+    () => {
+      cancelLookup();
+      cancelSearch();
+    },
+    { once: true },
+  );
+
+  // A new target replaces a running search: the search is aborted and its result is dropped.
   const setTarget = (mbid: string | null) => {
+    cancelSearch();
     cancelLookup();
     state.target = mbid;
     state.seq++;
@@ -265,15 +281,19 @@ export function enhancePage(doc: Document, info: WorkInfo, deps: UiDeps, dispose
   });
 
   const runSearch = (kind: "iswc" | "title") => {
-    if (state.searching) return;
-    state.searching = true;
-    const seq = ++state.seq;
+    if (state.search || dispose?.aborted) return;
+    const search = new AbortController();
+    state.search = search;
     setStatus(kind === "iswc" ? "Searching MusicBrainz by ISWC…" : "Searching MusicBrainz by title…");
-    const p = kind === "iswc" ? deps.searchByIswc(info.iswc!) : deps.searchByTitle(displayTitle(info.title));
+    const p =
+      kind === "iswc"
+        ? deps.searchByIswc(info.iswc!, search.signal)
+        : deps.searchByTitle(displayTitle(info.title), search.signal);
     p.then(
       (hits) => {
-        state.searching = false;
-        if (seq !== state.seq || !panel.isConnected) return;
+        if (state.search !== search) return;
+        state.search = null;
+        if (!panel.isConnected) return;
         state.hits = hits;
         if (hits.length === 0) {
           setStatus(kind === "iswc" ? "No work with this ISWC" : "No work with this title");
@@ -285,15 +305,17 @@ export function enhancePage(doc: Document, info: WorkInfo, deps: UiDeps, dispose
         else renderPicker();
       },
       (err: unknown) => {
-        state.searching = false;
-        if (seq !== state.seq || !panel.isConnected) return;
+        // A cancelled search was abandoned on purpose, so its abort error is not shown.
+        if (state.search !== search) return;
+        state.search = null;
+        if (search.signal.aborted || !panel.isConnected) return;
         setStatus(err instanceof Error ? err.message : String(err), () => runSearch(kind));
       },
     );
   };
 
   const startSearch = (kind: "iswc" | "title") => {
-    if (state.searching) return;
+    if (state.search) return;
     ref.value = "";
     setTarget(null);
     runSearch(kind);

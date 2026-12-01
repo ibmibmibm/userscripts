@@ -1,6 +1,6 @@
 import { enhance, productionDeps, RECHECK_DELAY_MS, siteOf, watch } from "../src/main";
 import { createRequestQueue } from "../../../lib/musicbrainz-queue";
-import { lookupWork } from "../src/musicbrainz";
+import { lookupWork, searchByTitle } from "../src/musicbrainz";
 import type { UiDeps } from "../src/ui";
 import { emptyDocument, jwidDocument, mbJson, mincDocument } from "./helpers";
 
@@ -112,6 +112,28 @@ describe("watch", () => {
     rowsOf.forEach((tr, i) => homes[i].appendChild(tr));
     await vi.advanceTimersByTimeAsync(RECHECK_DELAY_MS);
     expect(doc.querySelector(".jasrac-minc-mb")).not.toBe(old);
+    await vi.advanceTimersByTimeAsync(spacing);
+    expect(requested).toEqual([]);
+    observer.disconnect();
+  });
+
+  it("does not start a held title search of a panel that the host removed", async () => {
+    const doc = jwidDocument("jwid-70342415");
+    const requested: string[] = [];
+    const fetchFn = (async (input: RequestInfo | URL) => {
+      requested.push(String(input));
+      return { ok: true, status: 200, json: async () => mbJson("mb-work-search-title") } as Response;
+    }) as typeof fetch;
+    const spacing = 5 * RECHECK_DELAY_MS;
+    const queue = createRequestQueue({ gap: spacing, now: () => Date.now() });
+    await queue(async () => {});
+    const observer = watch(doc, "jwid", {
+      ...deps,
+      searchByTitle: (title, signal) => searchByTitle(title, { fetchFn, queue, signal }),
+    });
+    const panel = doc.querySelector(".jasrac-minc-mb")!;
+    panel.querySelector<HTMLButtonElement>(".jasrac-minc-mb-search")!.click();
+    panel.remove();
     await vi.advanceTimersByTimeAsync(spacing);
     expect(requested).toEqual([]);
     observer.disconnect();
