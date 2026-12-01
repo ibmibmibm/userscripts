@@ -252,6 +252,13 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
     }
   };
 
+  /** Marks the result of the selected target. The rows stay in place, so a focused radio keeps its focus. */
+  const syncPicker = () => {
+    for (const radio of picker.querySelectorAll<HTMLInputElement>(`input[name="${MARKER}-hit"]`)) {
+      radio.checked = radio.value === state.target;
+    }
+  };
+
   const cancelLookup = () => {
     state.lookup?.abort();
     state.lookup = null;
@@ -312,7 +319,7 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
     state.seq++;
     state.work = null;
     state.diff = null;
-    renderPicker();
+    syncPicker();
     renderDiff();
     if (mbid) runLookup();
     else setStatus("");
@@ -361,8 +368,8 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
           return;
         }
         setStatus("");
+        renderPicker();
         if (kind === "iswc" && hits.length === 1 && ref.value.trim() === "") setTarget(hits[0].mbid);
-        else renderPicker();
       },
       (err: unknown) => {
         // A cancelled search was abandoned on purpose, so its abort error is not shown.

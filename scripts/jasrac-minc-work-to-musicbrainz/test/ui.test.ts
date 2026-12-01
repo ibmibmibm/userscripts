@@ -181,6 +181,41 @@ describe("enhancePage", () => {
     expect(lookups).toEqual([other.mbid]);
   });
 
+  it("keeps the focused result in place when it is selected, and when a typed work matches it", async () => {
+    const doc = jwidDocument("jwid-70342415");
+    const lookups: string[] = [];
+    const other = { ...lemonHit(), mbid: "22222222-2222-4222-8222-222222222222", title: "Lemon (2)" };
+    const { d } = deps({
+      searchByTitle: async () => [lemonHit(), other],
+      lookupWork: async (mbid) => {
+        lookups.push(mbid);
+        return lemonWork();
+      },
+    });
+    const panel = enhancePage(doc, parseJwid(doc)!, d).element;
+    q<HTMLButtonElement>(panel, "search").click();
+    await settle();
+    const radios = q(panel, "picker").querySelectorAll<HTMLInputElement>("input[type=radio]");
+    const second = radios[1];
+    second.focus();
+    second.checked = true;
+    second.dispatchEvent(new (doc.defaultView as Window & typeof globalThis).Event("change"));
+    await settle();
+    expect(second.isConnected).toBe(true);
+    expect(second.checked).toBe(true);
+    expect(doc.activeElement === second).toBe(true);
+    expect(lookups).toEqual([other.mbid]);
+    const ref = q<HTMLInputElement>(panel, "ref");
+    ref.value = `https://musicbrainz.org/work/${LEMON}`;
+    ref.dispatchEvent(new (doc.defaultView as Window & typeof globalThis).Event("input"));
+    await settle();
+    const after = q(panel, "picker").querySelectorAll<HTMLInputElement>("input[type=radio]");
+    expect(after[0] === radios[0] && after[1] === second).toBe(true);
+    expect(radios[0].checked).toBe(true);
+    expect(second.checked).toBe(false);
+    expect(lookups).toEqual([other.mbid, LEMON]);
+  });
+
   it("clears a selected target when a title search starts", async () => {
     const doc = jwidDocument("jwid-70342415");
     const { d } = deps({ searchByIswc: async () => [lemonHit()], searchByTitle: async () => [lemonHit()] });

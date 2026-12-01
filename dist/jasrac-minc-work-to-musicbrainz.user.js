@@ -951,6 +951,11 @@ ${name.toLowerCase()}`;
         picker.appendChild(row);
       }
     };
+    const syncPicker = () => {
+      for (const radio of picker.querySelectorAll(`input[name="${MARKER}-hit"]`)) {
+        radio.checked = radio.value === state.target;
+      }
+    };
     const cancelLookup = () => {
       state.lookup?.abort();
       state.lookup = null;
@@ -1002,7 +1007,7 @@ ${name.toLowerCase()}`;
       state.seq++;
       state.work = null;
       state.diff = null;
-      renderPicker();
+      syncPicker();
       renderDiff();
       if (mbid) runLookup();
       else setStatus("");
@@ -1046,8 +1051,8 @@ ${name.toLowerCase()}`;
             return;
           }
           setStatus("");
+          renderPicker();
           if (kind === "iswc" && hits.length === 1 && ref.value.trim() === "") setTarget(hits[0].mbid);
-          else renderPicker();
         },
         (err) => {
           if (state.search !== search3) return;
