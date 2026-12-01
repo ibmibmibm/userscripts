@@ -1,7 +1,7 @@
 import { searchQuery } from "./query";
 import { rankRows } from "./rank";
 import { MUSIXMATCH_SEARCH } from "./sites";
-import { FIELDS, type Field, type PageInfo, type Query, type ScoredRow, type Site, type WorkPeople } from "./types";
+import { FIELDS, type Field, type PageInfo, type Query, type ScoredRow, type Site, type WorkCredits, type WorkPeople } from "./types";
 
 export const MARKER = "mb-lyrics";
 
@@ -10,7 +10,8 @@ export interface UiDeps {
   sites: Site[];
   /** GET a lyrics site page through the userscript manager. */
   fetchText: (url: string, charset?: string, emptyStatus?: number) => Promise<string>;
-  lookupPeople: (mbid: string) => Promise<WorkPeople>;
+  /** Looks up the work's people; onWork gets the work credits before the slower recordings lookup ends. */
+  lookupPeople: (mbid: string, onWork: (credits: WorkCredits) => void) => Promise<WorkPeople>;
   /** True when the external links editor already holds the URL. */
   hasLink: (url: string) => boolean;
   /** Writes the URL into the external links editor; false when the editor did not react. */
@@ -257,16 +258,35 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
     }
   });
 
+  /** Marks the artist field as waiting for the recordings lookup, or clears that mark. */
+  const setArtistPending = (pending: boolean) => {
+    inputs.artist.placeholder = pending ? "Looking up…" : "";
+    if (pending) inputs.artist.setAttribute("aria-busy", "true");
+    else inputs.artist.removeAttribute("aria-busy");
+  };
+
+  /** Fills the empty title, lyricist, and composer fields as soon as the work request returns. */
+  const fillWorkCredits = (credits: WorkCredits) => {
+    for (const f of ["title", "lyricist", "composer"] as const) {
+      if (!inputs[f].value) inputs[f].value = credits[f];
+    }
+    status.textContent = "Looking up the artist in the recordings…";
+    setArtistPending(true);
+    updateMusixmatch();
+  };
+
   /**
    * Fills the empty people fields from the web service, and replaces an artist that an earlier
    * incomplete lookup prefilled, unless this lookup is incomplete too and read fewer recordings
-   * pages; on failure, or when the artist is incomplete, offers a retry.
+   * pages; on failure, or when the artist is incomplete, offers a retry. The work credits come
+   * first; the artist field shows that it is pending until the recordings are read.
    */
   async function lookup(mbid: string): Promise<void> {
     lookupRetry.hidden = true;
     status.textContent = "Looking up MusicBrainz…";
     try {
-      const people = await deps.lookupPeople(mbid);
+      const people = await deps.lookupPeople(mbid, fillWorkCredits);
+      setArtistPending(false);
       for (const f of ["lyricist", "composer"] as const) {
         if (!inputs[f].value) inputs[f].value = people[f];
       }
@@ -286,6 +306,7 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
       }
       updateMusixmatch();
     } catch (e) {
+      setArtistPending(false);
       status.textContent = `MusicBrainz lookup failed: ${e instanceof Error ? e.message : String(e)}`;
       lookupRetry.hidden = false;
     }

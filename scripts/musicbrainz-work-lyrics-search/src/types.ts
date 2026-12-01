@@ -34,6 +34,13 @@ export interface ScoredRow {
   matched: Field[];
 }
 
+/** What the work request alone gives: the work's title and the people of its relationships. */
+export interface WorkCredits {
+  title: string;
+  lyricist: string;
+  composer: string;
+}
+
 export interface WorkPeople {
   artist: string;
   lyricist: string;

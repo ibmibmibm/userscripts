@@ -1,7 +1,7 @@
 import { arr, type Json } from "../../../lib/musicbrainz-json";
 import type { RequestQueue } from "../../../lib/musicbrainz-queue";
 import { mbGetJson } from "../../../lib/musicbrainz-request";
-import type { WorkPeople } from "./types";
+import type { WorkCredits, WorkPeople } from "./types";
 
 const WS = "https://musicbrainz.org/ws/2/";
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -65,9 +65,13 @@ export const MAX_RECORDING_PAGES = 5;
  * work has more recordings, artistSampled is true. When a recordings page fails, the work's people
  * and the artists of the pages read so far are kept, artistIncomplete is true, artistError tells
  * why, and artistPages counts the pages read. Only a failed work request rejects.
+ *
+ * The recordings requests take a second each, so onWork gets the work's title, lyricist, and
+ * composer as soon as the work request returns, before the first recordings request.
  */
-export async function lookupWorkPeople(mbid: string, fetchJsonFn: FetchJson): Promise<WorkPeople> {
+export async function lookupWorkPeople(mbid: string, fetchJsonFn: FetchJson, onWork?: (credits: WorkCredits) => void): Promise<WorkPeople> {
   const work = await fetchJsonFn(`${WS}work/${mbid}?inc=artist-rels&fmt=json`);
+  onWork?.({ title: str((work as Json)?.title), ...peopleFromWork(work) });
   const recordings: Json[] = [];
   let total = 0;
   let error: string | null = null;

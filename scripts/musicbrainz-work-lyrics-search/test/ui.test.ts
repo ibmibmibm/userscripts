@@ -1,5 +1,5 @@
 import { enhancePage, MARKER, type UiDeps } from "../src/ui";
-import type { PageInfo, Site } from "../src/types";
+import type { PageInfo, Site, WorkCredits, WorkPeople } from "../src/types";
 import { createDocument, editDocument } from "./helpers";
 
 const MBID = "d2364f4b-3c9a-4698-af3e-0ec10eb52cf8";
@@ -101,6 +101,65 @@ describe("enhancePage", () => {
     expect(q<HTMLInputElement>(panel, "lyricist").value).toBe("L");
     expect(q<HTMLInputElement>(panel, "composer").value).toBe("C");
     expect(q(panel, "status").textContent).toBe("");
+  });
+
+  it("fills the work credits when the work request returns and shows the artist as pending until the recordings are read", async () => {
+    const doc = editDocument();
+    let onWork: (c: WorkCredits) => void = () => {};
+    let resolvePeople: (p: WorkPeople) => void = () => {};
+    const { d } = deps({
+      lookupPeople: (_mbid, cb) =>
+        new Promise((r) => {
+          onWork = cb;
+          resolvePeople = r;
+        }),
+    });
+    const panel = enhancePage(doc, { ...editInfo, title: "" }, d)!;
+    const artist = q<HTMLInputElement>(panel, "artist");
+    onWork({ title: "Lemon", lyricist: "L", composer: "C" });
+    expect(q<HTMLInputElement>(panel, "title").value).toBe("Lemon");
+    expect(q<HTMLInputElement>(panel, "lyricist").value).toBe("L");
+    expect(q<HTMLInputElement>(panel, "composer").value).toBe("C");
+    expect(q<HTMLAnchorElement>(panel, "musixmatch").href).toBe("https://www.musixmatch.com/search?query=Lemon");
+    expect(q(panel, "status").textContent).toBe("Looking up the artist in the recordings…");
+    expect(artist.placeholder).toBe("Looking up…");
+    expect(artist.getAttribute("aria-busy")).toBe("true");
+    resolvePeople({ artist: "米津玄師", lyricist: "L", composer: "C" });
+    await settle();
+    expect(artist.value).toBe("米津玄師");
+    expect(artist.placeholder).toBe("");
+    expect(artist.hasAttribute("aria-busy")).toBe(false);
+    expect(q(panel, "status").textContent).toBe("");
+  });
+
+  it("does not overwrite a typed title or typed credits with the work credits", async () => {
+    const doc = editDocument();
+    const { d } = deps({
+      lookupPeople: async (_mbid, onWork) => {
+        onWork({ title: "Other", lyricist: "L", composer: "C" });
+        return { artist: "A", lyricist: "L", composer: "C" };
+      },
+    });
+    const panel = enhancePage(doc, editInfo, d)!;
+    await settle();
+    expect(q<HTMLInputElement>(panel, "title").value).toBe("Lemon");
+    expect(q<HTMLInputElement>(panel, "artist").value).toBe("A");
+  });
+
+  it("clears the pending artist when the lookup fails", async () => {
+    const doc = editDocument();
+    const { d } = deps({
+      lookupPeople: async (_mbid, onWork) => {
+        onWork({ title: "Lemon", lyricist: "L", composer: "C" });
+        throw new Error("HTTP 503");
+      },
+    });
+    const panel = enhancePage(doc, editInfo, d)!;
+    await settle();
+    const artist = q<HTMLInputElement>(panel, "artist");
+    expect(artist.placeholder).toBe("");
+    expect(artist.hasAttribute("aria-busy")).toBe(false);
+    expect(q(panel, "status").textContent).toBe("MusicBrainz lookup failed: HTTP 503");
   });
 
   it("reports a failed lookup with a Retry lookup button and does no lookup on the create page", async () => {

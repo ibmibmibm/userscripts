@@ -15,7 +15,9 @@ Musixmatch gets a plain search link because its search needs a login.
 ## Use
 
 1. Open a work edit page. The title comes from the name field. On an edit page the lyricist and composer come from the
-   work's relationships and the artist from the work's recordings, through the MusicBrainz web service. The script
+   work's relationships and the artist from the work's recordings, through the MusicBrainz web service. The lyricist
+   and the composer (and the title, if the name field is empty) appear as soon as the work is read. The artist field
+   shows "Looking up…" until the recordings are read, which takes a second or more per 100 recordings. The script
    reads at most the first 500 recordings. For a work with more, the artist found there still ranks the results but goes
    to no site until you change the field, because a singer of a later recording would not match it. The script starts
    its web service requests one at a time, each at least one second after the previous one started. If the lookup

@@ -69,6 +69,26 @@ describe("lookupWorkPeople", () => {
     ]);
   });
 
+  it("hands over the work credits before it requests the recordings", async () => {
+    const urls: string[] = [];
+    const fake = async (url: string) => {
+      urls.push(url);
+      return url.includes("/work/") ? mbJson("mb-work-artist-rels") : mbJson("mb-recordings-by-work");
+    };
+    const calls: Array<{ credits: unknown; requests: number }> = [];
+    await lookupWorkPeople(MBID, fake, (credits) => calls.push({ credits, requests: urls.length }));
+    expect(calls).toEqual([{ credits: { title: "SPINDLE STORY", lyricist: "畑亜貴", composer: "伊藤真澄" }, requests: 1 }]);
+  });
+
+  it("hands over no credits when the work request fails", async () => {
+    let called = false;
+    const fake = async () => {
+      throw new Error("HTTP 503");
+    };
+    await expect(lookupWorkPeople(MBID, fake, () => (called = true))).rejects.toThrow("HTTP 503");
+    expect(called).toBe(false);
+  });
+
   /** Recordings pages of `total` recordings; `artistAt` gives the credit of the recording at an index. */
   function pagedFake(total: number, artistAt: (i: number) => string) {
     const offsets: number[] = [];

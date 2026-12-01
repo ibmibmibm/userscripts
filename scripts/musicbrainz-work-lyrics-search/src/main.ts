@@ -55,7 +55,7 @@ function start(): void {
     version: VERSION,
     sites: SITES,
     fetchText: (url, charset, emptyStatus) => gmFetchText(url, charset, GM_xmlhttpRequest, emptyStatus),
-    lookupPeople: (mbid) => lookupWorkPeople(mbid, (url) => fetchJson(url, { schedule })),
+    lookupPeople: (mbid, onWork) => lookupWorkPeople(mbid, (url) => fetchJson(url, { schedule }), onWork),
     hasLink: (url) => hasLink(document, url),
     addLink: (url) => addLink(document, url),
   };

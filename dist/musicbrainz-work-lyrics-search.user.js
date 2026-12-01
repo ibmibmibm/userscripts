@@ -238,8 +238,9 @@
   }
   var RECORDINGS_PAGE_SIZE = 100;
   var MAX_RECORDING_PAGES = 5;
-  async function lookupWorkPeople(mbid, fetchJsonFn) {
+  async function lookupWorkPeople(mbid, fetchJsonFn, onWork) {
     const work = await fetchJsonFn(`${WS}work/${mbid}?inc=artist-rels&fmt=json`);
+    onWork?.({ title: str(work?.title), ...peopleFromWork(work) });
     const recordings = [];
     let total = 0;
     let error = null;
@@ -789,11 +790,25 @@ fieldset.${MARKER} .${MARKER}-rows {
         searching = false;
       }
     });
+    const setArtistPending = (pending) => {
+      inputs.artist.placeholder = pending ? "Looking up…" : "";
+      if (pending) inputs.artist.setAttribute("aria-busy", "true");
+      else inputs.artist.removeAttribute("aria-busy");
+    };
+    const fillWorkCredits = (credits) => {
+      for (const f of ["title", "lyricist", "composer"]) {
+        if (!inputs[f].value) inputs[f].value = credits[f];
+      }
+      status.textContent = "Looking up the artist in the recordings…";
+      setArtistPending(true);
+      updateMusixmatch();
+    };
     async function lookup(mbid) {
       lookupRetry.hidden = true;
       status.textContent = "Looking up MusicBrainz…";
       try {
-        const people = await deps.lookupPeople(mbid);
+        const people = await deps.lookupPeople(mbid, fillWorkCredits);
+        setArtistPending(false);
         for (const f of ["lyricist", "composer"]) {
           if (!inputs[f].value) inputs[f].value = people[f];
         }
@@ -813,6 +828,7 @@ fieldset.${MARKER} .${MARKER}-rows {
         }
         updateMusixmatch();
       } catch (e) {
+        setArtistPending(false);
         status.textContent = `MusicBrainz lookup failed: ${e instanceof Error ? e.message : String(e)}`;
         lookupRetry.hidden = false;
       }
@@ -861,7 +877,7 @@ fieldset.${MARKER} .${MARKER}-rows {
       version: VERSION,
       sites: SITES,
       fetchText: (url, charset, emptyStatus) => gmFetchText(url, charset, GM_xmlhttpRequest, emptyStatus),
-      lookupPeople: (mbid) => lookupWorkPeople(mbid, (url) => fetchJson(url, { schedule })),
+      lookupPeople: (mbid, onWork) => lookupWorkPeople(mbid, (url) => fetchJson(url, { schedule }), onWork),
       hasLink: (url) => hasLink(document, url),
       addLink: (url) => addLink(document, url)
     };
