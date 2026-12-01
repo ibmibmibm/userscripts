@@ -160,7 +160,7 @@ export function observeHostPage(doc: Document, run: (modals: Element[]) => void)
 function start(): void {
   const deps: UiDeps = {
     version: typeof __VERSION__ === "string" ? __VERSION__ : "dev",
-    search: (release) => searchReleases(release),
+    search: (release, signal) => searchReleases(release, fetch, undefined, signal),
     open: (url) => {
       window.open(url, "_blank", "noopener");
     },

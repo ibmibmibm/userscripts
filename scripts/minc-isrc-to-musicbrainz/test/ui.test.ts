@@ -330,6 +330,46 @@ describe("enhanceModalBody", () => {
     expect(opened).toHaveLength(0);
   });
 
+  it("aborts the running search when its panel is replaced or goes stale", () => {
+    const body = loadFixture("single-cd");
+    const signals: AbortSignal[] = [];
+    const { d } = deps({
+      search: (_release, signal) => {
+        signals.push(signal);
+        return new Promise<MbReleaseHit[]>(() => {});
+      },
+    });
+    enhanceModalBody(body, d);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    body.querySelector('td[data-th="ISRC"]')!.textContent = " JPVP01106909 ";
+    expect(enhanceModalBody(body, d)).toBe(true);
+    expect(signals).toHaveLength(1);
+    expect(signals[0].aborted).toBe(true);
+
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    expect(signals[1].aborted).toBe(false);
+    body.querySelector(".table_wrapper")!.remove();
+    expect(enhanceModalBody(body, d)).toBe(false);
+    expect(signals[1].aborted).toBe(true);
+  });
+
+  it("aborts the running search when MINC replaces the body's contents with the panel in them", () => {
+    const body = loadFixture("single-cd");
+    const html = body.innerHTML;
+    const signals: AbortSignal[] = [];
+    const { d } = deps({
+      search: (_release, signal) => {
+        signals.push(signal);
+        return new Promise<MbReleaseHit[]>(() => {});
+      },
+    });
+    enhanceModalBody(body, d);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    body.innerHTML = html;
+    expect(enhanceModalBody(body, d)).toBe(true);
+    expect(signals[0].aborted).toBe(true);
+  });
+
   it("drops a search result that arrives after the panel went stale", async () => {
     const body = loadFixture("single-cd");
     let resolve!: (v: MbReleaseHit[]) => void;

@@ -8,7 +8,8 @@ import type { MbReleaseHit, MincRelease } from "./types";
 
 export interface UiDeps {
   version: string;
-  search: (release: MincRelease) => Promise<MbReleaseHit[]>;
+  /** Searches MusicBrainz. The panel aborts `signal` when it is replaced or goes stale. */
+  search: (release: MincRelease, signal: AbortSignal) => Promise<MbReleaseHit[]>;
   open: (url: string) => void;
 }
 
@@ -41,12 +42,16 @@ interface Panel {
   stale: boolean;
   /** True while the panel is in the modal body it was built for, and that element is still a modal body. */
   inOwnBody: () => boolean;
+  /** Aborts the MusicBrainz search that runs now, if any, for example before the panel is replaced. */
+  abortSearch: () => void;
   /** Makes the panel stale: search and export stop, and the status shows the message. */
   disable: (message: string) => void;
 }
 
 /** The state of each panel element. */
 const panels = new WeakMap<Element, Panel>();
+/** The last panel built for each modal body. MINC can replace the body's contents, panel included. */
+const bodyPanels = new WeakMap<Element, Panel>();
 
 const RELOADING = "MINC is reloading the track list, wait for it";
 const RETIRED = "This product view changed; close and open the product again";
@@ -69,6 +74,9 @@ export function retireStrayPanels(root: Element): void {
  * (for example while it reloads the modal), the existing panel is disabled until the data comes back.
  */
 export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
+  // A panel that left this body (for example with contents that MINC replaced) stops its search.
+  const last = bodyPanels.get(body);
+  if (last && !last.inOwnBody()) last.disable(RETIRED);
   const release = parseProductModal(body);
   const detail = body.querySelector(DETAIL);
   const existing = body.querySelector<HTMLElement>(PANEL);
@@ -80,6 +88,7 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
   }
   const key = JSON.stringify(release);
   if (existing && old && old.key === key && !old.stale) return false;
+  old?.abortSearch();
   existing?.remove();
   const doc = body.ownerDocument;
   const analysis = analyze(release);
@@ -102,19 +111,28 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
   ui.append(submit, status, picker, mappingBox, warnings, open);
   detail.appendChild(ui);
 
+  /** Aborts the search that runs now, if any. */
+  let searching: AbortController | null = null;
+
   const panel: Panel = {
     key,
     stale: false,
     inOwnBody: () => ui.isConnected && body.matches(MODAL_BODY) && ui.closest(MODAL_BODY) === body,
+    abortSearch: () => {
+      searching?.abort();
+      searching = null;
+    },
     disable: (message) => {
       if (panel.stale) return;
       panel.stale = true;
+      panel.abortSearch();
       submit.disabled = true;
       open.disabled = true;
       status.textContent = message;
     },
   };
   panels.set(ui, panel);
+  bodyPanels.set(body, panel);
 
   /** True when search and export may use the panel's data: it is current and in the open modal's body. */
   const isLive = () => !panel.stale && panel.inOwnBody() && body.closest(MODAL)?.matches(MODAL_OPEN) === true;
@@ -251,8 +269,10 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
     picker.hidden = true;
     picker.textContent = "";
     setStatus("Searching MusicBrainz...");
+    const controller = new AbortController();
+    searching = controller;
     try {
-      const hits = await deps.search(release);
+      const hits = await deps.search(release, controller.signal);
       // MINC reloaded or replaced the modal while the search ran; this panel no longer shows its data.
       if (isDropped()) return;
       if (hits.length === 1) choose(hits[0]);
@@ -268,6 +288,7 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
       setStatus(`MusicBrainz lookup failed (${e instanceof Error ? e.message : String(e)}). Try again.`);
       renderPicker([], false);
     } finally {
+      if (searching === controller) searching = null;
       submit.disabled = panel.stale;
     }
   });

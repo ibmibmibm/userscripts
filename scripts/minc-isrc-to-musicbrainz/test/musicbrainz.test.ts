@@ -161,6 +161,20 @@ describe("request spacing", () => {
     expect(starts[1] - starts[0]).toBeGreaterThanOrEqual(MB_REQUEST_GAP_MS);
   });
 
+  it("does not send the queued catalog-number search after its signal aborts", async () => {
+    const r = parseProductModal(loadFixture("two-cd-dvd"))!;
+    const { f, starts } = timedFetch({ 'catno:"TFCC-86851"': mb("catno-multi") });
+    const controller = new AbortController();
+    const search = searchReleases(r, f, createRequestQueue(), controller.signal);
+    const rejected = expect(search).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(starts).toHaveLength(1);
+    controller.abort();
+    await vi.advanceTimersByTimeAsync(MB_REQUEST_GAP_MS * 2);
+    await rejected;
+    expect(starts).toHaveLength(1);
+  });
+
   it("spaces a retry after a failed search", async () => {
     const r = parseProductModal(loadFixture("single-cd"))!;
     const schedule = createRequestQueue();

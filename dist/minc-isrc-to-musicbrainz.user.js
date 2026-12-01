@@ -180,15 +180,16 @@
       media
     };
   }
-  async function runQuery(query, fetchFn, schedule) {
+  async function runQuery(query, fetchFn, schedule, signal) {
     const url = `${WS}?fmt=json&limit=25&query=${encodeURIComponent(query)}`;
-    const body = await mbGetJson(url, { queue: schedule, fetchFn });
+    const body = await mbGetJson(url, { queue: schedule, fetchFn, signal });
     const releases = Array.isArray(body.releases) ? body.releases : [];
     return releases.map(toReleaseHit);
   }
-  async function searchReleases(release, fetchFn = fetch, schedule = mbQueue) {
+  async function searchReleases(release, fetchFn = fetch, schedule = mbQueue, signal) {
     for (const query of buildQueries(release)) {
-      let hits = await runQuery(query, fetchFn, schedule);
+      signal?.throwIfAborted();
+      let hits = await runQuery(query, fetchFn, schedule, signal);
       if (query.startsWith("barcode:") && release.barcode) {
         hits = hits.filter((h) => h.barcode === release.barcode);
       }
@@ -447,6 +448,7 @@ via MINC ISRC to MusicBrainz v${version}`;
     return hit.media.map((m) => `${m.format ?? "?"} ${m.trackCount}`).join(" + ");
   }
   var panels = /* @__PURE__ */ new WeakMap();
+  var bodyPanels = /* @__PURE__ */ new WeakMap();
   var RELOADING = "MINC is reloading the track list, wait for it";
   var RETIRED = "This product view changed; close and open the product again";
   function retireStrayPanels(root) {
@@ -456,6 +458,8 @@ via MINC ISRC to MusicBrainz v${version}`;
     }
   }
   function enhanceModalBody(body, deps) {
+    const last = bodyPanels.get(body);
+    if (last && !last.inOwnBody()) last.disable(RETIRED);
     const release = parseProductModal(body);
     const detail = body.querySelector(DETAIL);
     const existing = body.querySelector(PANEL);
@@ -466,6 +470,7 @@ via MINC ISRC to MusicBrainz v${version}`;
     }
     const key = JSON.stringify(release);
     if (existing && old && old.key === key && !old.stale) return false;
+    old?.abortSearch();
     existing?.remove();
     const doc = body.ownerDocument;
     const analysis = analyze(release);
@@ -486,19 +491,26 @@ via MINC ISRC to MusicBrainz v${version}`;
     open.hidden = true;
     ui.append(submit, status, picker, mappingBox, warnings, open);
     detail.appendChild(ui);
+    let searching = null;
     const panel = {
       key,
       stale: false,
       inOwnBody: () => ui.isConnected && body.matches(MODAL_BODY) && ui.closest(MODAL_BODY) === body,
+      abortSearch: () => {
+        searching?.abort();
+        searching = null;
+      },
       disable: (message) => {
         if (panel.stale) return;
         panel.stale = true;
+        panel.abortSearch();
         submit.disabled = true;
         open.disabled = true;
         status.textContent = message;
       }
     };
     panels.set(ui, panel);
+    bodyPanels.set(body, panel);
     const isLive = () => !panel.stale && panel.inOwnBody() && body.closest(MODAL)?.matches(MODAL_OPEN) === true;
     if (analysis.submittableDiscs.length === 0) {
       submit.disabled = true;
@@ -599,16 +611,16 @@ via MINC ISRC to MusicBrainz v${version}`;
         li.append(use, doc.createTextNode(desc));
         list.appendChild(li);
       }
-      const last = el(doc, "li");
-      last.appendChild(noMbidButton());
+      const last2 = el(doc, "li");
+      last2.appendChild(noMbidButton());
       if (showSearchLink) {
         const a = el(doc, "a", "", " Search MusicBrainz by catalog number");
         a.href = mbSearchUrl(release.catalogNumber);
         a.target = "_blank";
         a.rel = "noopener";
-        last.append(doc.createTextNode(" "), a);
+        last2.append(doc.createTextNode(" "), a);
       }
-      list.appendChild(last);
+      list.appendChild(last2);
       picker.appendChild(list);
       picker.hidden = false;
     };
@@ -621,8 +633,10 @@ via MINC ISRC to MusicBrainz v${version}`;
       picker.hidden = true;
       picker.textContent = "";
       setStatus("Searching MusicBrainz...");
+      const controller = new AbortController();
+      searching = controller;
       try {
-        const hits = await deps.search(release);
+        const hits = await deps.search(release, controller.signal);
         if (isDropped()) return;
         if (hits.length === 1) choose(hits[0]);
         else if (hits.length === 0) {
@@ -637,6 +651,7 @@ via MINC ISRC to MusicBrainz v${version}`;
         setStatus(`MusicBrainz lookup failed (${e instanceof Error ? e.message : String(e)}). Try again.`);
         renderPicker([], false);
       } finally {
+        if (searching === controller) searching = null;
         submit.disabled = panel.stale;
       }
     });
@@ -757,7 +772,7 @@ via MINC ISRC to MusicBrainz v${version}`;
   function start() {
     const deps = {
       version: true ? "1.0.1" : "dev",
-      search: (release) => searchReleases(release),
+      search: (release, signal) => searchReleases(release, fetch, void 0, signal),
       open: (url) => {
         window.open(url, "_blank", "noopener");
       }

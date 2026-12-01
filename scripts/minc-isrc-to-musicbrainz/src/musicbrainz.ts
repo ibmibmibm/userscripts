@@ -48,20 +48,31 @@ export function toReleaseHit(json: unknown): MbReleaseHit {
   };
 }
 
-async function runQuery(query: string, fetchFn: typeof fetch, schedule: RequestQueue): Promise<MbReleaseHit[]> {
+async function runQuery(
+  query: string,
+  fetchFn: typeof fetch,
+  schedule: RequestQueue,
+  signal: AbortSignal | undefined,
+): Promise<MbReleaseHit[]> {
   const url = `${WS}?fmt=json&limit=25&query=${encodeURIComponent(query)}`;
-  const body = (await mbGetJson(url, { queue: schedule, fetchFn })) as Json;
+  const body = (await mbGetJson(url, { queue: schedule, fetchFn, signal })) as Json;
   const releases = Array.isArray(body.releases) ? (body.releases as unknown[]) : [];
   return releases.map(toReleaseHit);
 }
 
+/**
+ * Searches by barcode, then by catalog number. Aborting `signal` drops the request in flight and any
+ * query that still waits in the queue; the search then rejects.
+ */
 export async function searchReleases(
   release: MincRelease,
   fetchFn: typeof fetch = fetch,
   schedule: RequestQueue = mbQueue,
+  signal?: AbortSignal,
 ): Promise<MbReleaseHit[]> {
   for (const query of buildQueries(release)) {
-    let hits = await runQuery(query, fetchFn, schedule);
+    signal?.throwIfAborted();
+    let hits = await runQuery(query, fetchFn, schedule, signal);
     if (query.startsWith("barcode:") && release.barcode) {
       hits = hits.filter((h) => h.barcode === release.barcode);
     }
