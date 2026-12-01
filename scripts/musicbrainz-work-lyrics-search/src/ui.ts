@@ -279,7 +279,7 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
       const parsed = new (doc.defaultView as Window & typeof globalThis).DOMParser().parseFromString(text, "text/html");
       const rows = view.site.parse(parsed, view.site.origin);
       if (rows.length === 0) {
-        view.status.textContent = text.length > 1000 ? "No results parsed" : "No results";
+        view.status.textContent = text.length > 1000 && !view.site.noHits?.(parsed) ? "No results parsed" : "No results";
         return;
       }
       view.status.textContent = `${rows.length} result${rows.length === 1 ? "" : "s"}`;

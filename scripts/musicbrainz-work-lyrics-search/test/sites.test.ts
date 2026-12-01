@@ -98,6 +98,13 @@ describe("kashinavi", () => {
     expect(rows).toEqual([]);
   });
 
+  it("recognizes the no-hit page, but not a results page or unknown markup", () => {
+    const empty = siteDocument("kashinavi-empty", "https://kashinavi.com/search.php?kyoku=x&start=1");
+    expect(kashinavi.noHits!(empty)).toBe(true);
+    expect(kashinavi.noHits!(siteDocument("kashinavi-search", "https://kashinavi.com/search.php?kyoku=Lemon&start=1"))).toBe(false);
+    expect(kashinavi.noHits!(new JSDOM("<p>メンテナンス中</p>").window.document)).toBe(false);
+  });
+
   it("ignores the rows of a table nested in the result table", () => {
     const html = `<table>
       <tr><td colspan=5>「Lemon」の検索結果該当件数1件</td></tr>

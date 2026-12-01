@@ -40,6 +40,9 @@ function oldLyricsUrl(origin: string, url: string): string {
   return m ? `${origin}/song_view.html?${m[1]}` : url;
 }
 
+/** The paragraph a search without hits shows in place of the result table. */
+const NO_HITS = "該当データがありませんでした";
+
 export const kashinavi: Site = {
   id: "kashinavi",
   name: "歌詞ナビ",
@@ -65,5 +68,8 @@ export const kashinavi: Site = {
       rows.push(row({ url: oldLyricsUrl(origin, url), title: text(link), artist: text(cells[2]?.querySelector("a")) }));
     }
     return rows;
+  },
+  noHits(doc: Document): boolean {
+    return !findResultTable(doc) && Array.from(doc.querySelectorAll("p")).some((p) => text(p).startsWith(NO_HITS));
   },
 };

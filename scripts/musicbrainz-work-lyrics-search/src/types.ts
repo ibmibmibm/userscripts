@@ -26,6 +26,11 @@ export interface Site {
   emptyStatus?: number; // HTTP status the site answers when a search has no hits (uta-net: 404)
   buildUrl(q: Query): string;
   parse(doc: Document, origin: string): Row[];
+  /**
+   * True when the page is the site's own "no hits" page. Only sites whose no-hit page is known have
+   * it; without it, an empty parse of a long page reads as markup the parser did not understand.
+   */
+  noHits?(doc: Document): boolean;
 }
 
 export interface ScoredRow {

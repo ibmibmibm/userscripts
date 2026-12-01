@@ -1,6 +1,7 @@
 import { enhancePage, MARKER, NAME_INPUT, type UiDeps } from "../src/ui";
 import type { PageInfo, Site, WorkCredits, WorkPeople } from "../src/types";
-import { createDocument, editDocument } from "./helpers";
+import { kashinavi } from "../src/sites/kashinavi";
+import { createDocument, editDocument, fixtureHtml } from "./helpers";
 
 const MBID = "d2364f4b-3c9a-4698-af3e-0ec10eb52cf8";
 const editInfo: PageInfo = { kind: "edit", mbid: MBID, title: "Lemon" };
@@ -551,6 +552,28 @@ describe("enhancePage", () => {
     await settle();
     expect(count).toBe(2);
     expect(qa(panel, "site-status").map((s) => s.textContent)).toEqual(["No results parsed", "No results parsed"]);
+  });
+
+  it("says No results for a long page that the site recognizes as its no-hit page", async () => {
+    const doc = editDocument();
+    const siteC: Site = { ...siteA, id: "c", name: "Site C", noHits: (d) => d.querySelector(".none") !== null };
+    const long = "<p>" + "x".repeat(1200) + "</p>";
+    const { d } = deps({ sites: [siteC, siteA], fetchText: async () => `${long}<p class="none">No hits</p>` });
+    const panel = enhancePage(doc, editInfo, d)!;
+    await settle();
+    q<HTMLButtonElement>(panel, "search").click();
+    await settle();
+    expect(qa(panel, "site-status").map((s) => s.textContent)).toEqual(["No results", "No results parsed"]);
+  });
+
+  it("shows the KashiNavi no-hit page as No results", async () => {
+    const doc = editDocument();
+    const { d } = deps({ sites: [kashinavi], fetchText: async () => fixtureHtml("kashinavi-empty") });
+    const panel = enhancePage(doc, editInfo, d)!;
+    await settle();
+    q<HTMLButtonElement>(panel, "search").click();
+    await settle();
+    expect(q(panel, "site-status").textContent).toBe("No results");
   });
 
   it("shows Request failed with a Retry button that searches that site again", async () => {

@@ -571,6 +571,7 @@
     const m = /\/lyrics\/(\d+)\/?$/.exec(url);
     return m ? `${origin}/song_view.html?${m[1]}` : url;
   }
+  var NO_HITS = "該当データがありませんでした";
   var kashinavi = {
     id: "kashinavi",
     name: "歌詞ナビ",
@@ -596,6 +597,9 @@
         rows.push(row({ url: oldLyricsUrl(origin, url), title: text(link), artist: text(cells[2]?.querySelector("a")) }));
       }
       return rows;
+    },
+    noHits(doc) {
+      return !findResultTable(doc) && Array.from(doc.querySelectorAll("p")).some((p) => text(p).startsWith(NO_HITS));
     }
   };
 
@@ -978,7 +982,7 @@ fieldset.${MARKER} .${MARKER}-rows {
         const parsed = new doc.defaultView.DOMParser().parseFromString(text2, "text/html");
         const rows = view.site.parse(parsed, view.site.origin);
         if (rows.length === 0) {
-          view.status.textContent = text2.length > 1e3 ? "No results parsed" : "No results";
+          view.status.textContent = text2.length > 1e3 && !view.site.noHits?.(parsed) ? "No results parsed" : "No results";
           return;
         }
         view.status.textContent = `${rows.length} result${rows.length === 1 ? "" : "s"}`;
