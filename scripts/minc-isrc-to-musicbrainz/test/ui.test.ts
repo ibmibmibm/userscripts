@@ -526,4 +526,54 @@ describe("enhanceModalBody", () => {
     body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!.click();
     expect(new URL(opened[0]).searchParams.has("isrc2-1")).toBe(false);
   });
+  it("offers the no-MBID path instead of auto-selecting a sole release with no usable media", async () => {
+    const body = loadFixture("single-cd");
+    const h = toReleaseHit({ id: "x", title: "Empty Release", media: [] });
+    const { d, opened } = deps({ search: async () => [h] });
+    enhanceModalBody(body, d);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+
+    expect(body.querySelector(".minc-isrc-mb-status")!.textContent).toContain("no usable media");
+    expect(body.querySelector<HTMLElement>(".minc-isrc-mb-picker")!.hidden).toBe(false);
+    expect(body.querySelector<HTMLElement>(".minc-isrc-mb-mapping")!.hidden).toBe(true);
+    const open = body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!;
+    expect(open.hidden).toBe(true);
+    open.click();
+    expect(opened).toHaveLength(0);
+
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-nombid")!.click();
+    expect(open.hidden).toBe(false);
+    expect(open.disabled).toBe(false);
+    open.click();
+    expect(opened).toHaveLength(1);
+    const u = new URL(opened[0]);
+    expect(u.searchParams.has("musicbrainzid")).toBe(false);
+    expect(u.searchParams.get("isrc1-1")).toBe("JPVP01106901");
+  });
+
+  it("blocks export and explains why when every disc is excluded", async () => {
+    const body = loadFixture("cd-bluray");
+    const { d, opened } = deps({ search: async () => [hit("barcode-cd-bluray")] });
+    enhanceModalBody(body, d);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+    const open = body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!;
+    expect(open.disabled).toBe(false);
+    const boxes = body.querySelectorAll<HTMLInputElement>(".minc-isrc-mb-mapping input[type=checkbox]");
+    for (const b of Array.from(boxes)) {
+      b.checked = false;
+      b.dispatchEvent(new (body.ownerDocument.defaultView as Window & typeof globalThis).Event("change"));
+    }
+    expect(open.disabled).toBe(true);
+    expect(body.querySelector(".minc-isrc-mb-warnings")!.textContent).toContain("No disc is included");
+    open.disabled = false;
+    open.click();
+    expect(opened).toHaveLength(0);
+    expect(body.querySelector(".minc-isrc-mb-status")!.textContent).toContain("No ISRCs to export");
+
+    boxes[0].checked = true;
+    boxes[0].dispatchEvent(new (body.ownerDocument.defaultView as Window & typeof globalThis).Event("change"));
+    expect(open.disabled).toBe(false);
+  });
 });

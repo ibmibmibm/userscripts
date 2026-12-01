@@ -533,6 +533,7 @@ via MINC ISRC to MusicBrainz v${version}`;
     ui.append(submit, status, picker, mappingBox, warnings, open);
     detail.appendChild(ui);
     let searching = null;
+    let lastHits = [];
     const panel = {
       key,
       stale: false,
@@ -568,7 +569,8 @@ via MINC ISRC to MusicBrainz v${version}`;
     };
     const renderWarnings = () => {
       const check = checkMapping(release, state.mapping, state.hit);
-      open.disabled = panel.stale || check.errors.length > 0;
+      const noneIncluded = !state.mapping.some((m) => m.included);
+      open.disabled = panel.stale || check.errors.length > 0 || noneIncluded;
       warnings.textContent = "";
       const lines = [];
       if (release.unshownDiscs.length > 0) {
@@ -577,6 +579,7 @@ via MINC ISRC to MusicBrainz v${version}`;
       }
       for (const d of analysis.duplicateIsrcs) lines.push(`Warning: ISRC ${d.isrc} appears on ${d.where.join(" and ")}`);
       for (const m of check.marks) lines.push(`Warning: ${m}`);
+      if (noneIncluded) lines.push("Warning: No disc is included; include at least one disc to export its ISRCs");
       if (analysis.tracksWithoutIsrc.length > 0) {
         const list = analysis.tracksWithoutIsrc.map((t) => `Disc ${t.disc} track ${t.track}`).join(", ");
         lines.push(`Note: ${analysis.tracksWithoutIsrc.length} track(s) without ISRC will be skipped: ${list}`);
@@ -641,6 +644,17 @@ via MINC ISRC to MusicBrainz v${version}`;
       open.hidden = false;
     };
     const choose = (hit) => {
+      if (hit && hit.media.length === 0) {
+        state.hit = null;
+        state.mapping = [];
+        mappingBox.hidden = true;
+        mappingBox.textContent = "";
+        warnings.textContent = "";
+        open.hidden = true;
+        renderPicker(lastHits.filter((h) => h.media.length > 0), true);
+        setStatus(`Release ${hit.title} has no usable media on MusicBrainz; choose another release or use No MBID`);
+        return;
+      }
       state.hit = hit;
       state.mapping = defaultMapping(release, analysis, hit);
       picker.hidden = true;
@@ -689,12 +703,14 @@ via MINC ISRC to MusicBrainz v${version}`;
       warnings.textContent = "";
       picker.hidden = true;
       picker.textContent = "";
+      lastHits = [];
       setStatus("Searching MusicBrainz...");
       const controller = new AbortController();
       searching = controller;
       try {
         const hits = await deps.search(release, controller.signal);
         if (isDropped()) return;
+        lastHits = hits;
         if (hits.length === 1) choose(hits[0]);
         else if (hits.length === 0) {
           setStatus("No MusicBrainz release found");
@@ -716,6 +732,10 @@ via MINC ISRC to MusicBrainz v${version}`;
       if (!isLive()) return;
       try {
         const entries = collectEntries(release, state.mapping);
+        if (entries.length === 0) {
+          setStatus("No ISRCs to export; include at least one disc");
+          return;
+        }
         const url = buildMagicIsrcUrl({ mbid: state.hit?.mbid ?? null, editNote: buildEditNote(release, deps.version), entries });
         deps.open(url);
       } catch (e) {

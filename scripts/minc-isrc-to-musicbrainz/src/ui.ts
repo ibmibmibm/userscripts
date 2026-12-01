@@ -105,6 +105,8 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
 
   /** Aborts the search that runs now, if any. */
   let searching: AbortController | null = null;
+  /** The results of the last search, so the picker can return after a release that cannot be used. */
+  let lastHits: MbReleaseHit[] = [];
 
   const panel: Panel = {
     key,
@@ -151,7 +153,8 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
   const renderWarnings = () => {
     // One check gives both the warnings and the errors that block export.
     const check = checkMapping(release, state.mapping, state.hit);
-    open.disabled = panel.stale || check.errors.length > 0;
+    const noneIncluded = !state.mapping.some((m) => m.included);
+    open.disabled = panel.stale || check.errors.length > 0 || noneIncluded;
     warnings.textContent = "";
     const lines: string[] = [];
     if (release.unshownDiscs.length > 0) {
@@ -160,6 +163,7 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
     }
     for (const d of analysis.duplicateIsrcs) lines.push(`Warning: ISRC ${d.isrc} appears on ${d.where.join(" and ")}`);
     for (const m of check.marks) lines.push(`Warning: ${m}`);
+    if (noneIncluded) lines.push("Warning: No disc is included; include at least one disc to export its ISRCs");
     if (analysis.tracksWithoutIsrc.length > 0) {
       const list = analysis.tracksWithoutIsrc.map((t) => `Disc ${t.disc} track ${t.track}`).join(", ");
       lines.push(`Note: ${analysis.tracksWithoutIsrc.length} track(s) without ISRC will be skipped: ${list}`);
@@ -227,6 +231,18 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
   };
 
   const choose = (hit: MbReleaseHit | null) => {
+    // A release without usable media has nowhere to put the ISRCs; offer another release or the no-MBID path.
+    if (hit && hit.media.length === 0) {
+      state.hit = null;
+      state.mapping = [];
+      mappingBox.hidden = true;
+      mappingBox.textContent = "";
+      warnings.textContent = "";
+      open.hidden = true;
+      renderPicker(lastHits.filter((h) => h.media.length > 0), true);
+      setStatus(`Release ${hit.title} has no usable media on MusicBrainz; choose another release or use No MBID`);
+      return;
+    }
     state.hit = hit;
     state.mapping = defaultMapping(release, analysis, hit);
     picker.hidden = true;
@@ -278,6 +294,7 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
     warnings.textContent = "";
     picker.hidden = true;
     picker.textContent = "";
+    lastHits = [];
     setStatus("Searching MusicBrainz...");
     const controller = new AbortController();
     searching = controller;
@@ -285,6 +302,7 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
       const hits = await deps.search(release, controller.signal);
       // MINC reloaded or replaced the modal while the search ran; this panel no longer shows its data.
       if (isDropped()) return;
+      lastHits = hits;
       if (hits.length === 1) choose(hits[0]);
       else if (hits.length === 0) {
         setStatus("No MusicBrainz release found");
@@ -307,6 +325,10 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
     if (!isLive()) return;
     try {
       const entries = collectEntries(release, state.mapping);
+      if (entries.length === 0) {
+        setStatus("No ISRCs to export; include at least one disc");
+        return;
+      }
       const url = buildMagicIsrcUrl({ mbid: state.hit?.mbid ?? null, editNote: buildEditNote(release, deps.version), entries });
       deps.open(url);
     } catch (e) {
