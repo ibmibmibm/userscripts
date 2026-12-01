@@ -248,8 +248,13 @@
     return text.replace(/ /g, " ").trim();
   }
   function jwidIswc(doc) {
-    const m = textOf(doc.querySelector(".baseinfo--iswc")).match(/T-\s*\d{3}\.\d{3}\.\d{3}-\d/);
-    return m ? iswcOf(m[0]) : null;
+    const block2 = doc.querySelector(".baseinfo--iswc");
+    if (!block2) return null;
+    for (const el2 of Array.from(block2.querySelectorAll("strong, a:not(.ico_info)"))) {
+      const iswc = iswcOf(textOf(el2));
+      if (iswc) return iswc;
+    }
+    return iswcOf(textOf(block2).replace(/^ISWC/, ""));
   }
   function parseJwid(doc) {
     const nameEl = doc.querySelector(".baseinfo--name");

@@ -106,6 +106,20 @@ describe("parseJwid", () => {
     expect(info.iswc).toBe("T-102.054.195-9");
   });
 
+  it.each([
+    ["in the page's <strong>", false],
+    ["in a link that replaced the <strong>", true],
+  ])("reads an ISWC with spaces %s", (_, asLink) => {
+    const doc = jwidDocument("jwid-70342415");
+    const iswc = doc.querySelector(".baseinfo--iswc strong")!;
+    if (asLink) {
+      iswc.replaceWith(Object.assign(doc.createElement("a"), { href: "https://example.org/", textContent: "T-102. 054.195-9" }));
+    } else {
+      iswc.textContent = "T-102. 054.195-9";
+    }
+    expect(parseJwid(doc)!.iswc).toBe("T-102.054.195-9");
+  });
+
   it("returns null without .baseinfo--name", () => {
     expect(parseJwid(emptyDocument())).toBeNull();
   });

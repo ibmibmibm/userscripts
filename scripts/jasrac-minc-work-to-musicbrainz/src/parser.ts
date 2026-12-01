@@ -77,10 +77,18 @@ function jwidName(nameEl: Element): string {
   return text.replace(/ /g, " ").trim();
 }
 
-/** The ISWC in `.baseinfo--iswc`, whether the page has it in a <strong> or another script made that a link. */
+/**
+ * The ISWC in `.baseinfo--iswc`, whether the page has it in a <strong> or another script made that a link.
+ * Without either, the block text after its "ISWC" label is read. `iswcOf` drops any spaces in the code.
+ */
 function jwidIswc(doc: Document): string | null {
-  const m = textOf(doc.querySelector(".baseinfo--iswc")).match(/T-\s*\d{3}\.\d{3}\.\d{3}-\d/);
-  return m ? iswcOf(m[0]) : null;
+  const block = doc.querySelector(".baseinfo--iswc");
+  if (!block) return null;
+  for (const el of Array.from(block.querySelectorAll("strong, a:not(.ico_info)"))) {
+    const iswc = iswcOf(textOf(el));
+    if (iswc) return iswc;
+  }
+  return iswcOf(textOf(block).replace(/^ISWC/, ""));
 }
 
 export function parseJwid(doc: Document): WorkInfo | null {
