@@ -1,3 +1,5 @@
+import { abortReason } from "./timeout-signal";
+
 export interface GmResponse {
   status: number;
   responseText: string;
@@ -36,11 +38,6 @@ declare global {
 /** True for a 2xx status. */
 export function isSuccess(status: number): boolean {
   return status >= 200 && status < 300;
-}
-
-/** The abort reason of a signal, or an AbortError when it has none. */
-function abortReason(signal: AbortSignal): unknown {
-  return signal.reason ?? new DOMException("The request was aborted.", "AbortError");
 }
 
 /**

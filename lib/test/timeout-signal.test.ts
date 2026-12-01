@@ -1,4 +1,4 @@
-import { throwIfAborted, timeoutSignal } from "../timeout-signal";
+import { abortReason as reasonOf, throwIfAborted, timeoutSignal } from "../timeout-signal";
 
 /** Resolves with the abort reason of `signal`. */
 function abortReason(signal: AbortSignal): Promise<unknown> {
@@ -106,5 +106,27 @@ describe("throwIfAborted", () => {
     }
     expect(thrown).toBeInstanceOf(DOMException);
     expect((thrown as DOMException).name).toBe("AbortError");
+  });
+});
+
+describe("abortReason", () => {
+  it("keeps any reason the signal has, null too", () => {
+    const ctrl = new AbortController();
+    ctrl.abort(null);
+    expect(reasonOf(ctrl.signal)).toBeNull();
+    expect(() => throwIfAborted(ctrl.signal)).toThrow();
+    let thrown: unknown = "nothing";
+    try {
+      throwIfAborted(ctrl.signal);
+    } catch (e) {
+      thrown = e;
+    }
+    expect(thrown).toBeNull();
+  });
+
+  it("gives an AbortError only when the reason is undefined", () => {
+    const reason = reasonOf({ aborted: true, reason: undefined } as AbortSignal);
+    expect(reason).toBeInstanceOf(DOMException);
+    expect((reason as DOMException).name).toBe("AbortError");
   });
 });

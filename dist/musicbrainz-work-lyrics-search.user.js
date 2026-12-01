@@ -21,12 +21,45 @@
 // ==/UserScript==
 "use strict";
 (() => {
+  // lib/timeout-signal.ts
+  function timeoutSignal(ms, signal) {
+    const timeout = typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(ms) : fallbackTimeout(ms);
+    if (!signal) return timeout;
+    if (typeof AbortSignal.any === "function") return AbortSignal.any([signal, timeout]);
+    return fallbackAny([signal, timeout]);
+  }
+  function fallbackTimeout(ms) {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new DOMException("The operation timed out.", "TimeoutError")), ms);
+    return controller.signal;
+  }
+  function fallbackAny(signals) {
+    const controller = new AbortController();
+    const aborted = signals.find((s) => s.aborted);
+    if (aborted) {
+      controller.abort(aborted.reason);
+      return controller.signal;
+    }
+    const listeners = signals.map((s) => {
+      const listener = () => {
+        controller.abort(s.reason);
+        signals.forEach((t, i) => t.removeEventListener("abort", listeners[i]));
+      };
+      s.addEventListener("abort", listener);
+      return listener;
+    });
+    return controller.signal;
+  }
+  function abortReason(signal) {
+    return signal.reason !== void 0 ? signal.reason : new DOMException("The operation was aborted.", "AbortError");
+  }
+  function throwIfAborted(signal) {
+    if (signal?.aborted) throw abortReason(signal);
+  }
+
   // lib/gm-request.ts
   function isSuccess(status) {
     return status >= 200 && status < 300;
-  }
-  function abortReason(signal) {
-    return signal.reason ?? new DOMException("The request was aborted.", "AbortError");
   }
   function gmRequest(details, request, signal) {
     return new Promise((resolve, reject) => {
@@ -167,40 +200,6 @@
     }
     if (taken()) return "added";
     return ours() && draftInput(urlInputs(doc)) === input ? "unconfirmed" : "failed";
-  }
-
-  // lib/timeout-signal.ts
-  function timeoutSignal(ms, signal) {
-    const timeout = typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(ms) : fallbackTimeout(ms);
-    if (!signal) return timeout;
-    if (typeof AbortSignal.any === "function") return AbortSignal.any([signal, timeout]);
-    return fallbackAny([signal, timeout]);
-  }
-  function fallbackTimeout(ms) {
-    const controller = new AbortController();
-    setTimeout(() => controller.abort(new DOMException("The operation timed out.", "TimeoutError")), ms);
-    return controller.signal;
-  }
-  function fallbackAny(signals) {
-    const controller = new AbortController();
-    const aborted = signals.find((s) => s.aborted);
-    if (aborted) {
-      controller.abort(aborted.reason);
-      return controller.signal;
-    }
-    const listeners = signals.map((s) => {
-      const listener = () => {
-        controller.abort(s.reason);
-        signals.forEach((t, i) => t.removeEventListener("abort", listeners[i]));
-      };
-      s.addEventListener("abort", listener);
-      return listener;
-    });
-    return controller.signal;
-  }
-  function throwIfAborted(signal) {
-    if (!signal?.aborted) return;
-    throw signal.reason !== void 0 ? signal.reason : new DOMException("The operation was aborted.", "AbortError");
   }
 
   // lib/musicbrainz-queue.ts

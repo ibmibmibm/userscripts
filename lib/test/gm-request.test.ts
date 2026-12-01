@@ -35,6 +35,16 @@ describe("gmRequest", () => {
     await expect(promise).rejects.toMatchObject({ name: "AbortError" });
   });
 
+  it("keeps a null abort reason, before and after the request starts", async () => {
+    const early = new AbortController();
+    early.abort(null);
+    await expect(gmRequest({ method: "GET", url: "u", timeout: 1 }, () => {}, early.signal)).rejects.toBeNull();
+    const late = new AbortController();
+    const promise = gmRequest({ method: "GET", url: "u", timeout: 1 }, () => {}, late.signal);
+    late.abort(null);
+    await expect(promise).rejects.toBeNull();
+  });
+
   it("starts no request for a signal that has aborted already", async () => {
     let started = 0;
     const controller = new AbortController();

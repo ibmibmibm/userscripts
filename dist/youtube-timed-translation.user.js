@@ -45,6 +45,9 @@
     });
     return controller.signal;
   }
+  function abortReason(signal) {
+    return signal.reason !== void 0 ? signal.reason : new DOMException("The operation was aborted.", "AbortError");
+  }
 
   // scripts/youtube-timed-translation/src/cache.ts
   var LruCache = class {
@@ -110,9 +113,6 @@
   // lib/gm-request.ts
   function isSuccess(status) {
     return status >= 200 && status < 300;
-  }
-  function abortReason(signal) {
-    return signal.reason ?? new DOMException("The request was aborted.", "AbortError");
   }
   function gmRequest(details, request, signal) {
     return new Promise((resolve, reject) => {

@@ -63,9 +63,11 @@
     });
     return controller.signal;
   }
+  function abortReason(signal) {
+    return signal.reason !== void 0 ? signal.reason : new DOMException("The operation was aborted.", "AbortError");
+  }
   function throwIfAborted(signal) {
-    if (!signal?.aborted) return;
-    throw signal.reason !== void 0 ? signal.reason : new DOMException("The operation was aborted.", "AbortError");
+    if (signal?.aborted) throw abortReason(signal);
   }
 
   // lib/musicbrainz-queue.ts
