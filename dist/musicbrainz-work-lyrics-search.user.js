@@ -680,9 +680,10 @@ fieldset.${MARKER} .${MARKER}-rows {
     });
     let partialArtist = null;
     let partialPages = 0;
+    const artistIsPartial = (artist) => partialArtist !== null && artist.trim() === partialArtist;
     const siteQuery = (q) => {
       const out = searchQuery(q);
-      if (partialArtist !== null && q.artist === partialArtist) out.artist = "";
+      if (artistIsPartial(q.artist)) out.artist = "";
       return out;
     };
     const updateMusixmatch = () => {
@@ -690,7 +691,11 @@ fieldset.${MARKER} .${MARKER}-rows {
       musixmatch.href = `${MUSIXMATCH_SEARCH}?query=${encodeURIComponent([q.title, q.artist].filter(Boolean).join(" "))}`;
     };
     inputs.title.addEventListener("input", updateMusixmatch);
-    inputs.artist.addEventListener("input", updateMusixmatch);
+    inputs.artist.addEventListener("input", () => {
+      partialArtist = null;
+      partialPages = 0;
+      updateMusixmatch();
+    });
     updateMusixmatch();
     const views = deps.sites.map((site) => {
       const box = el(doc, "div", "site");
@@ -793,7 +798,7 @@ fieldset.${MARKER} .${MARKER}-rows {
           if (!inputs[f].value) inputs[f].value = people[f];
         }
         const artist = inputs.artist.value;
-        const prefilled = partialArtist !== null && artist.trim() === partialArtist;
+        const prefilled = artistIsPartial(artist);
         const fewer = prefilled && people.artistIncomplete === true && (people.artistPages ?? 0) < partialPages;
         if ((!artist || prefilled) && !fewer) {
           inputs.artist.value = people.artist;

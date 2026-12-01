@@ -251,6 +251,47 @@ describe("enhancePage", () => {
     expect(fetched[0]).toBe("https://a.invalid/s?t=Lemon&ar=%E7%B1%B3%E6%B4%A5%E7%8E%84%E5%B8%AB");
   });
 
+  /** Types into a panel field the way a user does: a new value and an input event. */
+  function typeInto(input: HTMLInputElement, value: string): void {
+    input.value = value;
+    input.dispatchEvent(new input.ownerDocument.defaultView!.Event("input", { bubbles: true }));
+  }
+
+  it("sends a sampled artist to the sites once the user has typed it, also when the text is the prefilled one again", async () => {
+    const doc = editDocument();
+    const { d, fetched } = deps({ lookupPeople: async () => ({ artist: "米津玄師", lyricist: "", composer: "", artistSampled: true }) });
+    const panel = enhancePage(doc, editInfo, d)!;
+    await settle();
+    const artist = q<HTMLInputElement>(panel, "artist");
+    typeInto(artist, "米津");
+    typeInto(artist, "米津玄師");
+    expect(q<HTMLAnchorElement>(panel, "musixmatch").href).toBe("https://www.musixmatch.com/search?query=Lemon%20%E7%B1%B3%E6%B4%A5%E7%8E%84%E5%B8%AB");
+    q<HTMLButtonElement>(panel, "search").click();
+    await settle();
+    expect(fetched[0]).toBe("https://a.invalid/s?t=Lemon&ar=%E7%B1%B3%E6%B4%A5%E7%8E%84%E5%B8%AB");
+  });
+
+  it("keeps an artist the user typed back to the partial value when a retry completes", async () => {
+    const doc = editDocument();
+    let complete = false;
+    const { d, fetched } = deps({
+      lookupPeople: async () =>
+        complete ? { artist: "A / B", lyricist: "L", composer: "C" } : { artist: "A", lyricist: "L", composer: "C", artistIncomplete: true, artistError: "HTTP 503" },
+    });
+    const panel = enhancePage(doc, editInfo, d)!;
+    await settle();
+    const artist = q<HTMLInputElement>(panel, "artist");
+    typeInto(artist, "");
+    typeInto(artist, "A");
+    complete = true;
+    q<HTMLButtonElement>(panel, "lookup-retry").click();
+    await settle();
+    expect(artist.value).toBe("A");
+    q<HTMLButtonElement>(panel, "search").click();
+    await settle();
+    expect(fetched[0]).toBe("https://a.invalid/s?t=Lemon&ar=A");
+  });
+
   it("searches every site with the current fields, ranks rows, and marks matched fields", async () => {
     const doc = editDocument();
     const { d, fetched } = deps();

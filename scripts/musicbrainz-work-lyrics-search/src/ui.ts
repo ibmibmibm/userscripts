@@ -135,14 +135,18 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
   /**
    * An artist read from only some of the recordings (a sample of a large work, or the pages read
    * before a request failed) may miss the singer a site lists, so while the field still holds that
-   * prefilled value it ranks the results but goes to no site.
+   * prefilled value it ranks the results but goes to no site, and a later lookup may replace it.
+   * This marker holds the prefilled text while the field holds the lookup's text, and is null once
+   * the user has typed in the field: typed text is the user's, also when it equals the prefilled text.
    */
   let partialArtist: string | null = null;
   /** Recordings pages the partial artist of an incomplete lookup comes from; 0 for other artists. */
   let partialPages = 0;
+  /** True while the field holds the partial artist the lookup wrote. */
+  const artistIsPartial = (artist: string): boolean => partialArtist !== null && artist.trim() === partialArtist;
   const siteQuery = (q: Query): Query => {
     const out = searchQuery(q);
-    if (partialArtist !== null && q.artist === partialArtist) out.artist = "";
+    if (artistIsPartial(q.artist)) out.artist = "";
     return out;
   };
   const updateMusixmatch = () => {
@@ -150,7 +154,11 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
     musixmatch.href = `${MUSIXMATCH_SEARCH}?query=${encodeURIComponent([q.title, q.artist].filter(Boolean).join(" "))}`;
   };
   inputs.title.addEventListener("input", updateMusixmatch);
-  inputs.artist.addEventListener("input", updateMusixmatch);
+  inputs.artist.addEventListener("input", () => {
+    partialArtist = null;
+    partialPages = 0;
+    updateMusixmatch();
+  });
   updateMusixmatch();
 
   const views: SiteView[] = deps.sites.map((site) => {
@@ -263,7 +271,7 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
         if (!inputs[f].value) inputs[f].value = people[f];
       }
       const artist = inputs.artist.value;
-      const prefilled = partialArtist !== null && artist.trim() === partialArtist;
+      const prefilled = artistIsPartial(artist);
       const fewer = prefilled && people.artistIncomplete === true && (people.artistPages ?? 0) < partialPages;
       if ((!artist || prefilled) && !fewer) {
         inputs.artist.value = people.artist;
