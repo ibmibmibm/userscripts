@@ -1,39 +1,15 @@
-export interface GmResponse {
-  status: number;
-  responseText: string;
-}
+import { gmRequest, isSuccess, successText, type GmDetails, type GmRequest } from "../../../lib/gm-request";
 
-export interface GmDetails {
-  method: "GET";
-  url: string;
-  timeout: number;
-  overrideMimeType?: string;
-  onload: (r: GmResponse) => void;
-  onerror: () => void;
-  ontimeout: () => void;
-}
-
-export type GmRequest = (d: GmDetails) => void;
+export type { GmDetails, GmRequest };
 
 /**
  * GET a page through the userscript manager (cross-origin, with the site's cookies).
  * A response with the site's emptyStatus resolves to "" (no hits); other non-2xx statuses reject.
  */
-export function gmFetchText(url: string, charset: string | undefined, request: GmRequest, emptyStatus?: number): Promise<string> {
-  return new Promise<string>((resolve, reject) => {
-    const details: GmDetails = {
-      method: "GET",
-      url,
-      timeout: 15000,
-      onload: (r) => {
-        if (r.status >= 200 && r.status < 300) resolve(r.responseText);
-        else if (r.status === emptyStatus) resolve("");
-        else reject(new Error(`HTTP ${r.status}`));
-      },
-      onerror: () => reject(new Error("Request failed")),
-      ontimeout: () => reject(new Error("Timed out")),
-    };
-    if (charset) details.overrideMimeType = `text/html; charset=${charset}`;
-    request(details);
-  });
+export async function gmFetchText(url: string, charset: string | undefined, request: GmRequest, emptyStatus?: number): Promise<string> {
+  const details: Parameters<typeof gmRequest>[0] = { method: "GET", url, timeout: 15000 };
+  if (charset) details.overrideMimeType = `text/html; charset=${charset}`;
+  const r = await gmRequest(details, request);
+  if (!isSuccess(r.status) && r.status === emptyStatus) return "";
+  return successText(r);
 }

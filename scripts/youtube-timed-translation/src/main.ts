@@ -1,6 +1,6 @@
 import { LruCache } from "./cache";
 import { observeCaptionRequests, originalTrackUrl, trackKey, videoIdFromUrl } from "./captions";
-import { gmPostForm, type GmDetails } from "./fetch";
+import { gmPostForm } from "./fetch";
 import { parseWords, type Json3 } from "./json3";
 import { mountOverlay, type Overlay } from "./overlay";
 import { mountPanel, type Panel } from "./panel";
@@ -8,7 +8,6 @@ import { activeIndex, linesFor, toSentences, type Sentence } from "./sentences";
 import { installMenu, loadSettings, saveSettings, type Settings, type Store } from "./settings";
 import { googleTranslator, translateAll, type Translator } from "./translate";
 
-declare function GM_xmlhttpRequest(details: GmDetails): void;
 declare function GM_getValue<T>(key: string, fallback: T): T;
 declare function GM_setValue(key: string, value: unknown): void;
 declare function GM_registerMenuCommand(label: string, onClick: () => void): unknown;

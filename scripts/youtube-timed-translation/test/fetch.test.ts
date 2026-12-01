@@ -10,7 +10,7 @@ describe("gmPostForm", () => {
     await expect(gmPostForm("https://translate.googleapis.com/x", { q: "a b\n是" }, request)).resolves.toBe("[]");
     expect(seen!.method).toBe("POST");
     expect(seen!.data).toBe("q=a+b%0A%E6%98%AF");
-    expect(seen!.headers["Content-Type"]).toContain("application/x-www-form-urlencoded");
+    expect(seen!.headers?.["Content-Type"]).toContain("application/x-www-form-urlencoded");
   });
 
   it("rejects on HTTP errors, network errors, and timeouts", async () => {

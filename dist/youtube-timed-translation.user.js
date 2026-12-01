@@ -77,24 +77,39 @@
     observer.observe({ type: "resource", buffered: true });
   }
 
-  // scripts/youtube-timed-translation/src/fetch.ts
-  var TIMEOUT_MS = 15e3;
-  function gmPostForm(url, form, request) {
+  // lib/gm-request.ts
+  function isSuccess(status) {
+    return status >= 200 && status < 300;
+  }
+  function gmRequest(details, request) {
     return new Promise((resolve, reject) => {
       request({
-        method: "POST",
-        url,
-        data: new URLSearchParams(form).toString(),
-        headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
-        timeout: TIMEOUT_MS,
-        onload: (r) => {
-          if (r.status >= 200 && r.status < 300) resolve(r.responseText);
-          else reject(new Error(`HTTP ${r.status}`));
-        },
+        ...details,
+        onload: (r) => resolve({ status: r.status, responseText: r.responseText }),
         onerror: () => reject(new Error("Request failed")),
         ontimeout: () => reject(new Error("Timed out"))
       });
     });
+  }
+  function successText(r) {
+    if (isSuccess(r.status)) return r.responseText;
+    throw new Error(`HTTP ${r.status}`);
+  }
+
+  // scripts/youtube-timed-translation/src/fetch.ts
+  var TIMEOUT_MS = 15e3;
+  async function gmPostForm(url, form, request) {
+    const r = await gmRequest(
+      {
+        method: "POST",
+        url,
+        data: new URLSearchParams(form).toString(),
+        headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+        timeout: TIMEOUT_MS
+      },
+      request
+    );
+    return successText(r);
   }
 
   // scripts/youtube-timed-translation/src/json3.ts

@@ -1,4 +1,4 @@
-import { gmFetchText, type GmDetails } from "./fetch";
+import { gmFetchText } from "./fetch";
 import { addLink, hasLink } from "./links";
 import { createRequestQueue } from "../../../lib/musicbrainz-queue";
 import { fetchJson, lookupWorkPeople, mbidFromUrl } from "./musicbrainz";
@@ -7,7 +7,6 @@ import type { PageInfo } from "./types";
 import { enhancePage, MARKER, type UiDeps } from "./ui";
 
 declare const __VERSION__: string;
-declare function GM_xmlhttpRequest(details: GmDetails): void;
 
 export const VERSION: string = typeof __VERSION__ === "string" ? __VERSION__ : "dev";
 

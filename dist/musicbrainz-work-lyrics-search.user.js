@@ -21,24 +21,32 @@
 // ==/UserScript==
 "use strict";
 (() => {
-  // scripts/musicbrainz-work-lyrics-search/src/fetch.ts
-  function gmFetchText(url, charset, request, emptyStatus) {
+  // lib/gm-request.ts
+  function isSuccess(status) {
+    return status >= 200 && status < 300;
+  }
+  function gmRequest(details, request) {
     return new Promise((resolve, reject) => {
-      const details = {
-        method: "GET",
-        url,
-        timeout: 15e3,
-        onload: (r) => {
-          if (r.status >= 200 && r.status < 300) resolve(r.responseText);
-          else if (r.status === emptyStatus) resolve("");
-          else reject(new Error(`HTTP ${r.status}`));
-        },
+      request({
+        ...details,
+        onload: (r) => resolve({ status: r.status, responseText: r.responseText }),
         onerror: () => reject(new Error("Request failed")),
         ontimeout: () => reject(new Error("Timed out"))
-      };
-      if (charset) details.overrideMimeType = `text/html; charset=${charset}`;
-      request(details);
+      });
     });
+  }
+  function successText(r) {
+    if (isSuccess(r.status)) return r.responseText;
+    throw new Error(`HTTP ${r.status}`);
+  }
+
+  // scripts/musicbrainz-work-lyrics-search/src/fetch.ts
+  async function gmFetchText(url, charset, request, emptyStatus) {
+    const details = { method: "GET", url, timeout: 15e3 };
+    if (charset) details.overrideMimeType = `text/html; charset=${charset}`;
+    const r = await gmRequest(details, request);
+    if (!isSuccess(r.status) && r.status === emptyStatus) return "";
+    return successText(r);
   }
 
   // scripts/musicbrainz-work-lyrics-search/src/links.ts
