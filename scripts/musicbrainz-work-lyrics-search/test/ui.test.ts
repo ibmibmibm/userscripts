@@ -524,6 +524,72 @@ describe("enhancePage", () => {
     expect(q(rows[0], "added").textContent).toBe("added");
   });
 
+  it("announces a successful Add and keeps the keyboard focus in the row", async () => {
+    const doc = editDocument();
+    const editor = doc.querySelector<HTMLInputElement>("#external-links-editor input[type=url]")!;
+    // The real addLink types into the external links editor, which takes the focus.
+    const { d } = deps({ addLink: async () => (editor.focus(), true) });
+    const panel = enhancePage(doc, editInfo, d)!;
+    await settle();
+    q<HTMLButtonElement>(panel, "search").click();
+    await settle();
+    const row = qa(panel.querySelector(`.${MARKER}-site[data-site="a"]`)!, "row")[0];
+    const add = q<HTMLButtonElement>(row, "add");
+    add.focus();
+    add.click();
+    await settle();
+    expect(q(panel, "status").textContent).toBe("Added https://a.invalid/2");
+    expect(doc.activeElement === q(row, "added")).toBe(true);
+  });
+
+  it("leaves the focus where the user moved it while Add waited", async () => {
+    for (const result of [true, false]) {
+      const doc = editDocument();
+      let panel!: HTMLElement;
+      const { d } = deps({ addLink: async () => (q<HTMLInputElement>(panel, "title").focus(), result) });
+      panel = enhancePage(doc, editInfo, d)!;
+      await settle();
+      q<HTMLButtonElement>(panel, "search").click();
+      await settle();
+      const row = qa(panel.querySelector(`.${MARKER}-site[data-site="a"]`)!, "row")[0];
+      const add = q<HTMLButtonElement>(row, "add");
+      add.focus();
+      add.click();
+      await settle();
+      expect(doc.activeElement === q(panel, "title")).toBe(true);
+    }
+  });
+
+  it("gives the focus back to Add when a failed Add left it nowhere", async () => {
+    const doc = editDocument();
+    const { d } = deps({ addLink: async () => ((doc.activeElement as HTMLElement | null)?.blur(), false) });
+    const panel = enhancePage(doc, editInfo, d)!;
+    await settle();
+    q<HTMLButtonElement>(panel, "search").click();
+    await settle();
+    const row = qa(panel.querySelector(`.${MARKER}-site[data-site="a"]`)!, "row")[0];
+    const add = q<HTMLButtonElement>(row, "add");
+    add.focus();
+    add.click();
+    await settle();
+    expect(doc.activeElement === add).toBe(true);
+  });
+
+  it("leaves the focus alone when Add was clicked without the focus on it", async () => {
+    const doc = editDocument();
+    const editor = doc.createElement("input");
+    doc.body.appendChild(editor);
+    const { d } = deps({ addLink: async () => (editor.focus(), true) });
+    const panel = enhancePage(doc, editInfo, d)!;
+    await settle();
+    q<HTMLButtonElement>(panel, "search").click();
+    await settle();
+    const row = qa(panel.querySelector(`.${MARKER}-site[data-site="a"]`)!, "row")[0];
+    q<HTMLButtonElement>(row, "add").click();
+    await settle();
+    expect(doc.activeElement === editor).toBe(true);
+  });
+
   it("reads the editor again on Add and does not add a link the user put there after the results appeared", async () => {
     const doc = editDocument();
     const linked = new Set<string>();

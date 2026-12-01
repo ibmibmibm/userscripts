@@ -51,6 +51,9 @@
 
   // scripts/musicbrainz-work-lyrics-search/src/links.ts
   var EDITOR = "#external-links-editor";
+  function inLinksEditor(el2) {
+    return !!el2?.closest(EDITOR);
+  }
   function urlInputs(doc) {
     return Array.from(doc.querySelectorAll(`${EDITOR} input[type=url]`));
   }
@@ -802,14 +805,22 @@ fieldset.${MARKER} .${MARKER}-rows {
         const add = el(doc, "button", "add", "Add");
         add.type = "button";
         add.addEventListener("click", async () => {
+          const hadFocus = doc.activeElement === add;
           add.disabled = true;
           status.textContent = "";
           const ok = deps.readLinks().has(scored.row.url) || await deps.addLink(scored.row.url);
+          const now = doc.activeElement;
+          const giveBack = hadFocus && (now === add || now === null || now === doc.body || inLinksEditor(now));
           if (ok) {
-            add.replaceWith(el(doc, "span", "added", "added"));
+            const done = el(doc, "span", "added", "added");
+            done.tabIndex = -1;
+            add.replaceWith(done);
+            status.textContent = `Added ${scored.row.url}`;
+            if (giveBack) done.focus();
           } else {
             status.textContent = "Could not add, paste the URL by hand";
             add.disabled = false;
+            if (giveBack) add.focus();
           }
         });
         li.appendChild(add);

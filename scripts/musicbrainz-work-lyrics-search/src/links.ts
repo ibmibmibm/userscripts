@@ -1,5 +1,10 @@
 const EDITOR = "#external-links-editor";
 
+/** True when the element is inside the external links editor, where addLink moves the focus. */
+export function inLinksEditor(el: Element | null): boolean {
+  return !!el?.closest(EDITOR);
+}
+
 function urlInputs(doc: Document): HTMLInputElement[] {
   return Array.from(doc.querySelectorAll<HTMLInputElement>(`${EDITOR} input[type=url]`));
 }

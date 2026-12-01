@@ -1,4 +1,4 @@
-import type { LinkSet } from "./links";
+import { inLinksEditor, type LinkSet } from "./links";
 import { searchQuery } from "./query";
 import { rankRows } from "./rank";
 import { MUSIXMATCH_SEARCH } from "./sites";
@@ -232,15 +232,25 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
       const add = el(doc, "button", "add", "Add");
       add.type = "button";
       add.addEventListener("click", async () => {
+        // Adding types into the external links editor, which takes the focus. A keyboard user gets it back,
+        // unless they moved the focus somewhere else while Add waited.
+        const hadFocus = doc.activeElement === add;
         add.disabled = true;
         status.textContent = "";
         // The user may have added the link by hand since the results appeared, so read the editor again.
         const ok = deps.readLinks().has(scored.row.url) || (await deps.addLink(scored.row.url));
+        const now = doc.activeElement;
+        const giveBack = hadFocus && (now === add || now === null || now === doc.body || inLinksEditor(now));
         if (ok) {
-          add.replaceWith(el(doc, "span", "added", "added"));
+          const done = el(doc, "span", "added", "added");
+          done.tabIndex = -1;
+          add.replaceWith(done);
+          status.textContent = `Added ${scored.row.url}`;
+          if (giveBack) done.focus();
         } else {
           status.textContent = "Could not add, paste the URL by hand";
           add.disabled = false;
+          if (giveBack) add.focus();
         }
       });
       li.appendChild(add);
