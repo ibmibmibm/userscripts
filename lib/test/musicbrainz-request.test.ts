@@ -123,4 +123,57 @@ describe("mbGetJson", () => {
     await expect(mbGetJson("x", { queue: direct, fetchFn: f.fetchFn, signal: AbortSignal.abort() })).rejects.toThrow();
     expect(f.calls).toHaveLength(0);
   });
+
+  it("rejects at once with the abort reason when the signal aborts during a 503 retry wait", async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fakeFetch([503, 200]);
+      const caller = new AbortController();
+      const removeListener = vi.spyOn(caller.signal, "removeEventListener");
+      const clear = vi.spyOn(globalThis, "clearTimeout");
+      const p = mbGetJson("x", { queue: direct, fetchFn: f.fetchFn, random: () => 0, retries503: 1, retryDelayMs: 5000, signal: caller.signal });
+      const settled = vi.fn();
+      p.then(settled, settled);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(f.calls).toHaveLength(1);
+      const reason = new Error("stale");
+      caller.abort(reason);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toHaveBeenCalledWith(reason);
+      expect(removeListener).toHaveBeenCalledWith("abort", expect.any(Function));
+      expect(clear).toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+      expect(f.calls).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("races an injected sleep against the abort", async () => {
+    const f = fakeFetch([503, 200]);
+    const caller = new AbortController();
+    const add = vi.spyOn(caller.signal, "addEventListener");
+    const remove = vi.spyOn(caller.signal, "removeEventListener");
+    const sleep = vi.fn((_ms: number) => new Promise<void>(() => {}));
+    const p = mbGetJson("x", { queue: direct, fetchFn: f.fetchFn, sleep, retries503: 1, signal: caller.signal });
+    await vi.waitFor(() => expect(sleep).toHaveBeenCalled());
+    caller.abort(new Error("stale"));
+    await expect(p).rejects.toThrow("stale");
+    expect(f.calls).toHaveLength(1);
+    const listeners = add.mock.calls.filter(([type]) => type === "abort").map(([, l]) => l);
+    for (const l of listeners) expect(remove).toHaveBeenCalledWith("abort", l);
+  });
+
+  it("removes its abort listener after a retry wait that ends normally", async () => {
+    const f = fakeFetch([503, 200]);
+    const caller = new AbortController();
+    const add = vi.spyOn(caller.signal, "addEventListener");
+    const remove = vi.spyOn(caller.signal, "removeEventListener");
+    await expect(mbGetJson("x", { queue: direct, fetchFn: f.fetchFn, sleep: async () => {}, retries503: 1, signal: caller.signal })).resolves.toEqual({ ok: true });
+    expect(f.calls).toHaveLength(2);
+    const listeners = add.mock.calls.filter(([type]) => type === "abort").map(([, l]) => l);
+    expect(listeners.length).toBeGreaterThan(0);
+    for (const l of listeners) expect(remove).toHaveBeenCalledWith("abort", l);
+  });
 });

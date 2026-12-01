@@ -86,10 +86,43 @@
   // lib/musicbrainz-request.ts
   var TIMEOUT_MS = 15e3;
   var RETRY_JITTER_MS = 1e3;
-  var defaultSleep2 = (ms) => new Promise((r) => setTimeout(r, ms));
+  function retryWait(ms, sleep, signal) {
+    return new Promise((resolve, reject) => {
+      try {
+        throwIfAborted(signal);
+      } catch (e) {
+        reject(e);
+        return;
+      }
+      let timer;
+      const cleanUp = () => {
+        if (timer !== void 0) clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+      };
+      const onAbort = () => {
+        cleanUp();
+        try {
+          throwIfAborted(signal);
+        } catch (e) {
+          reject(e);
+        }
+      };
+      signal?.addEventListener("abort", onAbort);
+      const wait = sleep ? sleep(ms) : new Promise((r) => timer = setTimeout(r, ms));
+      wait.then(
+        () => {
+          cleanUp();
+          resolve();
+        },
+        (e) => {
+          cleanUp();
+          reject(e);
+        }
+      );
+    });
+  }
   async function mbGetJson(url, opts) {
     const fetchFn = opts.fetchFn ?? fetch;
-    const sleep = opts.sleep ?? defaultSleep2;
     const retries = opts.retries503 ?? 0;
     const delay = opts.retryDelayMs ?? 2e3;
     const random = opts.random ?? Math.random;
@@ -99,7 +132,7 @@
         opts.signal
       );
       if (res.status === 503 && attempt < retries) {
-        await sleep(delay + Math.floor(random() * RETRY_JITTER_MS));
+        await retryWait(delay + Math.floor(random() * RETRY_JITTER_MS), opts.sleep, opts.signal);
         continue;
       }
       if (res.status === 404 && opts.notFound) throw opts.notFound();
