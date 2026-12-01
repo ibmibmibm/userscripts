@@ -1,4 +1,4 @@
-import { addLink, existingLinks, hasLink, normalizeUrl } from "../src/links";
+import { addLink, hasLink, readLinks } from "../src/links";
 import { createDocument, editDocument, emptyDocument } from "./helpers";
 
 const JL = "https://j-lyric.net/artist/a04d770/l01afdb.html";
@@ -29,28 +29,56 @@ function committingEditor(doc: Document, clean: (url: string) => string = (u) =>
   });
 }
 
-describe("existingLinks", () => {
-  it("collects link hrefs and non-empty url inputs, without trailing slashes", () => {
+/** Adds a saved link with the given href to the editor. */
+function addAnchor(doc: Document, href: string): void {
+  const a = doc.createElement("a");
+  a.className = "url";
+  a.setAttribute("href", href);
+  doc.querySelector("#external-links-editor tbody")!.appendChild(a);
+}
+
+describe("readLinks", () => {
+  it("holds link hrefs and non-empty url inputs, with or without a trailing slash on the path", () => {
     const doc = editDocument();
-    expect(Array.from(existingLinks(doc))).toEqual([JL, "https://www.uta-net.com/song/96028"]);
+    doc.querySelector<HTMLInputElement>("#external-links-editor input[type=url]")!.value = "https://typed.invalid/x/";
+    const links = readLinks(doc);
+    expect(links.has(JL)).toBe(true);
+    expect(links.has("https://www.uta-net.com/song/96028")).toBe(true);
+    expect(links.has("https://www.uta-net.com/song/96028//")).toBe(true);
+    expect(links.has("https://typed.invalid/x")).toBe(true);
+    expect(links.has(NEW)).toBe(false);
     expect(hasLink(doc, JL)).toBe(true);
     expect(hasLink(doc, "https://www.uta-net.com/song/96028/")).toBe(true);
-    expect(hasLink(doc, NEW)).toBe(false);
-    expect(normalizeUrl(" https://x.invalid/a/ ")).toBe("https://x.invalid/a");
-    expect(existingLinks(emptyDocument()).size).toBe(0);
+    expect(readLinks(emptyDocument()).has(JL)).toBe(false);
+  });
+
+  it("keeps the query and the fragment as they are", () => {
+    const doc = editDocument();
+    addAnchor(doc, "https://x.invalid/p?id=a/");
+    addAnchor(doc, "https://y.invalid/p/#s/");
+    expect(hasLink(doc, "https://x.invalid/p?id=a/")).toBe(true);
+    expect(hasLink(doc, "https://x.invalid/p/?id=a/")).toBe(true);
+    expect(hasLink(doc, "https://x.invalid/p?id=a")).toBe(false);
+    expect(hasLink(doc, "https://x.invalid/p?id=A/")).toBe(false);
+    expect(hasLink(doc, "https://y.invalid/p#s/")).toBe(true);
+    expect(hasLink(doc, "https://y.invalid/p#s")).toBe(false);
+    expect(hasLink(doc, "https://y.invalid/P#s/")).toBe(false);
   });
 
   it("matches a URL that the editor holds in the form MusicBrainz cleans it into", () => {
     const doc = editDocument();
-    const a = doc.createElement("a");
-    a.className = "url";
-    a.setAttribute("href", "https://kashinavi.com/lyrics/12345/");
-    doc.querySelector("#external-links-editor tbody")!.appendChild(a);
+    addAnchor(doc, "https://kashinavi.com/lyrics/12345/");
+    addAnchor(doc, "https://kashinavi.com/song_view.html?777");
     expect(hasLink(doc, "https://kashinavi.com/song_view.html?12345")).toBe(true);
     expect(hasLink(doc, "https://kashinavi.com/song_view.html?99999")).toBe(false);
     expect(hasLink(doc, "http://j-lyric.net/artist/a04d770/l01afdb.html")).toBe(true);
     expect(hasLink(doc, "https://uta-net.com/song/96028")).toBe(true);
     expect(hasLink(doc, "https://WWW.Uta-Net.com/song/96028/")).toBe(true);
+    expect(hasLink(doc, "j-lyric.net/artist/a04d770/l01afdb.html")).toBe(true);
+    expect(hasLink(doc, "https://kashinavi.com/lyrics/777/")).toBe(true);
+    expect(hasLink(doc, "https://www.kashinavi.com/lyrics/777")).toBe(true);
+    expect(hasLink(doc, "https://kashinavi.com/song_view.html?777/")).toBe(false);
+    expect(hasLink(doc, "https://kashinavi.com/lyrics/12345/?p=2")).toBe(false);
   });
 });
 
@@ -87,11 +115,18 @@ describe("addLink", () => {
       ["https://www.utaten.com/lyric/sa18020902/", "https://utaten.com/lyric/sa18020902"],
       ["https://kashinavi.com/song_view.html?12345", "https://kashinavi.com/lyrics/12345/"],
       ["https://kashinavi.com/lyrics/12345/", "https://kashinavi.com/song_view.html?12345"],
+      ["https://x.invalid/p?id=a/", "https://x.invalid/p/?id=a/"],
     ]) {
       const doc = editDocument();
       committingEditor(doc, () => cleaned);
       await expect(addLink(doc, url, async () => {})).resolves.toBe(true);
     }
+  });
+
+  it("does not count a link whose query lost a trailing slash as taken", async () => {
+    const doc = editDocument();
+    committingEditor(doc, () => "https://x.invalid/p?id=a");
+    await expect(addLink(doc, "https://x.invalid/p?id=a/", async () => {})).resolves.toBe(false);
   });
 
   it("does not count an unrelated new link next to an emptied input as taken", async () => {

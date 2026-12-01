@@ -1,9 +1,5 @@
 const EDITOR = "#external-links-editor";
 
-export function normalizeUrl(url: string): string {
-  return url.trim().replace(/\/+$/, "");
-}
-
 function urlInputs(doc: Document): HTMLInputElement[] {
   return Array.from(doc.querySelectorAll<HTMLInputElement>(`${EDITOR} input[type=url]`));
 }
@@ -13,38 +9,64 @@ function linkAnchors(doc: Document): HTMLAnchorElement[] {
   return Array.from(doc.querySelectorAll<HTMLAnchorElement>(`${EDITOR} a.url`));
 }
 
-/** URLs already in the external links editor: saved links and typed inputs. */
-export function existingLinks(doc: Document): Set<string> {
-  const urls = new Set<string>();
-  for (const a of linkAnchors(doc)) {
-    const href = normalizeUrl(a.getAttribute("href") ?? "");
-    if (href) urls.add(href);
+/**
+ * A form of the URL that survives the cleaning the editor does: no http or https scheme, no "www.",
+ * a lower case host, no trailing slash on the path, and 歌詞ナビ song pages in one form
+ * (song_view.html?<id> and /lyrics/<id>/ name the same page). The query and the fragment stay as
+ * they are, so ?id=a/ and ?id=a are other pages. Text without a scheme is read as https.
+ */
+export function linkKey(url: string): string {
+  const text = url.trim();
+  let u: URL;
+  try {
+    u = new URL(text);
+  } catch {
+    try {
+      u = new URL(`https://${text}`);
+    } catch {
+      return text;
+    }
   }
-  for (const input of urlInputs(doc)) {
-    const v = normalizeUrl(input.value);
-    if (v) urls.add(v);
+  const scheme = u.protocol === "http:" || u.protocol === "https:" ? "" : `${u.protocol}//`;
+  const host = u.host.replace(/^www\./, "");
+  let path = u.pathname.replace(/\/+$/, "");
+  let query = u.search;
+  if (host === "kashinavi.com" && !u.hash) {
+    const id = path === "/song_view.html" ? /^\?(\d+)$/.exec(query)?.[1] : !query ? /^\/lyrics\/(\d+)$/.exec(path)?.[1] : undefined;
+    if (id) {
+      path = `/lyrics/${id}`;
+      query = "";
+    }
   }
-  return urls;
+  return `${scheme}${host}${path}${query}${u.hash}`;
+}
+
+/** The links in the external links editor at the time of the call: saved links and typed inputs. */
+export interface LinkSet {
+  /** True when the editor holds the URL in any form it cleans it into; addLink compares the same way. */
+  has(url: string): boolean;
 }
 
 /**
- * A form of the URL that survives the cleaning the editor does: no scheme, no "www.", no trailing
- * slash, a lower case host, and 歌詞ナビ song pages in one form (song_view.html?<id> and
- * /lyrics/<id>/ name the same page).
+ * Reads the editor once, so the rows of one search result list are checked against one read.
+ * A link the user adds or removes later shows only in a new read.
  */
-function linkKey(url: string): string {
-  let key = normalizeUrl(url).replace(/^https?:\/\//i, "").replace(/^www\./i, "");
-  key = key.replace(/^[^/?#]*/, (host) => host.toLowerCase());
-  return key.replace(/^kashinavi\.com\/(?:song_view\.html\?|lyrics\/)(\d+)$/, "kashinavi.com/lyrics/$1");
+export function readLinks(doc: Document): LinkSet {
+  const keys = new Set<string>();
+  const add = (url: string) => {
+    if (url.trim()) keys.add(linkKey(url));
+  };
+  for (const a of linkAnchors(doc)) add(a.getAttribute("href") ?? "");
+  for (const input of urlInputs(doc)) add(input.value);
+  return { has: (url) => keys.has(linkKey(url)) };
 }
 
 /**
  * True when the editor holds the URL in any form it cleans it into, so a result is not offered again
- * for a page that a saved link already names in another form. addLink compares the same way.
+ * for a page that a saved link already names in another form.
  */
 export function hasLink(doc: Document, url: string): boolean {
-  const key = linkKey(url);
-  return Array.from(existingLinks(doc)).some((u) => linkKey(u) === key);
+  return readLinks(doc).has(url);
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));

@@ -51,35 +51,48 @@
 
   // scripts/musicbrainz-work-lyrics-search/src/links.ts
   var EDITOR = "#external-links-editor";
-  function normalizeUrl(url) {
-    return url.trim().replace(/\/+$/, "");
-  }
   function urlInputs(doc) {
     return Array.from(doc.querySelectorAll(`${EDITOR} input[type=url]`));
   }
   function linkAnchors(doc) {
     return Array.from(doc.querySelectorAll(`${EDITOR} a.url`));
   }
-  function existingLinks(doc) {
-    const urls = /* @__PURE__ */ new Set();
-    for (const a of linkAnchors(doc)) {
-      const href = normalizeUrl(a.getAttribute("href") ?? "");
-      if (href) urls.add(href);
-    }
-    for (const input of urlInputs(doc)) {
-      const v = normalizeUrl(input.value);
-      if (v) urls.add(v);
-    }
-    return urls;
-  }
   function linkKey(url) {
-    let key = normalizeUrl(url).replace(/^https?:\/\//i, "").replace(/^www\./i, "");
-    key = key.replace(/^[^/?#]*/, (host) => host.toLowerCase());
-    return key.replace(/^kashinavi\.com\/(?:song_view\.html\?|lyrics\/)(\d+)$/, "kashinavi.com/lyrics/$1");
+    const text2 = url.trim();
+    let u;
+    try {
+      u = new URL(text2);
+    } catch {
+      try {
+        u = new URL(`https://${text2}`);
+      } catch {
+        return text2;
+      }
+    }
+    const scheme = u.protocol === "http:" || u.protocol === "https:" ? "" : `${u.protocol}//`;
+    const host = u.host.replace(/^www\./, "");
+    let path = u.pathname.replace(/\/+$/, "");
+    let query = u.search;
+    if (host === "kashinavi.com" && !u.hash) {
+      const id = path === "/song_view.html" ? /^\?(\d+)$/.exec(query)?.[1] : !query ? /^\/lyrics\/(\d+)$/.exec(path)?.[1] : void 0;
+      if (id) {
+        path = `/lyrics/${id}`;
+        query = "";
+      }
+    }
+    return `${scheme}${host}${path}${query}${u.hash}`;
+  }
+  function readLinks(doc) {
+    const keys = /* @__PURE__ */ new Set();
+    const add = (url) => {
+      if (url.trim()) keys.add(linkKey(url));
+    };
+    for (const a of linkAnchors(doc)) add(a.getAttribute("href") ?? "");
+    for (const input of urlInputs(doc)) add(input.value);
+    return { has: (url) => keys.has(linkKey(url)) };
   }
   function hasLink(doc, url) {
-    const key = linkKey(url);
-    return Array.from(existingLinks(doc)).some((u) => linkKey(u) === key);
+    return readLinks(doc).has(url);
   }
   var defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
   async function addLink(doc, url, sleep = defaultSleep) {
