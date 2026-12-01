@@ -221,7 +221,15 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
         add.disabled = true;
         status.textContent = "";
         // The user may have added the link by hand since the results appeared, so read the editor again.
-        const result = deps.readLinks().has(scored.row.url) ? "added" : await deps.addLink(scored.row.url);
+        // An error of the editor operation is reported like a failed Add, so the button never stays disabled.
+        let result: AddResult;
+        let error = "";
+        try {
+          result = deps.readLinks().has(scored.row.url) ? "added" : await deps.addLink(scored.row.url);
+        } catch (e) {
+          result = "failed";
+          error = e instanceof Error ? e.message : String(e);
+        }
         const now = doc.activeElement;
         const giveBack = hadFocus && (now === add || now === null || now === doc.body || inLinksEditor(now));
         if (result === "added") {
@@ -234,7 +242,9 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
           status.textContent =
             result === "unconfirmed"
               ? `Not confirmed: ${scored.row.url} is still a draft in the external links editor, click Add to try again`
-              : "Could not add, paste the URL by hand";
+              : error
+                ? `Could not add: ${error}, paste the URL by hand`
+                : "Could not add, paste the URL by hand";
           add.disabled = false;
           if (giveBack) add.focus();
         }

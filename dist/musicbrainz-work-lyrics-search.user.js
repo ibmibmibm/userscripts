@@ -112,8 +112,8 @@
     }
     return `${scheme}${host}${path}${query}${u.hash}`;
   }
-  function draftInput(doc) {
-    return urlInputs(doc).at(-1);
+  function draftInput(inputs) {
+    return inputs[inputs.length - 1];
   }
   function readLinks(doc) {
     const keys = /* @__PURE__ */ new Set();
@@ -127,8 +127,9 @@
   var defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
   async function addLink(doc, url, sleep = defaultSleep) {
     const win = doc.defaultView;
-    const before = new Set(urlInputs(doc));
-    const input = draftInput(doc);
+    const start2 = urlInputs(doc);
+    const before = new Set(start2);
+    const input = draftInput(start2);
     if (!win || !input) return "failed";
     const key = linkKey(url);
     const ours = () => input.isConnected && input.value !== "" && linkKey(input.value) === key;
@@ -151,7 +152,7 @@
       await sleep(100);
     }
     if (taken()) return "added";
-    return ours() && draftInput(doc) === input ? "unconfirmed" : "failed";
+    return ours() && draftInput(urlInputs(doc)) === input ? "unconfirmed" : "failed";
   }
 
   // lib/timeout-signal.ts
@@ -878,7 +879,14 @@ fieldset.${MARKER} .${MARKER}-rows {
           const hadFocus = doc.activeElement === add;
           add.disabled = true;
           status.textContent = "";
-          const result = deps.readLinks().has(scored.row.url) ? "added" : await deps.addLink(scored.row.url);
+          let result;
+          let error = "";
+          try {
+            result = deps.readLinks().has(scored.row.url) ? "added" : await deps.addLink(scored.row.url);
+          } catch (e) {
+            result = "failed";
+            error = e instanceof Error ? e.message : String(e);
+          }
           const now = doc.activeElement;
           const giveBack = hadFocus && (now === add || now === null || now === doc.body || inLinksEditor(now));
           if (result === "added") {
@@ -888,7 +896,7 @@ fieldset.${MARKER} .${MARKER}-rows {
             status.textContent = `Added ${scored.row.url}`;
             if (giveBack) done.focus();
           } else {
-            status.textContent = result === "unconfirmed" ? `Not confirmed: ${scored.row.url} is still a draft in the external links editor, click Add to try again` : "Could not add, paste the URL by hand";
+            status.textContent = result === "unconfirmed" ? `Not confirmed: ${scored.row.url} is still a draft in the external links editor, click Add to try again` : error ? `Could not add: ${error}, paste the URL by hand` : "Could not add, paste the URL by hand";
             add.disabled = false;
             if (giveBack) add.focus();
           }

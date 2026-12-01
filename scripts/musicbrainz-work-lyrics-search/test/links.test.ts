@@ -100,6 +100,20 @@ describe("addLink", () => {
     expect(hasLink(doc, NEW)).toBe(true);
   });
 
+  it("works without Array.prototype.at, which the ES2020 build target does not supply", async () => {
+    const proto = Array.prototype as unknown as { at?: unknown };
+    const at = Object.getOwnPropertyDescriptor(proto, "at");
+    delete proto.at;
+    try {
+      const doc = editDocument();
+      committingEditor(doc);
+      await expect(addLink(doc, NEW, async () => {})).resolves.toBe("added");
+      expect(hasLink(doc, NEW)).toBe(true);
+    } finally {
+      if (at) Object.defineProperty(proto, "at", at);
+    }
+  });
+
   it("fires focus out, so an editor that turns the input into a link takes the URL", async () => {
     const doc = editDocument();
     committingEditor(doc);

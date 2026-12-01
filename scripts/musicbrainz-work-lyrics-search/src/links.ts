@@ -47,11 +47,12 @@ export function linkKey(url: string): string {
 }
 
 /**
- * The last url input. MusicBrainz keeps one empty input at the end of the editor for a new link and
- * adds another one once it takes a URL typed there, so text in this input is a draft, not a link.
+ * The last of the url inputs. MusicBrainz keeps one empty input at the end of the editor for a new link
+ * and adds another one once it takes a URL typed there, so text in this input is a draft, not a link.
+ * Index access, not Array.prototype.at, which the ES2020 build target does not supply.
  */
-function draftInput(doc: Document): HTMLInputElement | undefined {
-  return urlInputs(doc).at(-1);
+function draftInput(inputs: HTMLInputElement[]): HTMLInputElement | undefined {
+  return inputs[inputs.length - 1];
 }
 
 /** The links in the external links editor at the time of the call: saved links and typed link rows. */
@@ -109,8 +110,9 @@ const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
  */
 export async function addLink(doc: Document, url: string, sleep: (ms: number) => Promise<void> = defaultSleep): Promise<AddResult> {
   const win = doc.defaultView;
-  const before = new Set(urlInputs(doc));
-  const input = draftInput(doc);
+  const start = urlInputs(doc);
+  const before = new Set(start);
+  const input = draftInput(start);
   if (!win || !input) return "failed";
   const key = linkKey(url);
   const ours = (): boolean => input.isConnected && input.value !== "" && linkKey(input.value) === key;
@@ -133,5 +135,5 @@ export async function addLink(doc: Document, url: string, sleep: (ms: number) =>
     await sleep(100);
   }
   if (taken()) return "added";
-  return ours() && draftInput(doc) === input ? "unconfirmed" : "failed";
+  return ours() && draftInput(urlInputs(doc)) === input ? "unconfirmed" : "failed";
 }

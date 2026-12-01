@@ -639,4 +639,22 @@ describe("enhancePage", () => {
     expect(status.getAttribute("aria-live")).toBe("polite");
     expect(q<HTMLButtonElement>(row, "add").disabled).toBe(false);
   });
+
+  it("restores Add and reports the error when adding rejects", async () => {
+    const doc = editDocument();
+    const { d } = deps({ addLink: async () => ((doc.activeElement as HTMLElement | null)?.blur(), Promise.reject(new Error("boom"))) });
+    const panel = enhancePage(doc, editInfo, d)!;
+    await settle();
+    q<HTMLButtonElement>(panel, "search").click();
+    await settle();
+    const row = qa(panel.querySelector(`.${MARKER}-site[data-site="a"]`)!, "row")[0];
+    const add = q<HTMLButtonElement>(row, "add");
+    add.focus();
+    add.click();
+    await settle();
+    expect(q(panel, "status").textContent).toBe("Could not add: boom, paste the URL by hand");
+    expect(add.disabled).toBe(false);
+    expect(doc.activeElement === add).toBe(true);
+    expect(row.querySelector(`.${MARKER}-added`)).toBeNull();
+  });
 });
