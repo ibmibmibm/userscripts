@@ -233,14 +233,19 @@ function iconButton(doc: Document): HTMLButtonElement {
 /**
  * The configuration panel and its button in the player's control bar. Every change applies at
  * once through onChange. The panel stops the key and mouse events, so that typing in it does not
- * reach the player's hotkeys and a click does not pause the video.
+ * reach the player's hotkeys and a click does not pause the video. It is a non-modal dialog: it
+ * moves the focus to its first control when it opens and does not keep the focus inside, and
+ * Escape closes it and gives the focus back to the element that had it before.
  */
 export function mountPanel(doc: Document, player: HTMLElement, settings: Settings, onChange: (patch: Partial<Settings>) => void): Panel {
   ensureStyle(doc, `${MARKER}-panel-style`, STYLE);
   const panel = doc.createElement("div");
   const button = iconButton(doc);
+  /** The element that had the focus when the panel opened, or null. */
+  let opener: HTMLElement | null = null;
 
   function toggle(open = panel.hidden): void {
+    const opening = open && panel.hidden;
     if (open) {
       const controls = controlsHeight(player);
       panel.style.bottom = `${controls + PANEL_GAP_PX}px`;
@@ -248,6 +253,20 @@ export function mountPanel(doc: Document, player: HTMLElement, settings: Setting
     }
     panel.hidden = !open;
     button.setAttribute("aria-expanded", String(open));
+    if (opening) {
+      // An SVG element can have the focus too; both have focus().
+      const active = doc.activeElement as HTMLElement | null;
+      opener = active && active !== doc.body && !panel.contains(active) ? active : null;
+      enabled.focus();
+    }
+  }
+
+  /** Close the panel and give the focus back to its opener, or to the button when the opener is gone. */
+  function closeToOpener(): void {
+    toggle(false);
+    const back = opener?.isConnected ? opener : button.isConnected ? button : null;
+    opener = null;
+    back?.focus();
   }
 
   panel.className = `${MARKER}-panel`;
@@ -256,9 +275,10 @@ export function mountPanel(doc: Document, player: HTMLElement, settings: Setting
   panel.setAttribute("aria-label", "Timed translation configuration");
   for (const type of STOPPED_EVENTS) panel.addEventListener(type, (e) => e.stopPropagation());
   panel.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") toggle(false);
+    if (e.key === "Escape") closeToOpener();
   });
 
+  const enabled = checkbox(doc, `${MARKER}-enabled`, settings.enabled, (on) => onChange({ enabled: on }));
   const heading = doc.createElement("h2");
   heading.textContent = "Timed translation";
   const language = choice(doc, `${MARKER}-language`, "Other language code", LANGUAGES, settings.target, (v) => {
@@ -300,7 +320,7 @@ export function mountPanel(doc: Document, player: HTMLElement, settings: Setting
 
   panel.append(
     heading,
-    row(doc, "Translation", checkbox(doc, `${MARKER}-enabled`, settings.enabled, (enabled) => onChange({ enabled }))),
+    row(doc, "Translation", enabled),
     row(doc, "Original line", checkbox(doc, `${MARKER}-show-original`, settings.showOriginal, (showOriginal) => onChange({ showOriginal }))),
     row(doc, "Language", ...language.elements),
     row(doc, "Font", ...font.elements),

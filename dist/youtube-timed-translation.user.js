@@ -558,7 +558,9 @@
     ensureStyle(doc, `${MARKER}-panel-style`, STYLE2);
     const panel = doc.createElement("div");
     const button = iconButton(doc);
+    let opener = null;
     function toggle(open = panel.hidden) {
+      const opening = open && panel.hidden;
       if (open) {
         const controls = controlsHeight(player);
         panel.style.bottom = `${controls + PANEL_GAP_PX}px`;
@@ -566,6 +568,17 @@
       }
       panel.hidden = !open;
       button.setAttribute("aria-expanded", String(open));
+      if (opening) {
+        const active = doc.activeElement;
+        opener = active && active !== doc.body && !panel.contains(active) ? active : null;
+        enabled.focus();
+      }
+    }
+    function closeToOpener() {
+      toggle(false);
+      const back = opener?.isConnected ? opener : button.isConnected ? button : null;
+      opener = null;
+      back?.focus();
     }
     panel.className = `${MARKER}-panel`;
     panel.hidden = true;
@@ -573,8 +586,9 @@
     panel.setAttribute("aria-label", "Timed translation configuration");
     for (const type of STOPPED_EVENTS) panel.addEventListener(type, (e) => e.stopPropagation());
     panel.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") toggle(false);
+      if (e.key === "Escape") closeToOpener();
     });
+    const enabled = checkbox(doc, `${MARKER}-enabled`, settings.enabled, (on) => onChange({ enabled: on }));
     const heading = doc.createElement("h2");
     heading.textContent = "Timed translation";
     const language = choice(doc, `${MARKER}-language`, "Other language code", LANGUAGES, settings.target, (v) => {
@@ -615,7 +629,7 @@
     });
     panel.append(
       heading,
-      row(doc, "Translation", checkbox(doc, `${MARKER}-enabled`, settings.enabled, (enabled) => onChange({ enabled }))),
+      row(doc, "Translation", enabled),
       row(doc, "Original line", checkbox(doc, `${MARKER}-show-original`, settings.showOriginal, (showOriginal) => onChange({ showOriginal }))),
       row(doc, "Language", ...language.elements),
       row(doc, "Font", ...font.elements),

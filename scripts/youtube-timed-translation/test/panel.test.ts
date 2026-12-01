@@ -134,6 +134,44 @@ describe("configuration panel", () => {
     expect(panel.open).toBe(false);
   });
 
+  it("moves the focus to the first control when it opens, and back to the button on Escape", () => {
+    const { window, doc, button, rowOf, panel } = setup();
+    button.focus();
+    button.click();
+    const first = rowOf("Translation").querySelector("input")!;
+    expect(doc.activeElement === first).toBe(true);
+    first.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(panel.open).toBe(false);
+    expect(doc.activeElement === button).toBe(true);
+  });
+
+  it("gives the focus back to the element that had it before the menu opened the panel", () => {
+    const { window, doc, el, panel } = setup();
+    const outside = doc.createElement("input");
+    doc.body.appendChild(outside);
+    outside.focus();
+    panel.toggle(true);
+    expect(el.contains(doc.activeElement)).toBe(true);
+    // Opening an open panel keeps the focus where it is.
+    const select = el.querySelector("select")!;
+    select.focus();
+    panel.toggle(true);
+    expect(doc.activeElement === select).toBe(true);
+    select.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(doc.activeElement === outside).toBe(true);
+  });
+
+  it("leaves the focus alone when a press outside closes the panel", () => {
+    const { window, doc, player, panel } = setup();
+    panel.toggle(true);
+    const outside = doc.createElement("input");
+    player.appendChild(outside);
+    outside.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true }));
+    outside.focus();
+    expect(panel.open).toBe(false);
+    expect(doc.activeElement === outside).toBe(true);
+  });
+
   it("gives every control its own label, and wraps no row in one label", () => {
     const { doc, el, rowOf } = setup();
     expect(el.querySelectorAll(`label.${MARKER}-row`)).toHaveLength(0);
