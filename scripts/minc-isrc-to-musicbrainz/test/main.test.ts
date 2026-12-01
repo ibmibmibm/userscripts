@@ -41,7 +41,6 @@ describe("enhanceOpenModals", () => {
     const doc = page({ name: "single-cd", open: true });
     const body = doc.querySelector(".modal-body")!;
     expect(enhanceOpenModals(doc, deps)).toBe(1);
-    expect(body.classList.contains("minc-isrc-mb")).toBe(true);
 
     body.innerHTML = bodyHtml("cd-bluray");
     expect(doc.querySelector(".modal-body")).toBe(body);
@@ -59,7 +58,7 @@ describe("enhanceOpenModals", () => {
     const body = doc.querySelector(".modal-body")!;
     doc.querySelectorAll(".table_wrapper").forEach((w) => w.classList.remove("table_wrapper"));
     expect(enhanceOpenModals(doc, deps)).toBe(0);
-    expect(body.classList.contains("minc-isrc-mb")).toBe(false);
+    expect(body.querySelector(".minc-isrc-mb-ui")).toBeNull();
 
     body.innerHTML = bodyHtml("single-cd");
     expect(enhanceOpenModals(doc, deps)).toBe(1);

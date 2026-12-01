@@ -3,6 +3,7 @@ import { buildEditNote, buildMagicIsrcUrl, collectEntries } from "./magicisrc";
 import { defaultMapping, mappingMarks, type DiscMapping } from "./mapping";
 import { mbSearchUrl } from "./musicbrainz";
 import { parseProductModal } from "./parser";
+import { DETAIL, PANEL, PANEL_CLASS } from "./selectors";
 import type { MbReleaseHit, MincRelease } from "./types";
 
 export interface UiDeps {
@@ -10,8 +11,6 @@ export interface UiDeps {
   search: (release: MincRelease) => Promise<MbReleaseHit[]>;
   open: (url: string) => void;
 }
-
-export const MARKER = "minc-isrc-mb";
 
 function el<K extends keyof HTMLElementTagNameMap>(
   doc: Document,
@@ -54,8 +53,8 @@ const panels = new WeakMap<Element, Panel>();
  */
 export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
   const release = parseProductModal(body);
-  const detail = body.querySelector(".detail_data");
-  const existing = body.querySelector<HTMLElement>(".minc-isrc-mb-ui");
+  const detail = body.querySelector(DETAIL);
+  const existing = body.querySelector<HTMLElement>(PANEL);
   const old = existing ? panels.get(existing) : undefined;
   if (!release || !detail) {
     old?.disable();
@@ -68,7 +67,7 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
   const analysis = analyze(release);
   const state: State = { release, analysis, hit: null, mapping: [] };
 
-  const ui = el(doc, "div", "minc-isrc-mb-ui");
+  const ui = el(doc, "div", PANEL_CLASS);
   ui.style.cssText = "clear:both;padding-top:8px";
   const submit = el(doc, "button", "btn btn-primary btn-sm minc-isrc-mb-submit", "Submit ISRCs to MusicBrainz");
   submit.type = "button";
@@ -84,7 +83,6 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
   open.hidden = true;
   ui.append(submit, status, picker, mappingBox, warnings, open);
   detail.appendChild(ui);
-  body.classList.add(MARKER);
 
   const panel: Panel = {
     key,

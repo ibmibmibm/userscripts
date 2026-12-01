@@ -1,33 +1,20 @@
 import { searchReleases } from "./musicbrainz";
+import { CELL_ATTRIBUTE, CLASS, MODAL, MODAL_BODY, MODAL_OPEN, PANEL, PARSED } from "./selectors";
 import { enhanceModalBody, type UiDeps } from "./ui";
 
 declare const __VERSION__: string;
 
-const PANEL = ".minc-isrc-mb-ui";
-const MODAL = ".modal";
-const MODAL_OPEN = ".modal.in";
-/** The parts of a modal that parseProductModal reads: the title, the product details, and the track lists. */
-const PARSED = ".modal-title, .detail_data, .table_wrapper";
-/** The attributes that the selectors in main.ts and parser.ts read. */
-const WATCHED_ATTRIBUTES = ["class", "data-th"];
+/** The attributes that the selectors in selectors.ts read. */
+const WATCHED_ATTRIBUTES = ["class", CELL_ATTRIBUTE];
 /** The classes those selectors read. An element that gains or loses one can change what the parser finds. */
-const WATCHED_CLASSES = [
-  "modal",
-  "in",
-  "modal-body",
-  "modal-title",
-  "detail_data",
-  "table_wrapper",
-  "cd-detail2-track-list",
-  "disk_data",
-];
+const WATCHED_CLASSES: string[] = Object.values(CLASS);
 
 /** Adds or rebuilds the panel in every open product modal. Returns how many panels it built. */
 export function enhanceOpenModals(doc: Document, deps: UiDeps): number {
   let count = 0;
-  // Every open body is checked, because MINC may reuse a marked body for new contents.
+  // Every open body is checked, because MINC may reuse a body that holds a panel for new contents.
   // A body without track data still goes to enhanceModalBody, which then disables a stale panel.
-  for (const body of Array.from(doc.querySelectorAll(".modal.in .modal-body"))) {
+  for (const body of Array.from(doc.querySelectorAll(`${MODAL_OPEN} ${MODAL_BODY}`))) {
     if (enhanceModalBody(body, deps)) count += 1;
   }
   return count;
@@ -38,7 +25,7 @@ export function enhanceModals(modals: Iterable<Element>, deps: UiDeps): number {
   let count = 0;
   for (const modal of modals) {
     if (!modal.matches(MODAL_OPEN)) continue;
-    for (const body of Array.from(modal.querySelectorAll(".modal-body"))) {
+    for (const body of Array.from(modal.querySelectorAll(MODAL_BODY))) {
       if (body.closest(MODAL) === modal && enhanceModalBody(body, deps)) count += 1;
     }
   }
@@ -88,7 +75,7 @@ function watchedClasses(value: string | null, watched: readonly string[]): strin
  * Adds to `out` the modal whose parsed data an attribute change may have changed: a modal that opens or
  * closes, an element that gains or loses a class the selectors read, or a `data-th` change in a parsed
  * part. The old class value shows an element that matched a selector before the change but no longer
- * does. Other class changes, such as the panel's marker class on the modal body, add nothing.
+ * does. Other class changes, such as a hover class on a table row, add nothing.
  */
 function collectAttributeChange(record: MutationRecord, out: Set<Element>): void {
   const target = record.target as Element;
@@ -96,8 +83,8 @@ function collectAttributeChange(record: MutationRecord, out: Set<Element>): void
   const modal = target.matches(MODAL) ? target : target.closest(MODAL);
   if (!modal) return;
   if (record.attributeName === "class") {
-    // "in" matters only on the modal itself, where it means open.
-    const watched = modal === target ? WATCHED_CLASSES : WATCHED_CLASSES.filter((c) => c !== "in");
+    // The open class matters only on the modal itself, where it means open.
+    const watched = modal === target ? WATCHED_CLASSES : WATCHED_CLASSES.filter((c) => c !== CLASS.open);
     const before = watchedClasses(record.oldValue, watched);
     if (before !== watchedClasses(target.getAttribute("class"), watched)) out.add(modal);
     return;
@@ -114,7 +101,7 @@ function collectLostPanel(target: Node, out: Set<Element>): void {
   const e = elementOf(target);
   const modal = e?.closest(MODAL);
   if (!e || !modal || !modal.matches(MODAL_OPEN)) return;
-  const body = e.closest(".modal-body") ?? modal;
+  const body = e.closest(MODAL_BODY) ?? modal;
   if (body.querySelector(PANEL) === null) out.add(modal);
 }
 

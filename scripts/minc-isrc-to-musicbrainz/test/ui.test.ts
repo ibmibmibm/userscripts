@@ -19,11 +19,10 @@ function deps(overrides: Partial<UiDeps> = {}) {
 }
 
 describe("enhanceModalBody", () => {
-  it("adds the UI once and marks the body", () => {
+  it("adds the UI once", () => {
     const body = loadFixture("single-cd");
     const { d } = deps();
     expect(enhanceModalBody(body, d)).toBe(true);
-    expect(body.classList.contains("minc-isrc-mb")).toBe(true);
     expect(body.querySelectorAll(".minc-isrc-mb-ui").length).toBe(1);
     expect(enhanceModalBody(body, d)).toBe(false);
     expect(body.querySelectorAll(".minc-isrc-mb-ui").length).toBe(1);
@@ -42,7 +41,6 @@ describe("enhanceModalBody", () => {
     body.querySelector(".table_wrapper")!.remove();
     expect(enhanceModalBody(body, deps().d)).toBe(false);
     expect(body.querySelector(".minc-isrc-mb-ui")).toBeNull();
-    expect(body.classList.contains("minc-isrc-mb")).toBe(false);
   });
 
   it("replaces the panel when the same body shows another product", () => {

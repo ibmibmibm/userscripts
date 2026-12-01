@@ -155,6 +155,34 @@
     return `https://musicbrainz.org/search?type=release&method=advanced&query=${encodeURIComponent(q)}`;
   }
 
+  // scripts/minc-isrc-to-musicbrainz/src/selectors.ts
+  var CLASS = {
+    modal: "modal",
+    /** On the modal, it means the modal is open. */
+    open: "in",
+    modalBody: "modal-body",
+    modalTitle: "modal-title",
+    /** The product details: catalog number, barcode, disc and track counts. */
+    detail: "detail_data",
+    /** One disc: its details and its track list. */
+    disc: "table_wrapper",
+    trackList: "cd-detail2-track-list",
+    discData: "disk_data"
+  };
+  var CELL_ATTRIBUTE = "data-th";
+  var MODAL = `.${CLASS.modal}`;
+  var MODAL_OPEN = `.${CLASS.modal}.${CLASS.open}`;
+  var MODAL_BODY = `.${CLASS.modalBody}`;
+  var MODAL_TITLE = `.${CLASS.modalTitle}`;
+  var DETAIL = `.${CLASS.detail}`;
+  var DISC = `.${CLASS.disc}`;
+  var TRACK_LIST = `table.${CLASS.trackList}`;
+  var DISC_DATA = `.${CLASS.discData}`;
+  var cell = (column) => `td[${CELL_ATTRIBUTE}="${column}"]`;
+  var PARSED = [MODAL_TITLE, DETAIL, DISC].join(", ");
+  var PANEL_CLASS = "minc-isrc-mb-ui";
+  var PANEL = `.${PANEL_CLASS}`;
+
   // scripts/minc-isrc-to-musicbrainz/src/analyze.ts
   function analyze(release) {
     const seen = /* @__PURE__ */ new Map();
@@ -304,11 +332,11 @@ via MINC ISRC to MusicBrainz v${version}`;
     return /dvd|blu-?ray/i.test(format) ? "video" : "audio";
   }
   function parseDisc(wrapper, position) {
-    const table = wrapper.querySelector("table.cd-detail2-track-list");
+    const table = wrapper.querySelector(TRACK_LIST);
     if (!table) return null;
     let format = "CD";
     let catalogNumber = null;
-    const diskData = wrapper.querySelector(".disk_data");
+    const diskData = wrapper.querySelector(DISC_DATA);
     if (diskData) {
       const t = text(diskData).normalize("NFKC");
       const f = matchGroup(t, /形態:\s*(.+?)\s*(?:カタログ番号|収録曲数|$)/);
@@ -318,32 +346,32 @@ via MINC ISRC to MusicBrainz v${version}`;
     }
     const tracks = [];
     for (const tr of Array.from(table.querySelectorAll("tr"))) {
-      const orderCell = tr.querySelector('td[data-th="曲順"]');
+      const orderCell = tr.querySelector(cell("曲順"));
       if (!orderCell) continue;
       const pos = toInt(text(orderCell));
       if (pos === null) continue;
-      const rawIsrc = text(tr.querySelector('td[data-th="ISRC"]')).toUpperCase();
+      const rawIsrc = text(tr.querySelector(cell("ISRC"))).toUpperCase();
       tracks.push({
         position: pos,
-        title: text(tr.querySelector('td[data-th="曲名"]')),
+        title: text(tr.querySelector(cell("曲名"))),
         isrc: isValidIsrc(rawIsrc) ? rawIsrc : null
       });
     }
     return { position, format, kind: discKind(format), catalogNumber, tracks };
   }
   function parseProductModal(modalBody) {
-    const detail = modalBody.querySelector(".detail_data");
+    const detail = modalBody.querySelector(DETAIL);
     if (!detail) return null;
-    const wrappers = Array.from(modalBody.querySelectorAll(".table_wrapper"));
+    const wrappers = Array.from(modalBody.querySelectorAll(DISC));
     const discs = [];
     for (const w of wrappers) {
       const d = parseDisc(w, discs.length + 1);
       if (d) discs.push(d);
     }
     if (discs.length === 0) return null;
-    const modal = modalBody.closest(".modal") ?? modalBody.parentElement;
-    const title = text(modal?.querySelector(".modal-title") ?? null);
-    const header = textOutside(detail, ".minc-isrc-mb-ui");
+    const modal = modalBody.closest(MODAL) ?? modalBody.parentElement;
+    const title = text(modal?.querySelector(MODAL_TITLE) ?? null);
+    const header = textOutside(detail, PANEL);
     const catalogNumber = matchGroup(header, /品番：\s*(.+?)\s*(?:発売日|税抜価格|ジャンル|POS|$)/) ?? "";
     const barcodeRaw = matchGroup(header, /POS：\s*(\d*)/);
     const barcode = barcodeRaw && barcodeRaw.length > 0 ? barcodeRaw : null;
@@ -358,7 +386,6 @@ via MINC ISRC to MusicBrainz v${version}`;
   }
 
   // scripts/minc-isrc-to-musicbrainz/src/ui.ts
-  var MARKER = "minc-isrc-mb";
   function el(doc, tag, className = "", text2 = "") {
     const e = doc.createElement(tag);
     if (className) e.className = className;
@@ -371,8 +398,8 @@ via MINC ISRC to MusicBrainz v${version}`;
   var panels = /* @__PURE__ */ new WeakMap();
   function enhanceModalBody(body, deps) {
     const release = parseProductModal(body);
-    const detail = body.querySelector(".detail_data");
-    const existing = body.querySelector(".minc-isrc-mb-ui");
+    const detail = body.querySelector(DETAIL);
+    const existing = body.querySelector(PANEL);
     const old = existing ? panels.get(existing) : void 0;
     if (!release || !detail) {
       old?.disable();
@@ -384,7 +411,7 @@ via MINC ISRC to MusicBrainz v${version}`;
     const doc = body.ownerDocument;
     const analysis = analyze(release);
     const state = { release, analysis, hit: null, mapping: [] };
-    const ui = el(doc, "div", "minc-isrc-mb-ui");
+    const ui = el(doc, "div", PANEL_CLASS);
     ui.style.cssText = "clear:both;padding-top:8px";
     const submit = el(doc, "button", "btn btn-primary btn-sm minc-isrc-mb-submit", "Submit ISRCs to MusicBrainz");
     submit.type = "button";
@@ -400,7 +427,6 @@ via MINC ISRC to MusicBrainz v${version}`;
     open.hidden = true;
     ui.append(submit, status, picker, mappingBox, warnings, open);
     detail.appendChild(ui);
-    body.classList.add(MARKER);
     const panel = {
       key,
       stale: false,
@@ -566,24 +592,11 @@ via MINC ISRC to MusicBrainz v${version}`;
   }
 
   // scripts/minc-isrc-to-musicbrainz/src/main.ts
-  var PANEL = ".minc-isrc-mb-ui";
-  var MODAL = ".modal";
-  var MODAL_OPEN = ".modal.in";
-  var PARSED = ".modal-title, .detail_data, .table_wrapper";
-  var WATCHED_ATTRIBUTES = ["class", "data-th"];
-  var WATCHED_CLASSES = [
-    "modal",
-    "in",
-    "modal-body",
-    "modal-title",
-    "detail_data",
-    "table_wrapper",
-    "cd-detail2-track-list",
-    "disk_data"
-  ];
+  var WATCHED_ATTRIBUTES = ["class", CELL_ATTRIBUTE];
+  var WATCHED_CLASSES = Object.values(CLASS);
   function enhanceOpenModals(doc, deps) {
     let count = 0;
-    for (const body of Array.from(doc.querySelectorAll(".modal.in .modal-body"))) {
+    for (const body of Array.from(doc.querySelectorAll(`${MODAL_OPEN} ${MODAL_BODY}`))) {
       if (enhanceModalBody(body, deps)) count += 1;
     }
     return count;
@@ -592,7 +605,7 @@ via MINC ISRC to MusicBrainz v${version}`;
     let count = 0;
     for (const modal of modals) {
       if (!modal.matches(MODAL_OPEN)) continue;
-      for (const body of Array.from(modal.querySelectorAll(".modal-body"))) {
+      for (const body of Array.from(modal.querySelectorAll(MODAL_BODY))) {
         if (body.closest(MODAL) === modal && enhanceModalBody(body, deps)) count += 1;
       }
     }
@@ -629,7 +642,7 @@ via MINC ISRC to MusicBrainz v${version}`;
     const modal = target.matches(MODAL) ? target : target.closest(MODAL);
     if (!modal) return;
     if (record.attributeName === "class") {
-      const watched = modal === target ? WATCHED_CLASSES : WATCHED_CLASSES.filter((c) => c !== "in");
+      const watched = modal === target ? WATCHED_CLASSES : WATCHED_CLASSES.filter((c) => c !== CLASS.open);
       const before = watchedClasses(record.oldValue, watched);
       if (before !== watchedClasses(target.getAttribute("class"), watched)) out.add(modal);
       return;
@@ -640,7 +653,7 @@ via MINC ISRC to MusicBrainz v${version}`;
     const e = elementOf(target);
     const modal = e?.closest(MODAL);
     if (!e || !modal || !modal.matches(MODAL_OPEN)) return;
-    const body = e.closest(".modal-body") ?? modal;
+    const body = e.closest(MODAL_BODY) ?? modal;
     if (body.querySelector(PANEL) === null) out.add(modal);
   }
   function collectAffectedModals(record, out) {

@@ -1,3 +1,4 @@
+import { cell, DETAIL, DISC, DISC_DATA, MODAL, MODAL_TITLE, PANEL, TRACK_LIST } from "./selectors";
 import type { DiscKind, MincDisc, MincRelease, MincTrack } from "./types";
 
 const ISRC_RE = /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/;
@@ -39,12 +40,12 @@ export function discKind(format: string): DiscKind {
 }
 
 function parseDisc(wrapper: Element, position: number): MincDisc | null {
-  const table = wrapper.querySelector("table.cd-detail2-track-list");
+  const table = wrapper.querySelector(TRACK_LIST);
   if (!table) return null;
 
   let format = "CD";
   let catalogNumber: string | null = null;
-  const diskData = wrapper.querySelector(".disk_data");
+  const diskData = wrapper.querySelector(DISC_DATA);
   if (diskData) {
     const t = text(diskData).normalize("NFKC");
     const f = matchGroup(t, /形態:\s*(.+?)\s*(?:カタログ番号|収録曲数|$)/);
@@ -55,14 +56,14 @@ function parseDisc(wrapper: Element, position: number): MincDisc | null {
 
   const tracks: MincTrack[] = [];
   for (const tr of Array.from(table.querySelectorAll("tr"))) {
-    const orderCell = tr.querySelector('td[data-th="曲順"]');
+    const orderCell = tr.querySelector(cell("曲順"));
     if (!orderCell) continue;
     const pos = toInt(text(orderCell));
     if (pos === null) continue;
-    const rawIsrc = text(tr.querySelector('td[data-th="ISRC"]')).toUpperCase();
+    const rawIsrc = text(tr.querySelector(cell("ISRC"))).toUpperCase();
     tracks.push({
       position: pos,
-      title: text(tr.querySelector('td[data-th="曲名"]')),
+      title: text(tr.querySelector(cell("曲名"))),
       isrc: isValidIsrc(rawIsrc) ? rawIsrc : null,
     });
   }
@@ -71,9 +72,9 @@ function parseDisc(wrapper: Element, position: number): MincDisc | null {
 }
 
 export function parseProductModal(modalBody: Element): MincRelease | null {
-  const detail = modalBody.querySelector(".detail_data");
+  const detail = modalBody.querySelector(DETAIL);
   if (!detail) return null;
-  const wrappers = Array.from(modalBody.querySelectorAll(".table_wrapper"));
+  const wrappers = Array.from(modalBody.querySelectorAll(DISC));
   const discs: MincDisc[] = [];
   for (const w of wrappers) {
     const d = parseDisc(w, discs.length + 1);
@@ -81,10 +82,10 @@ export function parseProductModal(modalBody: Element): MincRelease | null {
   }
   if (discs.length === 0) return null;
 
-  const modal = modalBody.closest(".modal") ?? modalBody.parentElement;
-  const title = text(modal?.querySelector(".modal-title") ?? null);
+  const modal = modalBody.closest(MODAL) ?? modalBody.parentElement;
+  const title = text(modal?.querySelector(MODAL_TITLE) ?? null);
   // The script's own panel sits inside .detail_data; leave its text out of the header.
-  const header = textOutside(detail, ".minc-isrc-mb-ui");
+  const header = textOutside(detail, PANEL);
 
   const catalogNumber = matchGroup(header, /品番：\s*(.+?)\s*(?:発売日|税抜価格|ジャンル|POS|$)/) ?? "";
   const barcodeRaw = matchGroup(header, /POS：\s*(\d*)/);
