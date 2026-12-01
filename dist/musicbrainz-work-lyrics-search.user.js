@@ -832,14 +832,21 @@ fieldset.${MARKER} .${MARKER}-rows {
   list-style: disc outside;
 }
 `;
+  var STYLE_ID = `${MARKER}-style`;
+  function installStyle(doc) {
+    if (doc.getElementById(STYLE_ID)) return;
+    const style = el(doc, "style", STYLE_ID, STYLE);
+    style.id = STYLE_ID;
+    (doc.head ?? doc.documentElement).appendChild(style);
+  }
   function enhancePage(doc, info, deps) {
     const editor = doc.querySelector("#external-links-editor");
     const anchor = editor?.closest("fieldset");
     if (!anchor) return null;
+    installStyle(doc);
     const panel = el(doc, "fieldset", `${MARKER}-panel`);
     panel.classList.add(MARKER);
     panel.appendChild(el(doc, "legend", `${MARKER}-legend`, `Lyrics search (${deps.version})`));
-    panel.appendChild(el(doc, "style", `${MARKER}-style`, STYLE));
     const fields = el(doc, "div", `${MARKER}-fields`);
     const inputs = {};
     for (const f of FIELDS) {

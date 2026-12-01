@@ -79,7 +79,10 @@ describe("enhancePage", () => {
   it("gives each field a row of its own: a label bound to its input, sized by the panel stylesheet", () => {
     const doc = editDocument();
     const panel = enhancePage(doc, editInfo, deps().d)!;
-    const style = panel.querySelector("style")!;
+    const style = doc.getElementById(`${MARKER}-style`)!;
+    expect(style.tagName).toBe("STYLE");
+    expect(style.parentElement === doc.head).toBe(true);
+    expect(panel.querySelector("style")).toBeNull();
     expect(panel.firstElementChild!.tagName).toBe("LEGEND");
     expect(style.textContent).toContain(`fieldset.${MARKER} .${MARKER}-fields`);
     expect(style.textContent).toContain("display: grid");
@@ -92,6 +95,19 @@ describe("enhancePage", () => {
       expect(doc.getElementById(id)).toBe(fields[i + 1]);
     }
     expect(panel.querySelectorAll("[style]").length).toBe(0);
+  });
+
+  it("installs the stylesheet in the head once, with every rule scoped to the panel", () => {
+    const doc = editDocument();
+    enhancePage(doc, editInfo, deps().d);
+    enhancePage(doc, editInfo, deps().d);
+    const styles = doc.querySelectorAll(`#${MARKER}-style`);
+    expect(styles.length).toBe(1);
+    const sheet = (styles[0] as HTMLStyleElement).sheet!;
+    expect(sheet.cssRules.length).toBeGreaterThan(0);
+    for (const rule of Array.from(sheet.cssRules)) {
+      for (const selector of (rule as CSSStyleRule).selectorText.split(",")) expect(selector.trim().startsWith(`fieldset.${MARKER} `)).toBe(true);
+    }
   });
 
   it("prefills the title at once and the people after the lookup, without overwriting typed text", async () => {

@@ -78,6 +78,16 @@ fieldset.${MARKER} .${MARKER}-rows {
 }
 `;
 
+const STYLE_ID = `${MARKER}-style`;
+
+/** Puts the panel stylesheet into the document head once. */
+function installStyle(doc: Document): void {
+  if (doc.getElementById(STYLE_ID)) return;
+  const style = el(doc, "style", STYLE_ID, STYLE);
+  style.id = STYLE_ID;
+  (doc.head ?? doc.documentElement).appendChild(style);
+}
+
 interface SiteView {
   site: Site;
   status: HTMLElement;
@@ -91,11 +101,11 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
   const anchor = editor?.closest("fieldset");
   if (!anchor) return null;
 
+  installStyle(doc);
   const panel = el(doc, "fieldset", `${MARKER}-panel`);
   panel.classList.add(MARKER);
   // The legend stays the first child; a browser reads only that one as the caption of the fieldset.
   panel.appendChild(el(doc, "legend", `${MARKER}-legend`, `Lyrics search (${deps.version})`));
-  panel.appendChild(el(doc, "style", `${MARKER}-style`, STYLE));
 
   const fields = el(doc, "div", `${MARKER}-fields`);
   const inputs = {} as Record<Field, HTMLInputElement>;
