@@ -50,10 +50,23 @@ describe("diffWork", () => {
     expect(d.rels).toEqual([]);
   });
 
+  it("matches an existing relation by the name it is credited as", () => {
+    const i = info({
+      credits: [
+        { source: "JASRAC", name: "ヨネヅ　ケンシ", role: "作詞", trust: null, society: null, note: null },
+        { source: "JASRAC", name: "ヨネヅ　ケンシ", role: "作曲", trust: null, society: null, note: null },
+      ],
+    });
+    const mb = lemon();
+    const relations = mb.relations.map((r) => (r.linkTypeId === LINK.lyricist ? { ...r, credit: "ヨネヅ ケンシ" } : r));
+    const d = diffWork(i, mapCredits(i.credits).rels, "song", { ...mb, relations });
+    expect(d.rels.map((r) => [r.label, r.target])).toEqual([["composer", "ヨネヅケンシ"]]);
+  });
+
   it("reads the names of each existing relation once, however many seeds there are", () => {
     const reads = new Map<number, number>();
     const relations: MbRelation[] = Array.from({ length: 5 }, (_, n) => {
-      const r = { linkTypeId: LINK.lyricist, attributes: [], attributeIds: [], name: "", sortName: "" } as unknown as MbRelation;
+      const r = { linkTypeId: LINK.lyricist, attributes: [], attributeIds: [], name: "", sortName: "", credit: "" } as unknown as MbRelation;
       for (const key of ["name", "sortName"] as const) {
         Object.defineProperty(r, key, {
           get: () => {
@@ -116,6 +129,7 @@ describe("diffWork", () => {
       targetType: linkTypeId === LINK.publishing ? "label" : "artist",
       name,
       sortName: name,
+      credit: "",
       attributes,
       attributeIds,
     });

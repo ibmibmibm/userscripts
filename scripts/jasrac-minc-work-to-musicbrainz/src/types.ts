@@ -44,6 +44,7 @@ export interface MbRelation {
   targetType: "artist" | "label";
   name: string;
   sortName: string;
+  credit: string; // the name the relationship credits the target as; empty when none
   attributes: string[]; // attribute names as the web service gives them
   attributeIds: string[]; // attribute UUIDs from the web service's "attribute-ids"
 }

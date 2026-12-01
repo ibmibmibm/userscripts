@@ -72,6 +72,7 @@ function toRelation(r: Json): MbRelation | null {
     targetType: r.artist ? "artist" : "label",
     name: str(target.name) ?? "",
     sortName: str(target["sort-name"]) ?? "",
+    credit: str(r["target-credit"]) ?? "",
     attributes: strings(r.attributes),
     attributeIds: isJson(r["attribute-ids"]) ? strings(Object.values(r["attribute-ids"])) : [],
   };

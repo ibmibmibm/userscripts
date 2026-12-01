@@ -70,7 +70,7 @@ describe("toMbWork", () => {
     expect(w.attributes).toContainEqual({ type: "JASRAC ID", value: "720-5540-5" });
     expect(w.attributes.length).toBe(12);
     const lyr = w.relations.find((r) => r.linkTypeId === LINK.lyricist)!;
-    expect(lyr).toEqual({ linkTypeId: LINK.lyricist, targetType: "artist", name: "米津玄師", sortName: "Yonezu, Kenshi", attributes: [], attributeIds: [] });
+    expect(lyr).toEqual({ linkTypeId: LINK.lyricist, targetType: "artist", name: "米津玄師", sortName: "Yonezu, Kenshi", credit: "", attributes: [], attributeIds: [] });
     expect(w.relations.filter((r) => r.linkTypeId === LINK.publishing).map((r) => r.name)).toEqual(["HORIPRO", "リイシューレコーズ", "日音"]);
   });
 
@@ -87,6 +87,16 @@ describe("toMbWork", () => {
     });
     expect(w.relations[0].attributes).toEqual(["additional"]);
     expect(w.relations[0].attributeIds).toEqual(["0a5341f8-3b1d-4f99-a0c6-26b7f4e42c7f"]);
+  });
+
+  it("reads the credited name of a relationship", () => {
+    const w = toMbWork({
+      relations: [
+        { "type-id": LINK.lyricist, "target-credit": "よねづけんし", artist: { name: "米津玄師", "sort-name": "Yonezu, Kenshi" } },
+        { "type-id": LINK.composer, artist: { name: "米津玄師", "sort-name": "Yonezu, Kenshi" } },
+      ],
+    });
+    expect(w.relations.map((r) => r.credit)).toEqual(["よねづけんし", ""]);
   });
 
   it("skips null members of the work arrays", () => {

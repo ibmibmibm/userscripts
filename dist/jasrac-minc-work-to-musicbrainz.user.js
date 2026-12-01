@@ -238,6 +238,7 @@
       targetType: r.artist ? "artist" : "label",
       name: str(target.name) ?? "",
       sortName: str(target["sort-name"]) ?? "",
+      credit: str(r["target-credit"]) ?? "",
       attributes: strings(r.attributes),
       attributeIds: isJson(r["attribute-ids"]) ? strings(Object.values(r["attribute-ids"])) : []
     };
@@ -681,7 +682,8 @@ ${name.toLowerCase()}`;
     const index = /* @__PURE__ */ new Map();
     for (const rel of mb.relations) {
       const entry = { rel, attributes: relAttributes(rel) };
-      const keys = /* @__PURE__ */ new Set([relKey(rel.linkTypeId, targetName(rel.name)), relKey(rel.linkTypeId, targetName(rel.sortName))]);
+      const names = rel.credit === "" ? [rel.name, rel.sortName] : [rel.name, rel.sortName, rel.credit];
+      const keys = new Set(names.map((name) => relKey(rel.linkTypeId, targetName(name))));
       for (const key of keys) {
         const list = index.get(key);
         if (list) list.push(entry);

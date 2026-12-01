@@ -37,14 +37,15 @@ interface IndexedRel {
 }
 
 /**
- * Indexes the relations of the work by link type and target name, under both the name and the sort
- * name. Each list keeps the order of the work and holds a relation once.
+ * Indexes the relations of the work by link type and target name, under the name, the sort name, and
+ * the credited name when there is one. Each list keeps the order of the work and holds a relation once.
  */
 function indexRels(mb: MbWork): Map<string, IndexedRel[]> {
   const index = new Map<string, IndexedRel[]>();
   for (const rel of mb.relations) {
     const entry = { rel, attributes: relAttributes(rel) };
-    const keys = new Set([relKey(rel.linkTypeId, targetName(rel.name)), relKey(rel.linkTypeId, targetName(rel.sortName))]);
+    const names = rel.credit === "" ? [rel.name, rel.sortName] : [rel.name, rel.sortName, rel.credit];
+    const keys = new Set(names.map((name) => relKey(rel.linkTypeId, targetName(name))));
     for (const key of keys) {
       const list = index.get(key);
       if (list) list.push(entry);
