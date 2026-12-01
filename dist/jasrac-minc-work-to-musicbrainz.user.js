@@ -219,11 +219,23 @@
   function jwidArtists(doc) {
     return Array.from(doc.querySelectorAll("section[data-role='artist'] table.detail tr")).map((tr) => textOf(tr.querySelectorAll("td")[1])).filter((s) => s.length > 0);
   }
+  function jwidName(nameEl) {
+    let text = "";
+    for (const node of Array.from(nameEl.childNodes)) {
+      if (node.nodeType === 1) break;
+      if (node.nodeType === 3) text += node.textContent ?? "";
+    }
+    return text.replace(/ /g, " ").trim();
+  }
+  function jwidIswc(doc) {
+    const m = textOf(doc.querySelector(".baseinfo--iswc")).match(/T-\s*\d{3}\.\d{3}\.\d{3}-\d/);
+    return m ? iswcOf(m[0]) : null;
+  }
   function parseJwid(doc) {
     const nameEl = doc.querySelector(".baseinfo--name");
     if (!nameEl) return null;
     const jasracCode = jasracCodeOf(textOf(doc.querySelector(".baseinfo--code strong")));
-    const iswc = iswcOf(textOf(doc.querySelector(".baseinfo--iswc strong")));
+    const iswc = jwidIswc(doc);
     let domestic = null;
     for (const dl of Array.from(doc.querySelectorAll(".baseinfo--status dl"))) {
       if (textOf(dl.querySelector("dt")) !== "内外") continue;
@@ -248,7 +260,7 @@
     return {
       site: "jwid",
       sourceUrl,
-      title: textOf(nameEl),
+      title: jwidName(nameEl),
       jasracCode,
       nextoneCode: null,
       iswc,

@@ -38,6 +38,6 @@ Run `npm test` and `node build.mjs jasrac-minc-work-to-musicbrainz` from the rep
 `test/fixtures/` are captured from real pages (J-WID needs a session, MINC needs a login) and from the MusicBrainz
 web service. Bump `@version` in `header.txt` before a release.
 
-The J-WID parser reads `.baseinfo--name`, `.baseinfo--code strong`, `.baseinfo--iswc strong`, the credit table under
+The J-WID parser reads the text at the start of `.baseinfo--name`, `.baseinfo--code strong`, the ISWC in `.baseinfo--iswc`, the credit table under
 `div#tab-def`, the `作品タイトル` table, and `section[data-role='artist']`. The MINC parser reads the tables in
 `#jasrac-area` and `#nextone-area`. An empty panel after a site redesign points there.

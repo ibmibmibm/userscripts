@@ -78,6 +78,34 @@ describe("parseJwid", () => {
     expect(info.artists).toEqual(["平田　志穂子", "℃－ＵＴＥ", "花澤　香菜"]);
   });
 
+  it("reads the page after jesus2099's work import script added its links", () => {
+    // jasrac-mb-minc_WORK-IMPORT-CROSS-LINKING.user.js wraps the work code in a link, replaces the ISWC
+    // <strong> with a link, and adds search links and an "Add to MusicBrainz" form to the work name.
+    const doc = jwidDocument("jwid-70342415");
+    const link = (text: string) => Object.assign(doc.createElement("a"), { href: "https://example.org/", textContent: text });
+    const code = doc.querySelector(".baseinfo--code strong")!;
+    code.replaceChildren(link(code.textContent!));
+    const iswc = doc.querySelector(".baseinfo--iswc strong")!;
+    iswc.replaceWith(link(iswc.textContent!));
+    const name = doc.querySelector(".baseinfo--name")!;
+    const form = doc.createElement("form");
+    form.append(Object.assign(doc.createElement("input"), { type: "hidden", value: "note" }), link("Add to MusicBrainz"));
+    name.append(" （", form, "）");
+    const sup = (text: string) => {
+      const el = doc.createElement("sup");
+      el.append(link(text));
+      return el;
+    };
+    const title = name.firstChild!;
+    title.after(sup("MB"));
+    title.after(sup("MF"));
+    title.after(" ");
+    const info = parseJwid(doc)!;
+    expect(info.title).toBe("ＹＯＵＴＨＦＵＬ");
+    expect(info.jasracCode).toBe("703-4241-5");
+    expect(info.iswc).toBe("T-102.054.195-9");
+  });
+
   it("returns null without .baseinfo--name", () => {
     expect(parseJwid(emptyDocument())).toBeNull();
   });

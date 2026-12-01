@@ -64,11 +64,30 @@ function jwidArtists(doc: Document): string[] {
     .filter((s) => s.length > 0);
 }
 
+/**
+ * The work name: the text before the first element in `.baseinfo--name`. Other userscripts, such as jesus2099's
+ * work import script, add search links and an "Add to MusicBrainz" form after it.
+ */
+function jwidName(nameEl: Element): string {
+  let text = "";
+  for (const node of Array.from(nameEl.childNodes)) {
+    if (node.nodeType === 1) break;
+    if (node.nodeType === 3) text += node.textContent ?? "";
+  }
+  return text.replace(/ /g, " ").trim();
+}
+
+/** The ISWC in `.baseinfo--iswc`, whether the page has it in a <strong> or another script made that a link. */
+function jwidIswc(doc: Document): string | null {
+  const m = textOf(doc.querySelector(".baseinfo--iswc")).match(/T-\s*\d{3}\.\d{3}\.\d{3}-\d/);
+  return m ? iswcOf(m[0]) : null;
+}
+
 export function parseJwid(doc: Document): WorkInfo | null {
   const nameEl = doc.querySelector(".baseinfo--name");
   if (!nameEl) return null;
   const jasracCode = jasracCodeOf(textOf(doc.querySelector(".baseinfo--code strong")));
-  const iswc = iswcOf(textOf(doc.querySelector(".baseinfo--iswc strong")));
+  const iswc = jwidIswc(doc);
   let domestic: boolean | null = null;
   for (const dl of Array.from(doc.querySelectorAll(".baseinfo--status dl"))) {
     if (textOf(dl.querySelector("dt")) !== "内外") continue;
@@ -96,7 +115,7 @@ export function parseJwid(doc: Document): WorkInfo | null {
   return {
     site: "jwid",
     sourceUrl,
-    title: textOf(nameEl),
+    title: jwidName(nameEl),
     jasracCode,
     nextoneCode: null,
     iswc,
