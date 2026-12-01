@@ -355,8 +355,14 @@
     store.set("fontScale", settings.fontScale);
   }
   function normalizeTarget(input) {
-    const code = input.trim();
-    return /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,4})?$/.test(code) ? code : null;
+    const tag = input.trim();
+    if (!/^[A-Za-z]{2,3}(-|$)/.test(tag)) return null;
+    try {
+      Intl.getCanonicalLocales(tag);
+    } catch {
+      return null;
+    }
+    return tag;
   }
   function normalizeFont(input) {
     return input.replace(/["'\\;{}<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 100);

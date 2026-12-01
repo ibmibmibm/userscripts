@@ -38,10 +38,21 @@ export function saveSettings(store: Store, settings: Settings): void {
   store.set("fontScale", settings.fontScale);
 }
 
-/** A language code that Google Translate takes: "zh-TW", "ja", "en", "pt-BR", "fil" and the like. */
+/**
+ * A well-formed BCP 47 language tag whose language is a two- or three-letter code, such as "zh-TW",
+ * "ja", "es-419", or "zh-Hant-TW", kept as typed. The canonical form can change the code ("tl"
+ * becomes "fil", "iw" becomes "he"), and Google Translate may not treat those the same. A
+ * well-formed tag is not always a language that Google Translate takes.
+ */
 export function normalizeTarget(input: string): string | null {
-  const code = input.trim();
-  return /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,4})?$/.test(code) ? code : null;
+  const tag = input.trim();
+  if (!/^[A-Za-z]{2,3}(-|$)/.test(tag)) return null;
+  try {
+    Intl.getCanonicalLocales(tag);
+  } catch {
+    return null;
+  }
+  return tag;
 }
 
 /** A font family name without quotes, backslashes, or the characters that end a CSS value. */

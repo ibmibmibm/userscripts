@@ -32,6 +32,20 @@ describe("settings", () => {
     expect(normalizeTarget("")).toBeNull();
   });
 
+  it("accepts any well-formed BCP 47 language tag and keeps it as typed", () => {
+    expect(normalizeTarget("zh-Hant-TW")).toBe("zh-Hant-TW");
+    expect(normalizeTarget("es-419")).toBe("es-419");
+    expect(normalizeTarget("sr-Latn")).toBe("sr-Latn");
+    // The canonical forms of these are fil and he, which Google Translate may not treat the same.
+    expect(normalizeTarget("tl")).toBe("tl");
+    expect(normalizeTarget("iw")).toBe("iw");
+    expect(normalizeTarget("zh-tw")).toBe("zh-tw");
+  });
+
+  it("refuses a malformed tag and a tag without a two- or three-letter language", () => {
+    for (const bad of ["zh_TW", "en-", "-en", "zh-TW-TW", "x-private", "a", "chinese-TW", "zh TW"]) expect(normalizeTarget(bad)).toBeNull();
+  });
+
   it("removes the characters that end a CSS value from a font name", () => {
     expect(normalizeFont('  Noto  "Sans" TC; } ')).toBe("Noto Sans TC");
   });
