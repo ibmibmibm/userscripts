@@ -1,6 +1,6 @@
 import { JSDOM } from "jsdom";
 import { fixtureHtml, loadFixture } from "./helpers";
-import { enhanceOpenModals } from "../src/main";
+import { enhanceOpenModals, observeHostPage } from "../src/main";
 
 function page(...fixtures: { name: string; open: boolean }[]): Document {
   const html = fixtures
@@ -57,5 +57,74 @@ describe("enhanceOpenModals", () => {
     body.innerHTML = bodyHtml("single-cd");
     expect(enhanceOpenModals(doc, deps)).toBe(1);
     expect(body.querySelectorAll(".minc-isrc-mb-ui").length).toBe(1);
+  });
+});
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+describe("observeHostPage", () => {
+  it("runs when the host page opens a modal or changes a track cell", async () => {
+    const doc = page({ name: "single-cd", open: false });
+    let runs = 0;
+    const observer = observeHostPage(doc, () => {
+      runs += 1;
+    });
+    doc.querySelector(".modal")!.classList.add("in");
+    await tick();
+    expect(runs).toBe(1);
+    doc.querySelector('td[data-th="ISRC"]')!.textContent = "JPVP01106909";
+    await tick();
+    expect(runs).toBe(2);
+    (doc.querySelector('td[data-th="ISRC"]')!.firstChild as Text).data = "JPVP01106908";
+    await tick();
+    expect(runs).toBe(3);
+    observer.disconnect();
+  });
+
+  it("ignores changes the panel makes to itself", async () => {
+    const doc = page({ name: "single-cd", open: true });
+    let runs = 0;
+    const observer = observeHostPage(doc, () => {
+      runs += 1;
+      enhanceOpenModals(doc, deps);
+    });
+    enhanceOpenModals(doc, deps);
+    await tick();
+    expect(runs).toBe(0);
+    doc.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+    await tick();
+    expect(doc.querySelector(".minc-isrc-mb-status")!.textContent).toBe("No MusicBrainz release found");
+    expect(runs).toBe(0);
+    observer.disconnect();
+  });
+
+  it("rebuilds the panel after a track cell change so the export uses the new ISRC", async () => {
+    const doc = page({ name: "single-cd", open: true });
+    const opened: string[] = [];
+    const d = { ...deps, open: (u: string) => opened.push(u) };
+    const observer = observeHostPage(doc, () => enhanceOpenModals(doc, d));
+    enhanceOpenModals(doc, d);
+    doc.querySelector('td[data-th="ISRC"]')!.textContent = "JPVP01106909";
+    await tick();
+    expect(doc.querySelectorAll(".minc-isrc-mb-ui").length).toBe(1);
+    doc.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+    doc.querySelector<HTMLButtonElement>(".minc-isrc-mb-nombid")!.click();
+    doc.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!.click();
+    expect(opened).toHaveLength(1);
+    expect(new URL(opened[0]).searchParams.get("isrc1-1")).toBe("JPVP01106909");
+    observer.disconnect();
+  });
+
+  it("disables export when MINC removes the track list during a reload", async () => {
+    const doc = page({ name: "single-cd", open: true });
+    const observer = observeHostPage(doc, () => enhanceOpenModals(doc, deps));
+    enhanceOpenModals(doc, deps);
+    doc.querySelector(".table_wrapper")!.remove();
+    await tick();
+    expect(doc.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.disabled).toBe(true);
+    expect(doc.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!.disabled).toBe(true);
+    observer.disconnect();
   });
 });

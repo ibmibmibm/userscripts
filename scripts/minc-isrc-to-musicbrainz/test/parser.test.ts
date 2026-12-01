@@ -79,4 +79,17 @@ describe("parseProductModal", () => {
     body.querySelector(".detail_data")!.remove();
     expect(parseProductModal(body)).toBeNull();
   });
+
+  it("leaves the script's own panel out of the header fields", () => {
+    const body = loadFixture("single-cd");
+    const detail = body.querySelector(".detail_data")!;
+    detail.appendChild(detail.querySelector(".col-sm-3")!); // move 品番 last so it runs to the end of the header
+    const before = parseProductModal(body);
+    expect(before!.catalogNumber).toBe("VPCC-82301");
+    const ui = body.ownerDocument.createElement("div");
+    ui.className = "minc-isrc-mb-ui";
+    ui.textContent = "Release: YOUTHFUL (2011-11-30)";
+    detail.appendChild(ui);
+    expect(parseProductModal(body)).toEqual(before);
+  });
 });

@@ -225,4 +225,45 @@ describe("enhanceModalBody", () => {
     expect(body.querySelector(".minc-isrc-mb-status")!.textContent).toContain(singleHit.title);
     expect(body.querySelectorAll(".minc-isrc-mb-mapping tbody tr").length).toBe(2);
   });
+
+  it("rebuilds the panel when a track cell changes and exports the new ISRC", async () => {
+    const body = loadFixture("single-cd");
+    const { d, opened } = deps({ search: async () => [hit("barcode-single-cd")] });
+    enhanceModalBody(body, d);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+
+    body.querySelector('td[data-th="ISRC"]')!.textContent = " JPVP01106909 ";
+    expect(enhanceModalBody(body, d)).toBe(true);
+    expect(body.querySelectorAll(".minc-isrc-mb-ui").length).toBe(1);
+
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!.click();
+    expect(opened).toHaveLength(1);
+    expect(new URL(opened[0]).searchParams.get("isrc1-1")).toBe("JPVP01106909");
+  });
+
+  it("disables export while the track data is gone and rebuilds when it comes back", async () => {
+    const body = loadFixture("single-cd");
+    const { d, opened } = deps({ search: async () => [hit("barcode-single-cd")] });
+    enhanceModalBody(body, d);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+
+    const wrapper = body.querySelector(".table_wrapper")!;
+    const parent = wrapper.parentElement!;
+    wrapper.remove();
+    expect(enhanceModalBody(body, d)).toBe(false);
+    const open = body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!;
+    expect(open.disabled).toBe(true);
+    expect(body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.disabled).toBe(true);
+    open.click();
+    expect(opened).toHaveLength(0);
+
+    parent.appendChild(wrapper);
+    expect(enhanceModalBody(body, d)).toBe(true);
+    expect(body.querySelectorAll(".minc-isrc-mb-ui").length).toBe(1);
+    expect(body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.disabled).toBe(false);
+  });
 });

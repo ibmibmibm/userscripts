@@ -271,7 +271,9 @@ via MINC ISRC to MusicBrainz v${version}`;
     if (discs.length === 0) return null;
     const modal = modalBody.closest(".modal") ?? modalBody.parentElement;
     const title = text(modal?.querySelector(".modal-title") ?? null);
-    const header = text(detail);
+    const clean = detail.cloneNode(true);
+    for (const ui of Array.from(clean.querySelectorAll(".minc-isrc-mb-ui"))) ui.remove();
+    const header = text(clean);
     const catalogNumber = matchGroup(header, /品番：\s*(.+?)\s*(?:発売日|税抜価格|ジャンル|POS|$)/) ?? "";
     const barcodeRaw = matchGroup(header, /POS：\s*(\d*)/);
     const barcode = barcodeRaw && barcodeRaw.length > 0 ? barcodeRaw : null;
@@ -296,18 +298,18 @@ via MINC ISRC to MusicBrainz v${version}`;
   function mediaSummary(hit) {
     return hit.media.map((m) => `${m.format ?? "?"} ${m.trackCount}`).join(" + ");
   }
-  function productKey(release) {
-    return [release.title, release.catalogNumber, release.barcode ?? ""].join("\n");
-  }
+  var panels = /* @__PURE__ */ new WeakMap();
   function enhanceModalBody(body, deps) {
     const release = parseProductModal(body);
     const detail = body.querySelector(".detail_data");
     const existing = body.querySelector(".minc-isrc-mb-ui");
-    if (existing && (!release || existing.dataset.product === productKey(release))) return false;
+    const old = existing ? panels.get(existing) : void 0;
     if (!release || !detail) {
-      console.debug("[minc-isrc-mb] no track table in modal");
+      old?.disable();
       return false;
     }
+    const key = JSON.stringify(release);
+    if (existing && old && old.key === key && !old.stale) return false;
     existing?.remove();
     const doc = body.ownerDocument;
     const analysis = analyze(release);
@@ -326,17 +328,28 @@ via MINC ISRC to MusicBrainz v${version}`;
     const open = el(doc, "button", "btn btn-success btn-sm minc-isrc-mb-open", "Open MagicISRC");
     open.type = "button";
     open.hidden = true;
-    ui.dataset.product = productKey(release);
     ui.append(submit, status, picker, mappingBox, warnings, open);
     detail.appendChild(ui);
     body.classList.add(MARKER);
+    const panel = {
+      key,
+      stale: false,
+      disable: () => {
+        if (panel.stale) return;
+        panel.stale = true;
+        submit.disabled = true;
+        open.disabled = true;
+        status.textContent = "MINC is reloading the track list, wait for it";
+      }
+    };
+    panels.set(ui, panel);
     if (analysis.submittableDiscs.length === 0) {
       submit.disabled = true;
       status.textContent = "No ISRC in this product";
       return true;
     }
     const setStatus = (msg) => {
-      status.textContent = msg;
+      if (!panel.stale) status.textContent = msg;
     };
     const readMapping = () => Array.from(mappingBox.querySelectorAll("tbody tr")).map((tr) => {
       const disc = Number(tr.dataset.disc);
@@ -471,10 +484,11 @@ via MINC ISRC to MusicBrainz v${version}`;
         setStatus(`MusicBrainz lookup failed (${e instanceof Error ? e.message : String(e)}). Try again.`);
         renderPicker([], false);
       } finally {
-        submit.disabled = false;
+        submit.disabled = panel.stale;
       }
     });
     open.addEventListener("click", () => {
+      if (panel.stale) return;
       state.mapping = readMapping();
       const entries = collectEntries(release, state.mapping);
       try {
@@ -488,14 +502,42 @@ via MINC ISRC to MusicBrainz v${version}`;
   }
 
   // scripts/minc-isrc-to-musicbrainz/src/main.ts
+  var PANEL = ".minc-isrc-mb-ui";
   function enhanceOpenModals(doc, deps) {
     let count = 0;
-    const bodies = doc.querySelectorAll(".modal.in .modal-body");
-    for (const body of Array.from(bodies)) {
-      if (!body.querySelector(".detail_data") || !body.querySelector("table.cd-detail2-track-list")) continue;
+    for (const body of Array.from(doc.querySelectorAll(".modal.in .modal-body"))) {
       if (enhanceModalBody(body, deps)) count += 1;
     }
     return count;
+  }
+  function isPanelNode(node) {
+    const e = node.nodeType === 1 ? node : node.parentElement;
+    return e !== null && e.closest(PANEL) !== null;
+  }
+  function isHostMutation(record) {
+    if (record.type === "attributes") {
+      return record.target.classList.contains("modal");
+    }
+    if (isPanelNode(record.target)) return false;
+    if (record.type === "childList") {
+      const changed = [...Array.from(record.addedNodes), ...Array.from(record.removedNodes)];
+      if (changed.length > 0 && changed.every((n) => n.nodeType === 1 && n.matches(PANEL))) return false;
+    }
+    return true;
+  }
+  function observeHostPage(doc, run) {
+    const view = doc.defaultView;
+    const observer = new view.MutationObserver((records) => {
+      if (records.some(isHostMutation)) run();
+    });
+    observer.observe(doc.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ["class"]
+    });
+    return observer;
   }
   function start() {
     const deps = {
@@ -505,7 +547,8 @@ via MINC ISRC to MusicBrainz v${version}`;
         window.open(url, "_blank", "noopener");
       }
     };
-    setInterval(() => enhanceOpenModals(document, deps), 1e3);
+    observeHostPage(document, () => enhanceOpenModals(document, deps));
+    enhanceOpenModals(document, deps);
   }
   if (typeof window !== "undefined" && typeof document !== "undefined" && /minc\.or\.jp$/.test(window.location.hostname)) {
     start();

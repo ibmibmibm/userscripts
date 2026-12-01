@@ -70,7 +70,10 @@ export function parseProductModal(modalBody: Element): MincRelease | null {
 
   const modal = modalBody.closest(".modal") ?? modalBody.parentElement;
   const title = text(modal?.querySelector(".modal-title") ?? null);
-  const header = text(detail);
+  // The script's own panel sits inside .detail_data; leave its text out of the header.
+  const clean = detail.cloneNode(true) as Element;
+  for (const ui of Array.from(clean.querySelectorAll(".minc-isrc-mb-ui"))) ui.remove();
+  const header = text(clean);
 
   const catalogNumber = matchGroup(header, /品番：\s*(.+?)\s*(?:発売日|税抜価格|ジャンル|POS|$)/) ?? "";
   const barcodeRaw = matchGroup(header, /POS：\s*(\d*)/);

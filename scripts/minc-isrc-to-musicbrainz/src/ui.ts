@@ -36,24 +36,33 @@ interface State {
   mapping: DiscMapping[];
 }
 
-/** Identifies the product a panel was built for. */
-function productKey(release: MincRelease): string {
-  return [release.title, release.catalogNumber, release.barcode ?? ""].join("\n");
+interface Panel {
+  /** The parsed MINC data the panel was built from, as JSON. */
+  key: string;
+  stale: boolean;
+  disable: () => void;
 }
 
+/** The state of each panel element. */
+const panels = new WeakMap<Element, Panel>();
+
 /**
- * Adds the panel to a product modal body. It skips a body that already holds a panel for the same product,
- * so a body whose contents MINC replaces, or that now shows another product, gets a fresh panel.
+ * Adds the panel to a product modal body. It skips a body that already holds a panel built from the same
+ * MINC data (product and every track), so a body whose contents MINC replaces, that now shows another
+ * product, or whose track cells changed gets a fresh panel. When MINC removes the track data (for example
+ * while it reloads the modal), the existing panel is disabled until the data comes back.
  */
 export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
   const release = parseProductModal(body);
   const detail = body.querySelector(".detail_data");
   const existing = body.querySelector<HTMLElement>(".minc-isrc-mb-ui");
-  if (existing && (!release || existing.dataset.product === productKey(release))) return false;
+  const old = existing ? panels.get(existing) : undefined;
   if (!release || !detail) {
-    console.debug("[minc-isrc-mb] no track table in modal");
+    old?.disable();
     return false;
   }
+  const key = JSON.stringify(release);
+  if (existing && old && old.key === key && !old.stale) return false;
   existing?.remove();
   const doc = body.ownerDocument;
   const analysis = analyze(release);
@@ -73,10 +82,22 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
   const open = el(doc, "button", "btn btn-success btn-sm minc-isrc-mb-open", "Open MagicISRC");
   open.type = "button";
   open.hidden = true;
-  ui.dataset.product = productKey(release);
   ui.append(submit, status, picker, mappingBox, warnings, open);
   detail.appendChild(ui);
   body.classList.add(MARKER);
+
+  const panel: Panel = {
+    key,
+    stale: false,
+    disable: () => {
+      if (panel.stale) return;
+      panel.stale = true;
+      submit.disabled = true;
+      open.disabled = true;
+      status.textContent = "MINC is reloading the track list, wait for it";
+    },
+  };
+  panels.set(ui, panel);
 
   if (analysis.submittableDiscs.length === 0) {
     submit.disabled = true;
@@ -85,7 +106,7 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
   }
 
   const setStatus = (msg: string) => {
-    status.textContent = msg;
+    if (!panel.stale) status.textContent = msg;
   };
 
   const readMapping = (): DiscMapping[] =>
@@ -228,11 +249,12 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
       setStatus(`MusicBrainz lookup failed (${e instanceof Error ? e.message : String(e)}). Try again.`);
       renderPicker([], false);
     } finally {
-      submit.disabled = false;
+      submit.disabled = panel.stale;
     }
   });
 
   open.addEventListener("click", () => {
+    if (panel.stale) return;
     state.mapping = readMapping();
     const entries = collectEntries(release, state.mapping);
     try {
