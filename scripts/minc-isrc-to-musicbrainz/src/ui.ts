@@ -105,17 +105,18 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
     return true;
   }
 
+  /** True once the panel is stale or no longer in the page; such a panel shows no more search results. */
+  const isDropped = () => panel.stale || !ui.isConnected;
+
   const setStatus = (msg: string) => {
     if (!panel.stale) status.textContent = msg;
   };
 
-  const readMapping = (): DiscMapping[] =>
-    Array.from(mappingBox.querySelectorAll<HTMLTableRowElement>("tbody tr")).map((tr) => {
-      const disc = Number(tr.dataset.disc);
-      const box = tr.querySelector<HTMLInputElement>("input[type=checkbox]")!;
-      const sel = tr.querySelector<HTMLSelectElement>("select");
-      return { disc, included: box.checked, medium: sel ? Number(sel.value) : disc };
-    });
+  /** Changes one disc's row of the mapping. The state is the only copy that warnings and export read. */
+  const updateMapping = (disc: number, change: Partial<DiscMapping>) => {
+    state.mapping = state.mapping.map((m) => (m.disc === disc ? { ...m, ...change } : m));
+    renderWarnings();
+  };
 
   const renderWarnings = () => {
     warnings.textContent = "";
@@ -149,10 +150,7 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
       const box = el(doc, "input");
       box.type = "checkbox";
       box.checked = m.included;
-      box.addEventListener("change", () => {
-        state.mapping = readMapping();
-        renderWarnings();
-      });
+      box.addEventListener("change", () => updateMapping(m.disc, { included: box.checked }));
       tdInc.appendChild(box);
       const isrcCount = disc.tracks.filter((t) => t.isrc !== null).length;
       const tdDisc = el(doc, "td", "", `Disc ${disc.position} ${disc.format}, ${disc.tracks.length} tracks, ${isrcCount} ISRCs`);
@@ -165,10 +163,7 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
           sel.appendChild(opt);
         }
         sel.value = String(m.medium);
-        sel.addEventListener("change", () => {
-          state.mapping = readMapping();
-          renderWarnings();
-        });
+        sel.addEventListener("change", () => updateMapping(m.disc, { medium: Number(sel.value) }));
         tdMed.appendChild(sel);
       } else {
         tdMed.textContent = `Medium ${m.medium} (by position)`;
@@ -237,6 +232,8 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
     setStatus("Searching MusicBrainz...");
     try {
       const hits = await deps.search(release);
+      // MINC reloaded or replaced the modal while the search ran; this panel no longer shows its data.
+      if (isDropped()) return;
       if (hits.length === 1) choose(hits[0]);
       else if (hits.length === 0) {
         setStatus("No MusicBrainz release found");
@@ -246,6 +243,7 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
         renderPicker(hits, false);
       }
     } catch (e) {
+      if (isDropped()) return;
       setStatus(`MusicBrainz lookup failed (${e instanceof Error ? e.message : String(e)}). Try again.`);
       renderPicker([], false);
     } finally {
@@ -255,7 +253,6 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
 
   open.addEventListener("click", () => {
     if (panel.stale) return;
-    state.mapping = readMapping();
     const entries = collectEntries(release, state.mapping);
     try {
       const url = buildMagicIsrcUrl({ mbid: state.hit?.mbid ?? null, editNote: buildEditNote(release, deps.version), entries });

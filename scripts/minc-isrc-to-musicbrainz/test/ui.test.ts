@@ -101,7 +101,8 @@ describe("enhanceModalBody", () => {
     expect(Array.from(boxes).map((b) => b.checked)).toEqual([true, false]);
     body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!.click();
     expect(new URL(opened[0]).searchParams.has("isrc2-1")).toBe(false);
-    boxes[1].checked = true;
+    boxes[1].click();
+    expect(boxes[1].checked).toBe(true);
     body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!.click();
     expect(new URL(opened[1]).searchParams.get("isrc2-1")).toBe("JPU981201583");
   });
@@ -265,5 +266,51 @@ describe("enhanceModalBody", () => {
     expect(enhanceModalBody(body, d)).toBe(true);
     expect(body.querySelectorAll(".minc-isrc-mb-ui").length).toBe(1);
     expect(body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.disabled).toBe(false);
+  });
+
+  it("drops a search result that arrives after the panel went stale", async () => {
+    const body = loadFixture("single-cd");
+    let resolve!: (v: MbReleaseHit[]) => void;
+    const { d } = deps({ search: () => new Promise<MbReleaseHit[]>((r) => (resolve = r)) });
+    enhanceModalBody(body, d);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    body.querySelector(".table_wrapper")!.remove();
+    expect(enhanceModalBody(body, d)).toBe(false);
+
+    resolve(mbHits("catno-multi", toReleaseHit));
+    await tick();
+    expect(body.querySelector<HTMLElement>(".minc-isrc-mb-picker")!.hidden).toBe(true);
+    expect(body.querySelectorAll(".minc-isrc-mb-use").length).toBe(0);
+    expect(body.querySelector<HTMLElement>(".minc-isrc-mb-mapping")!.hidden).toBe(true);
+    expect(body.querySelector(".minc-isrc-mb-status")!.textContent).toBe("MINC is reloading the track list, wait for it");
+  });
+
+  it("drops a search result that arrives after the panel was replaced", async () => {
+    const body = loadFixture("single-cd");
+    let resolve!: (v: MbReleaseHit[]) => void;
+    const { d } = deps({ search: () => new Promise<MbReleaseHit[]>((r) => (resolve = r)) });
+    enhanceModalBody(body, d);
+    const old = body.querySelector(".minc-isrc-mb-ui")!;
+    old.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    body.querySelector('td[data-th="ISRC"]')!.textContent = " JPVP01106909 ";
+    expect(enhanceModalBody(body, d)).toBe(true);
+
+    resolve([hit("barcode-single-cd")]);
+    await tick();
+    expect(old.isConnected).toBe(false);
+    expect(old.querySelector<HTMLElement>(".minc-isrc-mb-mapping")!.hidden).toBe(true);
+    expect(old.querySelector(".minc-isrc-mb-status")!.textContent).toBe("Searching MusicBrainz...");
+  });
+
+  it("exports the mapping the user chose, not values set on the controls without a change", async () => {
+    const body = loadFixture("cd-bluray");
+    const { d, opened } = deps({ search: async () => [hit("barcode-cd-bluray")] });
+    enhanceModalBody(body, d);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+    const boxes = body.querySelectorAll<HTMLInputElement>(".minc-isrc-mb-mapping input[type=checkbox]");
+    boxes[1].checked = true;
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!.click();
+    expect(new URL(opened[0]).searchParams.has("isrc2-1")).toBe(false);
   });
 });
