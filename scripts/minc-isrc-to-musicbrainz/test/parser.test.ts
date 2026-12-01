@@ -77,13 +77,14 @@ describe("parseProductModal", () => {
     expect(r.missingDiscs).toEqual([1]);
   });
 
-  it("lists the discs that the set count expects but the page does not show", () => {
+  it("lists the discs that the set count expects but the page does not show, apart from missing discs", () => {
     const body = loadFixture("two-cd-dvd");
     body.querySelectorAll(".table_wrapper")[2].remove();
     const r = parseProductModal(body)!;
     expect(r.discs.map((d) => d.position)).toEqual([1, 2]);
-    expect(r.missingDiscs).toEqual([3]);
-    expect(parseProductModal(loadFixture("two-cd-dvd"))!.missingDiscs).toEqual([]);
+    expect(r.missingDiscs).toEqual([]);
+    expect(r.unshownDiscs).toEqual([3]);
+    expect(parseProductModal(loadFixture("two-cd-dvd"))!.unshownDiscs).toEqual([]);
   });
 
   it("returns null when the track table is missing", () => {

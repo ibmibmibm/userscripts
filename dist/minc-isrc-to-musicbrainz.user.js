@@ -421,7 +421,8 @@ via MINC ISRC to MusicBrainz v${version}`;
       else missingDiscs.push(i + 1);
     });
     if (discs.length === 0) return null;
-    for (let p = wrappers.length + 1; discCount !== null && p <= discCount; p += 1) missingDiscs.push(p);
+    const unshownDiscs = [];
+    for (let p = wrappers.length + 1; discCount !== null && p <= discCount; p += 1) unshownDiscs.push(p);
     const modal = modalBody.closest(MODAL) ?? modalBody.parentElement;
     const title = text(modal?.querySelector(MODAL_TITLE) ?? null);
     const catalogNumber = matchGroup(header, /品番：\s*(.+?)\s*(?:発売日|税抜価格|ジャンル|POS|$)/) ?? "";
@@ -434,7 +435,8 @@ via MINC ISRC to MusicBrainz v${version}`;
       discCount,
       trackCount: toInt(matchGroup(header, /収録曲数：\s*(\d+)/)),
       discs,
-      missingDiscs
+      missingDiscs,
+      unshownDiscs
     };
   }
 
@@ -531,6 +533,10 @@ via MINC ISRC to MusicBrainz v${version}`;
     const renderWarnings = () => {
       warnings.textContent = "";
       const lines = [];
+      if (release.unshownDiscs.length > 0) {
+        const list = release.unshownDiscs.map((p) => `Disc ${p}`).join(", ");
+        lines.push(`Warning: the set count is ${release.discCount} but MINC shows ${release.discs.length} disc(s); ${list} not exported. Check the mapping.`);
+      }
       for (const d of analysis.duplicateIsrcs) lines.push(`Warning: ISRC ${d.isrc} appears on ${d.where.join(" and ")}`);
       for (const m of mappingMarks(release, state.mapping, state.hit)) lines.push(`Warning: ${m}`);
       if (analysis.tracksWithoutIsrc.length > 0) {

@@ -162,6 +162,10 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
   const renderWarnings = () => {
     warnings.textContent = "";
     const lines: string[] = [];
+    if (release.unshownDiscs.length > 0) {
+      const list = release.unshownDiscs.map((p) => `Disc ${p}`).join(", ");
+      lines.push(`Warning: the set count is ${release.discCount} but MINC shows ${release.discs.length} disc(s); ${list} not exported. Check the mapping.`);
+    }
     for (const d of analysis.duplicateIsrcs) lines.push(`Warning: ISRC ${d.isrc} appears on ${d.where.join(" and ")}`);
     for (const m of mappingMarks(release, state.mapping, state.hit)) lines.push(`Warning: ${m}`);
     if (analysis.tracksWithoutIsrc.length > 0) {

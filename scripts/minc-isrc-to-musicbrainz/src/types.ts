@@ -22,10 +22,15 @@ export interface MincRelease {
   trackCount: number | null;
   discs: MincDisc[];
   /**
-   * Positions of the discs that have no track table on the page, or that the set count expects but the
-   * page does not show. While a disc is missing, the data is not complete and must not be exported.
+   * Positions of the disc wrappers that have no track table, for example while MINC reloads one. While a
+   * disc is missing, the data is not complete and must not be exported.
    */
   missingDiscs: number[];
+  /**
+   * Positions that the set count expects after the last disc the page shows. Some products count a disc
+   * that MINC does not list, so this gives a warning only.
+   */
+  unshownDiscs: number[];
 }
 
 export interface MbMedium {

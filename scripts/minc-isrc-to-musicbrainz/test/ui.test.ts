@@ -320,6 +320,25 @@ describe("enhanceModalBody", () => {
     expect(u.searchParams.get("isrc2-1")).toBe("JPTF02202501");
   });
 
+  it("warns but still exports the shown discs when the set count is higher than the discs on the page", async () => {
+    const body = loadFixture("two-cd-dvd");
+    body.querySelectorAll(".table_wrapper")[2].remove();
+    const { d, opened } = deps();
+    expect(enhanceModalBody(body, d)).toBe(true);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-nombid")!.click();
+    expect(body.querySelector(".minc-isrc-mb-warnings")!.textContent).toContain(
+      "the set count is 3 but MINC shows 2 disc(s); Disc 3 not exported",
+    );
+    const open = body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!;
+    expect(open.disabled).toBe(false);
+    open.click();
+    const u = new URL(opened[0]);
+    expect(u.searchParams.get("isrc1-1")).toBe("JPTF02202401");
+    expect(u.searchParams.get("isrc2-1")).toBe("JPTF02202501");
+  });
+
   it("does not search or export when the panel is no longer in the open modal's body", async () => {
     const body = loadFixture("single-cd");
     let searches = 0;

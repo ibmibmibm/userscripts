@@ -89,7 +89,8 @@ export function parseProductModal(modalBody: Element): MincRelease | null {
     else missingDiscs.push(i + 1);
   });
   if (discs.length === 0) return null;
-  for (let p = wrappers.length + 1; discCount !== null && p <= discCount; p += 1) missingDiscs.push(p);
+  const unshownDiscs: number[] = [];
+  for (let p = wrappers.length + 1; discCount !== null && p <= discCount; p += 1) unshownDiscs.push(p);
 
   const modal = modalBody.closest(MODAL) ?? modalBody.parentElement;
   const title = text(modal?.querySelector(MODAL_TITLE) ?? null);
@@ -106,5 +107,6 @@ export function parseProductModal(modalBody: Element): MincRelease | null {
     trackCount: toInt(matchGroup(header, /収録曲数：\s*(\d+)/)),
     discs,
     missingDiscs,
+    unshownDiscs,
   };
 }
