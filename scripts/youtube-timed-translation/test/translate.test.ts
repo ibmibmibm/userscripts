@@ -1,4 +1,14 @@
-import { BATCH_CHARS, BATCH_LINES, batches, googleTranslator, parseGoogleAnswer, translateAll, translateBatch, type Translator } from "../src/translate";
+import {
+  BATCH_CHARS,
+  BATCH_LINES,
+  batches,
+  googleTranslator,
+  parseGoogleAnswer,
+  SPLIT_REQUESTS,
+  translateAll,
+  translateBatch,
+  type Translator,
+} from "../src/translate";
 
 describe("parseGoogleAnswer", () => {
   it("joins the parts and splits them into lines", () => {
@@ -69,6 +79,29 @@ describe("translateBatch", () => {
     const t = fake((lines) => (lines.includes("c") && lines.length > 1 ? ["merged"] : lines.map((l) => `<${l}>`)));
     await expect(translateBatch(["a", "b", "c", "d"], "ja", t)).resolves.toEqual(["<a>", "<b>", "<c>", "<d>"]);
     expect(t.calls).toEqual([["a", "b", "c", "d"], ["a", "b"], ["c", "d"], ["c"], ["d"]]);
+  });
+
+  it("finds one bad line in a full batch within the split budget", async () => {
+    const lines = Array.from({ length: BATCH_LINES }, (_, i) => `${i}`);
+    const t = fake((l) => (l.includes("0") && l.length > 1 ? ["merged"] : l.map((x) => `<${x}>`)));
+    await expect(translateBatch(lines, "ja", t)).resolves.toEqual(lines.map((l) => `<${l}>`));
+    expect(t.calls.length).toBeLessThanOrEqual(1 + SPLIT_REQUESTS);
+  });
+
+  it("stops splitting a batch whose answers always have the wrong line count, and marks the rest as failed", async () => {
+    const lines = Array.from({ length: BATCH_LINES }, (_, i) => `${i}`);
+    const t = fake(() => ["merged"]);
+    const result = await translateBatch(lines, "ja", t);
+    expect(t.calls).toHaveLength(1 + SPLIT_REQUESTS);
+    expect(result).toHaveLength(BATCH_LINES);
+    expect(result.filter((r) => r === null).length).toBeGreaterThan(BATCH_LINES / 2);
+  });
+
+  it("counts a retry of a split request against the budget", async () => {
+    const lines = Array.from({ length: BATCH_LINES }, (_, i) => `${i}`);
+    const t = fake((l) => (l.length > 1 ? ["merged"] : new Error("HTTP 500")));
+    await expect(translateBatch(lines, "ja", t)).resolves.toEqual(lines.map(() => null));
+    expect(t.calls).toHaveLength(1 + SPLIT_REQUESTS);
   });
 
   it("marks a blank translation of a nonempty line as failed", async () => {

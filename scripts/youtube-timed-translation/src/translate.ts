@@ -55,42 +55,60 @@ function checked(line: string, translation: string): string | null {
   return text || !line.trim() ? text : null;
 }
 
-/** Run a request, and run it again once when it fails, unless the job is cancelled by then. */
-async function withRetry<T>(call: () => Promise<T>, cancelled: () => boolean): Promise<T> {
+/** Run a request, and run it again once when it fails, unless noRetry() is true by then. */
+async function withRetry<T>(call: () => Promise<T>, noRetry: () => boolean): Promise<T> {
   try {
     return await call();
   } catch (e) {
-    if (cancelled()) throw e;
+    if (noRetry()) throw e;
     return await call();
   }
 }
 
 /**
+ * The most requests that translateBatch makes for the halves of one batch, retries included. It is
+ * enough to find one bad line in a full batch (two requests on each of 7 levels), but a translator
+ * that merges every answer into one line costs 17 requests for a batch, not 199.
+ */
+export const SPLIT_REQUESTS = 16;
+
+/**
  * Translate one batch. If the answer has a different number of lines, translate each half of the
- * batch again, down to single lines, so that one bad line costs few extra requests. A line is null
- * when its request fails twice, when its translation is blank, or when cancelled() turns true
- * before its request. No request
- * starts after cancelled() turns true.
+ * batch again, down to single lines, so that one bad line costs few extra requests. The halves of
+ * a batch together make at most SPLIT_REQUESTS requests. A line is null when its request fails
+ * twice, when its translation is blank, when the batch has no requests left for it, or when
+ * cancelled() turns true before its request. No request starts after cancelled() turns true.
+ * budget is for the halves; a caller leaves it out.
  */
 export async function translateBatch(
   lines: string[],
   target: string,
   translator: Translator,
   cancelled: () => boolean = () => false,
+  budget?: { left: number },
 ): Promise<(string | null)[]> {
   const failed = () => lines.map(() => null);
-  if (cancelled()) return failed();
+  // Spend one request of the budget, or return false when none is left. The whole batch is free.
+  const spend = () => {
+    if (!budget) return true;
+    if (budget.left <= 0) return false;
+    budget.left -= 1;
+    return true;
+  };
+  if (cancelled() || !spend()) return failed();
   let result: string[];
   try {
-    result = await withRetry(() => translator.translate(lines, target), cancelled);
+    // The retry is skipped when the budget has no request left for it.
+    result = await withRetry(() => translator.translate(lines, target), () => cancelled() || !spend());
   } catch {
     return failed();
   }
   if (result.length === lines.length) return result.map((t, i) => checked(lines[i], t));
   if (lines.length === 1) return [checked(lines[0], result.join(" "))];
+  const halves = budget ?? { left: SPLIT_REQUESTS };
   const half = Math.ceil(lines.length / 2);
-  const head = await translateBatch(lines.slice(0, half), target, translator, cancelled);
-  const tail = await translateBatch(lines.slice(half), target, translator, cancelled);
+  const head = await translateBatch(lines.slice(0, half), target, translator, cancelled, halves);
+  const tail = await translateBatch(lines.slice(half), target, translator, cancelled, halves);
   return [...head, ...tail];
 }
 

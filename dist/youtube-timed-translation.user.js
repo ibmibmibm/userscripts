@@ -711,28 +711,36 @@
     const text = translation.trim();
     return text || !line.trim() ? text : null;
   }
-  async function withRetry(call, cancelled) {
+  async function withRetry(call, noRetry) {
     try {
       return await call();
     } catch (e) {
-      if (cancelled()) throw e;
+      if (noRetry()) throw e;
       return await call();
     }
   }
-  async function translateBatch(lines, target, translator, cancelled = () => false) {
+  var SPLIT_REQUESTS = 16;
+  async function translateBatch(lines, target, translator, cancelled = () => false, budget) {
     const failed = () => lines.map(() => null);
-    if (cancelled()) return failed();
+    const spend = () => {
+      if (!budget) return true;
+      if (budget.left <= 0) return false;
+      budget.left -= 1;
+      return true;
+    };
+    if (cancelled() || !spend()) return failed();
     let result;
     try {
-      result = await withRetry(() => translator.translate(lines, target), cancelled);
+      result = await withRetry(() => translator.translate(lines, target), () => cancelled() || !spend());
     } catch {
       return failed();
     }
     if (result.length === lines.length) return result.map((t, i) => checked(lines[i], t));
     if (lines.length === 1) return [checked(lines[0], result.join(" "))];
+    const halves = budget ?? { left: SPLIT_REQUESTS };
     const half = Math.ceil(lines.length / 2);
-    const head = await translateBatch(lines.slice(0, half), target, translator, cancelled);
-    const tail = await translateBatch(lines.slice(half), target, translator, cancelled);
+    const head = await translateBatch(lines.slice(0, half), target, translator, cancelled, halves);
+    const tail = await translateBatch(lines.slice(half), target, translator, cancelled, halves);
     return [...head, ...tail];
   }
   async function translateAll(lines, target, translator, onBatch, cancelled = () => false) {
