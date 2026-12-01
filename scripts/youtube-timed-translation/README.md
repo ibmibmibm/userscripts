@@ -45,7 +45,8 @@ YouTube answers a plain request for a caption track with an empty body, because 
 (`pot`). The player's own request carries the token, so the script watches the timedtext requests with a
 `PerformanceObserver` and fetches the player's URL again with `fmt=json3` and without `tlang`. A request whose `v`
 parameter is not the current video, for example the captions of an ad, is ignored. A track download that has no full
-answer after 15 s fails, so that the next request of the player loads the track again. Leaving the video or switching
+answer after 15 s fails, so that the next request of the player loads the track again. When the player requested
+the same track again while the download ran, a failed download tries the newest of those URLs once. Leaving the video or switching
 tracks cancels the download.
 
 A word starts at `tStartMs + tOffsetMs` and ends at the start of the next word, or 1.2 s after its own start at the

@@ -31,6 +31,10 @@ interface Track {
   target: string | null;
   /** Aborts the download of the track when the user leaves the video or the player switches tracks. */
   controller: AbortController;
+  /** The URL of the last player request for this track while it loads, which a failed download tries once. */
+  newerUrl: string | null;
+  /** True for the download that tries newerUrl, which tries no other URL. */
+  retry: boolean;
 }
 
 export class TimedTranslation {
@@ -192,13 +196,17 @@ export class TimedTranslation {
     if (this.ownRequests.size > OWN_REQUEST_LIMIT) this.ownRequests.delete(this.ownRequests.keys().next().value!);
   }
 
-  private loadTrack(url: string): void {
+  private loadTrack(url: string, retry = false): void {
     const key = trackKey(url);
     // The track is loading or has sentences. A track whose load fails, times out, or has no
-    // sentences is not kept, so that a later request loads it again.
-    if (this.track?.key === key) return;
+    // sentences is not kept, so that a later request loads it again. A new URL can carry a newer
+    // proof token, so a failed download tries it.
+    if (this.track?.key === key) {
+      this.track.newerUrl = url;
+      return;
+    }
     this.track?.controller.abort();
-    const track: Track = { key, sentences: [], target: null, controller: new AbortController() };
+    const track: Track = { key, sentences: [], target: null, controller: new AbortController(), newerUrl: null, retry };
     this.track = track;
     this.stopTranslation();
     // YouTube's captions show until the new track has sentences.
@@ -225,7 +233,14 @@ export class TimedTranslation {
       if (track.controller.signal.aborted) return;
       console.warn("[youtube-timed-translation] caption track failed:", e);
       // Only the load that still owns the track clears it, not an older load of the same track.
-      if (this.track === track) this.track = null;
+      if (this.track === track) {
+        this.track = null;
+        // Try once more with the newest URL that the player requested for this track meanwhile.
+        if (track.newerUrl && track.newerUrl !== url && !track.retry && this.settings.enabled) {
+          this.loadTrack(track.newerUrl, true);
+          return;
+        }
+      }
       this.updateActive();
       return;
     }

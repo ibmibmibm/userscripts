@@ -577,11 +577,9 @@ describe("TimedTranslation", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     report(REQUEST);
     expect(fetched).toHaveLength(1);
-    // The player asks again with a fresh token while the first load still runs.
-    report(REQUEST.replace("TOKEN", "TOKEN2"));
-    expect(fetched).toHaveLength(1);
     vi.advanceTimersByTime(TRACK_TIMEOUT_MS);
     await settle();
+    expect(fetched).toHaveLength(1);
     report(REQUEST.replace("TOKEN", "TOKEN3"));
     expect(fetched).toHaveLength(2);
     expect(fetched[1]).toContain("pot=TOKEN3");
@@ -589,6 +587,40 @@ describe("TimedTranslation", () => {
     await settle();
     expect(active()).toBe(true);
     expect(shown()).toBe(`zh-TW:${SENTENCE}`);
+  });
+
+  it("tries the newest player request of a track once after its download fails", async () => {
+    const { report, answers, fetched, active, shown } = setup();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    report(REQUEST);
+    // The player asks again with fresh tokens while the first load still runs.
+    report(REQUEST.replace("TOKEN", "TOKEN2"));
+    report(REQUEST.replace("TOKEN", "TOKEN3"));
+    expect(fetched).toHaveLength(1);
+    answers[0](new Response("", { status: 403 }));
+    await settle();
+    expect(fetched).toHaveLength(2);
+    expect(fetched[1]).toContain("pot=TOKEN3");
+    answers[1]();
+    await settle();
+    expect(active()).toBe(true);
+    expect(shown()).toBe(`zh-TW:${SENTENCE}`);
+  });
+
+  it("tries a newer URL only once, also after a timeout", async () => {
+    const { report, fetched, active } = setup();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    report(REQUEST);
+    report(REQUEST.replace("TOKEN", "TOKEN2"));
+    vi.advanceTimersByTime(TRACK_TIMEOUT_MS);
+    await settle();
+    expect(fetched).toHaveLength(2);
+    expect(fetched[1]).toContain("pot=TOKEN2");
+    report(REQUEST.replace("TOKEN", "TOKEN3"));
+    vi.advanceTimersByTime(TRACK_TIMEOUT_MS);
+    await settle();
+    expect(fetched).toHaveLength(2);
+    expect(active()).toBe(false);
   });
 
   it("loads a stalled track again when the user turns the script off and on after the timeout", async () => {

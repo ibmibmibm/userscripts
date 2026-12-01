@@ -989,11 +989,14 @@
       this.ownRequests.set(url, (this.ownRequests.get(url) ?? 0) + 1);
       if (this.ownRequests.size > OWN_REQUEST_LIMIT) this.ownRequests.delete(this.ownRequests.keys().next().value);
     }
-    loadTrack(url) {
+    loadTrack(url, retry = false) {
       const key = trackKey(url);
-      if (this.track?.key === key) return;
+      if (this.track?.key === key) {
+        this.track.newerUrl = url;
+        return;
+      }
       this.track?.controller.abort();
-      const track = { key, sentences: [], target: null, controller: new AbortController() };
+      const track = { key, sentences: [], target: null, controller: new AbortController(), newerUrl: null, retry };
       this.track = track;
       this.stopTranslation();
       this.updateActive();
@@ -1016,7 +1019,13 @@
       } catch (e) {
         if (track.controller.signal.aborted) return;
         console.warn("[youtube-timed-translation] caption track failed:", e);
-        if (this.track === track) this.track = null;
+        if (this.track === track) {
+          this.track = null;
+          if (track.newerUrl && track.newerUrl !== url && !track.retry && this.settings.enabled) {
+            this.loadTrack(track.newerUrl, true);
+            return;
+          }
+        }
         this.updateActive();
         return;
       }
