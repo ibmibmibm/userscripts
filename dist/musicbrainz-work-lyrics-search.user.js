@@ -644,11 +644,12 @@
     const parts = s.normalize("NFKC").trim().split(/\s+/);
     return parts.length === 2 ? `${parts[1]} ${parts[0]}` : null;
   }
+  function prepareName(n) {
+    const sw = swapped(n);
+    return { folded: fold(n), swapped: sw === null ? null : fold(sw) };
+  }
   function prepareNames(s) {
-    return splitNames(s).map((n) => {
-      const sw = swapped(n);
-      return { folded: fold(n), swapped: sw === null ? null : fold(sw) };
-    });
+    return splitNames(s).map(prepareName);
   }
   function preparedMatch(a, b) {
     if (!a.folded || !b.folded) return false;

@@ -19,32 +19,28 @@ function swapped(s: string): string | null {
   return parts.length === 2 ? `${parts[1]} ${parts[0]}` : null;
 }
 
-/** Folded equality, or equality after swapping family and given name. */
-export function namesMatch(a: string, b: string): boolean {
-  const fa = fold(a);
-  const fb = fold(b);
-  if (!fa || !fb) return false;
-  if (fa === fb) return true;
-  const sa = swapped(a);
-  const sb = swapped(b);
-  return (sa !== null && fold(sa) === fb) || (sb !== null && fold(sb) === fa);
-}
-
 /** One name folded, and folded after swapping family and given name (null unless it has two parts). */
 export interface PreparedName {
   folded: string;
   swapped: string | null;
 }
 
-/** Splits and folds the names once, for comparing them with many other names. */
-export function prepareNames(s: string): PreparedName[] {
-  return splitNames(s).map((n) => {
-    const sw = swapped(n);
-    return { folded: fold(n), swapped: sw === null ? null : fold(sw) };
-  });
+function prepareName(n: string): PreparedName {
+  const sw = swapped(n);
+  return { folded: fold(n), swapped: sw === null ? null : fold(sw) };
 }
 
-/** namesMatch on prepared names. */
+/** Folded equality, or equality after swapping family and given name. */
+export function namesMatch(a: string, b: string): boolean {
+  return preparedMatch(prepareName(a), prepareName(b));
+}
+
+/** Splits and folds the names once, for comparing them with many other names. */
+export function prepareNames(s: string): PreparedName[] {
+  return splitNames(s).map(prepareName);
+}
+
+/** namesMatch on prepared names; the one place the name rules live. */
 function preparedMatch(a: PreparedName, b: PreparedName): boolean {
   if (!a.folded || !b.folded) return false;
   return a.folded === b.folded || (a.swapped !== null && a.swapped === b.folded) || (b.swapped !== null && b.swapped === a.folded);
