@@ -1,4 +1,4 @@
-import { luceneQuote, type Json } from "../../../lib/musicbrainz-json";
+import { arr, luceneQuote, type Json } from "../../../lib/musicbrainz-json";
 import { createRequestQueue, type RequestQueue } from "../../../lib/musicbrainz-queue";
 import { mbGetJson } from "../../../lib/musicbrainz-request";
 import type { MbMedium, MbReleaseHit, MincRelease } from "./types";
@@ -26,12 +26,13 @@ function str(v: unknown): string | null {
 
 export function toReleaseHit(json: unknown): MbReleaseHit {
   const j = (json ?? {}) as Json;
-  const credits = Array.isArray(j["artist-credit"]) ? (j["artist-credit"] as Json[]) : [];
-  const artist = credits.map((c) => `${str(c.name) ?? ""}${str(c.joinphrase) ?? ""}`).join("");
-  const labelInfo = Array.isArray(j["label-info"]) ? (j["label-info"] as Json[]) : [];
-  const catalogNumbers = labelInfo.map((li) => str(li["catalog-number"])).filter((c): c is string => c !== null);
-  const mediaJson = Array.isArray(j.media) ? (j.media as Json[]) : [];
-  const media: MbMedium[] = mediaJson.map((m, i) => ({
+  const artist = arr(j["artist-credit"])
+    .map((c) => `${str(c.name) ?? ""}${str(c.joinphrase) ?? ""}`)
+    .join("");
+  const catalogNumbers = arr(j["label-info"])
+    .map((li) => str(li["catalog-number"]))
+    .filter((c): c is string => c !== null);
+  const media: MbMedium[] = arr(j.media).map((m, i) => ({
     position: typeof m.position === "number" ? m.position : i + 1,
     format: str(m.format),
     trackCount: typeof m["track-count"] === "number" ? (m["track-count"] as number) : 0,
@@ -56,8 +57,7 @@ async function runQuery(
 ): Promise<MbReleaseHit[]> {
   const url = `${WS}?fmt=json&limit=25&query=${encodeURIComponent(query)}`;
   const body = (await mbGetJson(url, { queue: schedule, fetchFn, signal })) as Json;
-  const releases = Array.isArray(body.releases) ? (body.releases as unknown[]) : [];
-  return releases.map(toReleaseHit);
+  return arr(body.releases).map(toReleaseHit);
 }
 
 /**

@@ -1,5 +1,5 @@
 import { searchReleases } from "./musicbrainz";
-import { CELL_ATTRIBUTE, CLASS, MODAL, MODAL_BODY, MODAL_OPEN, PANEL, PARSED } from "./selectors";
+import { CELL_ATTRIBUTE, CLASS, MODAL, MODAL_BODY, MODAL_OPEN, PANEL, PARSED, PARSED_CELL } from "./selectors";
 import { enhanceModalBody, retireStrayPanels, type UiDeps } from "./ui";
 
 declare const __VERSION__: string;
@@ -9,20 +9,12 @@ const WATCHED_ATTRIBUTES = ["class", CELL_ATTRIBUTE];
 /** The classes those selectors read. An element that gains or loses one can change what the parser finds. */
 const WATCHED_CLASSES: string[] = Object.values(CLASS);
 
-/** Adds or rebuilds the panel in every open product modal. Returns how many panels it built. */
-export function enhanceOpenModals(doc: Document, deps: UiDeps): number {
-  let count = 0;
-  // Every open body is checked, because MINC may reuse a body that holds a panel for new contents.
-  // A body without track data still goes to enhanceModalBody, which then disables a stale panel.
-  for (const body of Array.from(doc.querySelectorAll(`${MODAL_OPEN} ${MODAL_BODY}`))) {
-    if (enhanceModalBody(body, deps)) count += 1;
-  }
-  return count;
-}
-
 /**
  * Adds or rebuilds the panel in the given modals, skipping the ones that are not open, and disables the
- * panels that are no longer in their modal body. Returns how many panels it built.
+ * panels that are no longer in their modal body. A body belongs to the nearest modal around it. Every
+ * body of an open modal is checked, because MINC may reuse a body that holds a panel for new contents; a
+ * body without track data still goes to enhanceModalBody, which then disables a stale panel. Returns how
+ * many panels it built.
  */
 export function enhanceModals(modals: Iterable<Element>, deps: UiDeps): number {
   let count = 0;
@@ -34,6 +26,11 @@ export function enhanceModals(modals: Iterable<Element>, deps: UiDeps): number {
     }
   }
   return count;
+}
+
+/** Adds or rebuilds the panel in every open product modal, by the same rules as enhanceModals. */
+export function enhanceOpenModals(doc: Document, deps: UiDeps): number {
+  return enhanceModals(Array.from(doc.querySelectorAll(MODAL)), deps);
 }
 
 function elementOf(node: Node): Element | null {
@@ -49,6 +46,17 @@ function isPanelNode(node: Node): boolean {
 function isInParsedPart(node: Node): boolean {
   const e = elementOf(node);
   return e !== null && e.closest(PARSED) !== null;
+}
+
+/**
+ * True when a change of the node's children or text can change the parsed data: the node is in a parsed
+ * part, and when it is in a track cell, that cell is in a column the parser reads.
+ */
+function isParsedContent(node: Node): boolean {
+  const e = elementOf(node);
+  if (e === null || e.closest(PARSED) === null) return false;
+  const td = e.closest("td");
+  return td === null || td.matches(PARSED_CELL);
 }
 
 /** True when an added or removed node is, or holds, a part the parser reads; a removed node keeps its subtree. */
@@ -112,7 +120,8 @@ function collectLostPanel(target: Node, out: Set<Element>): void {
 /**
  * Adds to `out` the modals whose parsed data a host page change may have changed. A modal counts when it
  * opens, when it is inserted, when its title, product details, or track list changes, or when its panel is
- * removed and not replaced. Changes elsewhere, and changes the script's panel makes to itself, add nothing.
+ * removed and not replaced. Changes elsewhere, text changes in track cells of columns the parser does not
+ * read, and changes the script's panel makes to itself, add nothing.
  */
 function collectAffectedModals(record: MutationRecord, out: Set<Element>): void {
   if (record.type === "attributes") {
@@ -132,7 +141,7 @@ function collectAffectedModals(record: MutationRecord, out: Set<Element>): void 
   for (const n of added) addModalsIn(n, out);
   const modal = elementOf(record.target)?.closest(MODAL);
   if (!modal) return;
-  if (isInParsedPart(record.target) || changed.some(holdsParsedPart)) out.add(modal);
+  if (isParsedContent(record.target) || changed.some(holdsParsedPart)) out.add(modal);
 }
 
 /**

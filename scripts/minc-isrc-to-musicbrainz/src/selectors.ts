@@ -33,6 +33,12 @@ export const DISC_DATA = `.${CLASS.discData}`;
 /** A track cell of the given column, such as "ISRC". */
 export const cell = (column: string): string => `td[${CELL_ATTRIBUTE}="${column}"]`;
 
+/** The track columns that the parser reads, by their cell attribute value. */
+export const TRACK_COLUMN = { order: "曲順", title: "曲名", isrc: "ISRC" } as const;
+
+/** A track cell of any column that the parser reads. Text changes in other cells do not change its data. */
+export const PARSED_CELL = Object.values(TRACK_COLUMN).map(cell).join(", ");
+
 /** The parts of a modal that the parser reads: the title, the product details, and the discs. */
 export const PARSED = [MODAL_TITLE, DETAIL, DISC].join(", ");
 

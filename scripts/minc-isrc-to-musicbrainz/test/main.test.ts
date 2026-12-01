@@ -229,6 +229,33 @@ describe("observeHostPage", () => {
     observer.disconnect();
   });
 
+  it("does not parse again when the text of a track column the parser does not read changes", async () => {
+    const doc = page({ name: "thirteen-discs", open: true });
+    const observer = observeHostPage(doc, (modals) => enhanceModals(modals, deps));
+    enhanceOpenModals(doc, deps);
+    await tick();
+    const before = parseCalls();
+    const iv = doc.querySelector('td[data-th="IV"]')!;
+    iv.textContent = "I";
+    await tick();
+    (iv.firstChild as Text).data = "V";
+    await tick();
+    iv.appendChild(doc.createElement("span"));
+    await tick();
+    expect(parseCalls()).toBe(before);
+
+    // A row added to a track list is a structural change and still counts.
+    const row = doc.querySelector(".cd-detail2-track-list tr:last-child")!;
+    row.parentElement!.appendChild(row.cloneNode(true));
+    await tick();
+    expect(parseCalls()).toBe(before + 1);
+    // So does a text change in a column the parser reads.
+    (doc.querySelector('td[data-th="曲名"]')!.firstChild as Text).data = "x";
+    await tick();
+    expect(parseCalls()).toBe(before + 2);
+    observer.disconnect();
+  });
+
   it("adds the panel again when something removes it from an open modal", async () => {
     const doc = page({ name: "single-cd", open: true });
     let runs = 0;

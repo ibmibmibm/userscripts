@@ -14,6 +14,9 @@
 "use strict";
 (() => {
   // lib/musicbrainz-json.ts
+  function arr(v) {
+    return Array.isArray(v) ? v : [];
+  }
   function luceneQuote(s) {
     return '"' + s.replace(/(["\\])/g, "\\$1") + '"';
   }
@@ -159,12 +162,9 @@
   }
   function toReleaseHit(json) {
     const j = json ?? {};
-    const credits = Array.isArray(j["artist-credit"]) ? j["artist-credit"] : [];
-    const artist = credits.map((c) => `${str(c.name) ?? ""}${str(c.joinphrase) ?? ""}`).join("");
-    const labelInfo = Array.isArray(j["label-info"]) ? j["label-info"] : [];
-    const catalogNumbers = labelInfo.map((li) => str(li["catalog-number"])).filter((c) => c !== null);
-    const mediaJson = Array.isArray(j.media) ? j.media : [];
-    const media = mediaJson.map((m, i) => ({
+    const artist = arr(j["artist-credit"]).map((c) => `${str(c.name) ?? ""}${str(c.joinphrase) ?? ""}`).join("");
+    const catalogNumbers = arr(j["label-info"]).map((li) => str(li["catalog-number"])).filter((c) => c !== null);
+    const media = arr(j.media).map((m, i) => ({
       position: typeof m.position === "number" ? m.position : i + 1,
       format: str(m.format),
       trackCount: typeof m["track-count"] === "number" ? m["track-count"] : 0
@@ -183,8 +183,7 @@
   async function runQuery(query, fetchFn, schedule, signal) {
     const url = `${WS}?fmt=json&limit=25&query=${encodeURIComponent(query)}`;
     const body = await mbGetJson(url, { queue: schedule, fetchFn, signal });
-    const releases = Array.isArray(body.releases) ? body.releases : [];
-    return releases.map(toReleaseHit);
+    return arr(body.releases).map(toReleaseHit);
   }
   async function searchReleases(release, fetchFn = fetch, schedule = mbQueue, signal) {
     for (const query of buildQueries(release)) {
@@ -226,6 +225,8 @@
   var TRACK_LIST = `table.${CLASS.trackList}`;
   var DISC_DATA = `.${CLASS.discData}`;
   var cell = (column) => `td[${CELL_ATTRIBUTE}="${column}"]`;
+  var TRACK_COLUMN = { order: "曲順", title: "曲名", isrc: "ISRC" };
+  var PARSED_CELL = Object.values(TRACK_COLUMN).map(cell).join(", ");
   var PARSED = [MODAL_TITLE, DETAIL, DISC].join(", ");
   var PANEL_CLASS = "minc-isrc-mb-ui";
   var PANEL = `.${PANEL_CLASS}`;
@@ -393,14 +394,14 @@ via MINC ISRC to MusicBrainz v${version}`;
     }
     const tracks = [];
     for (const tr of Array.from(table.querySelectorAll("tr"))) {
-      const orderCell = tr.querySelector(cell("曲順"));
+      const orderCell = tr.querySelector(cell(TRACK_COLUMN.order));
       if (!orderCell) continue;
       const pos = toInt(text(orderCell));
       if (pos === null) continue;
-      const rawIsrc = text(tr.querySelector(cell("ISRC"))).toUpperCase();
+      const rawIsrc = text(tr.querySelector(cell(TRACK_COLUMN.isrc))).toUpperCase();
       tracks.push({
         position: pos,
-        title: text(tr.querySelector(cell("曲名"))),
+        title: text(tr.querySelector(cell(TRACK_COLUMN.title))),
         isrc: isValidIsrc(rawIsrc) ? rawIsrc : null
       });
     }
@@ -671,13 +672,6 @@ via MINC ISRC to MusicBrainz v${version}`;
   // scripts/minc-isrc-to-musicbrainz/src/main.ts
   var WATCHED_ATTRIBUTES = ["class", CELL_ATTRIBUTE];
   var WATCHED_CLASSES = Object.values(CLASS);
-  function enhanceOpenModals(doc, deps) {
-    let count = 0;
-    for (const body of Array.from(doc.querySelectorAll(`${MODAL_OPEN} ${MODAL_BODY}`))) {
-      if (enhanceModalBody(body, deps)) count += 1;
-    }
-    return count;
-  }
   function enhanceModals(modals, deps) {
     let count = 0;
     for (const modal of modals) {
@@ -689,6 +683,9 @@ via MINC ISRC to MusicBrainz v${version}`;
     }
     return count;
   }
+  function enhanceOpenModals(doc, deps) {
+    return enhanceModals(Array.from(doc.querySelectorAll(MODAL)), deps);
+  }
   function elementOf(node) {
     return node.nodeType === 1 ? node : node.parentElement;
   }
@@ -699,6 +696,12 @@ via MINC ISRC to MusicBrainz v${version}`;
   function isInParsedPart(node) {
     const e = elementOf(node);
     return e !== null && e.closest(PARSED) !== null;
+  }
+  function isParsedContent(node) {
+    const e = elementOf(node);
+    if (e === null || e.closest(PARSED) === null) return false;
+    const td = e.closest("td");
+    return td === null || td.matches(PARSED_CELL);
   }
   function holdsParsedPart(node) {
     if (node.nodeType !== 1) return false;
@@ -750,7 +753,7 @@ via MINC ISRC to MusicBrainz v${version}`;
     for (const n of added) addModalsIn(n, out);
     const modal = elementOf(record.target)?.closest(MODAL);
     if (!modal) return;
-    if (isInParsedPart(record.target) || changed.some(holdsParsedPart)) out.add(modal);
+    if (isParsedContent(record.target) || changed.some(holdsParsedPart)) out.add(modal);
   }
   function observeHostPage(doc, run) {
     const view = doc.defaultView;

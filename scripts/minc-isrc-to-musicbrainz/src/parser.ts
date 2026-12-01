@@ -1,4 +1,4 @@
-import { cell, DETAIL, DISC, DISC_DATA, MODAL, MODAL_TITLE, PANEL, TRACK_LIST } from "./selectors";
+import { cell, DETAIL, DISC, DISC_DATA, MODAL, MODAL_TITLE, PANEL, TRACK_COLUMN, TRACK_LIST } from "./selectors";
 import type { DiscKind, MincDisc, MincRelease, MincTrack } from "./types";
 
 const ISRC_RE = /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/;
@@ -56,14 +56,14 @@ function parseDisc(wrapper: Element, position: number): MincDisc | null {
 
   const tracks: MincTrack[] = [];
   for (const tr of Array.from(table.querySelectorAll("tr"))) {
-    const orderCell = tr.querySelector(cell("曲順"));
+    const orderCell = tr.querySelector(cell(TRACK_COLUMN.order));
     if (!orderCell) continue;
     const pos = toInt(text(orderCell));
     if (pos === null) continue;
-    const rawIsrc = text(tr.querySelector(cell("ISRC"))).toUpperCase();
+    const rawIsrc = text(tr.querySelector(cell(TRACK_COLUMN.isrc))).toUpperCase();
     tracks.push({
       position: pos,
-      title: text(tr.querySelector(cell("曲名"))),
+      title: text(tr.querySelector(cell(TRACK_COLUMN.title))),
       isrc: isValidIsrc(rawIsrc) ? rawIsrc : null,
     });
   }
