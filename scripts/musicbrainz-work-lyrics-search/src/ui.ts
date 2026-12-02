@@ -318,10 +318,11 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
   search.addEventListener("click", () => void runSearch());
   // The panel sits inside the work edit form, where Enter in a text input submits the edit.
   // Enter searches instead; an Enter that confirms an IME composition is left to the IME.
+  // A held-down Enter repeats keydown; only the first press searches.
   fields.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
     e.preventDefault();
-    void runSearch();
+    if (!e.repeat) void runSearch();
   });
 
   /** Marks the artist field as waiting for the recordings lookup, or clears that mark. */

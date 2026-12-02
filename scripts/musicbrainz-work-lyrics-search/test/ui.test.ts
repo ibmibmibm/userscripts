@@ -539,6 +539,21 @@ describe("enhancePage", () => {
     expect(requestSubmit).not.toHaveBeenCalled();
   });
 
+  it("does not search again on a held-down Enter, but still blocks the form submit", async () => {
+    const doc = editDocument();
+    const { d, fetched } = deps();
+    const panel = enhancePage(doc, editInfo, d)!;
+    await settle();
+    const win = doc.defaultView!;
+    for (let i = 0; i < 3; i++) {
+      const e = new win.KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true });
+      q<HTMLInputElement>(panel, "title").dispatchEvent(e);
+      expect(e.defaultPrevented).toBe(true);
+      await settle();
+    }
+    expect(fetched).toEqual([]);
+  });
+
   it("leaves an Enter that confirms an IME composition alone", async () => {
     const doc = editDocument();
     const { d, fetched } = deps();

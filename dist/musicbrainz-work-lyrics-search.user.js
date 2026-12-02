@@ -1030,7 +1030,7 @@ fieldset.${MARKER} .${MARKER}-rows {
     fields.addEventListener("keydown", (e) => {
       if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
       e.preventDefault();
-      void runSearch();
+      if (!e.repeat) void runSearch();
     });
     const setArtistPending = (pending) => {
       inputs.artist.placeholder = pending ? "Looking up…" : "";
