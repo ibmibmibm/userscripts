@@ -14,19 +14,26 @@ export const GOOGLE_URL = "https://translate.googleapis.com/translate_a/single";
 /** Text with each run of white space made one space, and none at the ends. */
 const squeeze = (text: string) => text.replace(/\s+/g, " ").trim();
 
+/** True when the source text in an answer is the line, apart from white space. */
+const isSource = (source: string, line: string) => squeeze(source) === squeeze(line);
+
 /**
  * The translation of each line of a translate_a/single answer. The answer splits the text into
  * segments, and every answer[0][i] holds the translation of a segment and its source text. A
  * segment whose source has no newline inside belongs to one line, so its translation goes to that
  * line. A line is null when a segment joins it with another line, because the newlines of that
  * translation need not match the source, or when its source text in the answer is not the line.
- * A single line takes the whole translation.
+ * A single line takes the whole translation when the whole source text is the line.
  */
 export function parseGoogleAnswer(json: string, lines: string[]): (string | null)[] {
   const answer = JSON.parse(json) as unknown;
   if (!Array.isArray(answer) || !Array.isArray(answer[0])) throw new Error("Unexpected answer");
   const segments = (answer[0] as unknown[]).filter((part): part is unknown[] => Array.isArray(part) && typeof part[0] === "string");
-  if (lines.length === 1) return [segments.map((part) => part[0] as string).join("").replace(/\s*\n\s*/g, " ")];
+  if (lines.length === 1) {
+    const sources = segments.map((part) => part[1]);
+    if (!sources.every((orig) => typeof orig === "string") || !isSource(sources.join(""), lines[0])) return [null];
+    return [segments.map((part) => part[0] as string).join("").replace(/\s*\n\s*/g, " ")];
+  }
   const source = lines.map(() => "");
   const translation = lines.map(() => "");
   const joined = new Set<number>();
@@ -46,7 +53,7 @@ export function parseGoogleAnswer(json: string, lines: string[]): (string | null
     if (touched.size === 1) translation[[...touched][0]] += (text as string).replace(/\n/g, "");
     else for (const t of touched) joined.add(t);
   }
-  return lines.map((l, i) => (joined.has(i) || squeeze(source[i]) !== squeeze(l) ? null : translation[i]));
+  return lines.map((l, i) => (joined.has(i) || !isSource(source[i], l) ? null : translation[i]));
 }
 
 /** The free Google Translate endpoint. postForm POSTs a form, stops when signal aborts, and resolves the response text. */

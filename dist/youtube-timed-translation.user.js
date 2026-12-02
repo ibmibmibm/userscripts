@@ -742,11 +742,16 @@
   // scripts/youtube-timed-translation/src/translate.ts
   var GOOGLE_URL = "https://translate.googleapis.com/translate_a/single";
   var squeeze = (text) => text.replace(/\s+/g, " ").trim();
+  var isSource = (source, line) => squeeze(source) === squeeze(line);
   function parseGoogleAnswer(json, lines) {
     const answer = JSON.parse(json);
     if (!Array.isArray(answer) || !Array.isArray(answer[0])) throw new Error("Unexpected answer");
     const segments = answer[0].filter((part) => Array.isArray(part) && typeof part[0] === "string");
-    if (lines.length === 1) return [segments.map((part) => part[0]).join("").replace(/\s*\n\s*/g, " ")];
+    if (lines.length === 1) {
+      const sources = segments.map((part) => part[1]);
+      if (!sources.every((orig) => typeof orig === "string") || !isSource(sources.join(""), lines[0])) return [null];
+      return [segments.map((part) => part[0]).join("").replace(/\s*\n\s*/g, " ")];
+    }
     const source = lines.map(() => "");
     const translation = lines.map(() => "");
     const joined = /* @__PURE__ */ new Set();
@@ -764,7 +769,7 @@
       if (touched.size === 1) translation[[...touched][0]] += text.replace(/\n/g, "");
       else for (const t of touched) joined.add(t);
     }
-    return lines.map((l, i) => joined.has(i) || squeeze(source[i]) !== squeeze(l) ? null : translation[i]);
+    return lines.map((l, i) => joined.has(i) || !isSource(source[i], l) ? null : translation[i]);
   }
   function googleTranslator(postForm) {
     return {

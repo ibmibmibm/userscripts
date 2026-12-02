@@ -48,6 +48,11 @@ describe("parseGoogleAnswer", () => {
     expect(parseGoogleAnswer(google([["一\n", "one "], ["二", "two"]]), ["one two"])).toEqual(["一 二"]);
   });
 
+  it("matches no single line whose source text in the answer is another text", () => {
+    expect(parseGoogleAnswer(google([["Au revoir.", "Goodbye."]]), ["Hello."])).toEqual([null]);
+    expect(parseGoogleAnswer(JSON.stringify([[["Bonjour.", null]]]), ["Hello."])).toEqual([null]);
+  });
+
   it("rejects an answer of another shape", () => {
     expect(() => parseGoogleAnswer("{}", ["a"])).toThrow("Unexpected answer");
   });
