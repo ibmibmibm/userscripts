@@ -39,6 +39,17 @@ export interface WorkHit {
   writers: string; // "米津玄師 (composer), 米津玄師 (lyricist)"
 }
 
+/** An artist or label from a MusicBrainz name search. */
+export interface EntityHit {
+  mbid: string; // lower case
+  name: string;
+  sortName: string;
+  aliases: string[]; // the name and the sort name of each alias
+  disambiguation: string | null;
+  type: string | null;
+  area: string | null;
+}
+
 export interface MbRelation {
   linkTypeId: string;
   targetType: "artist" | "label";

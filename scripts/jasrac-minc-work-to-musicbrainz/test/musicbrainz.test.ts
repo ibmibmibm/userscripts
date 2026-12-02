@@ -5,6 +5,7 @@ import {
   MbNotFound,
   parseWorkRef,
   searchByIswc,
+  searchEntities,
   searchByTitle,
   titleQuery,
   toMbWork,
@@ -366,5 +367,52 @@ describe("toMbWork target MBIDs", () => {
     expect(w.relations.length).toBeGreaterThan(0);
     expect(w.relations.every((r) => /^[0-9a-f-]{36}$/.test(r.mbid))).toBe(true);
     expect(w.relations[0].mbid).toBe("09d4a85c-4916-4b4e-bc96-c4cfcf371046");
+  });
+});
+
+describe("searchEntities", () => {
+  const ROCKY = "72b58017-692f-46ed-96de-13c9f7f5b766";
+  const opts = (fetchFn: typeof fetch) => ({ fetchFn, sleep: noSleep, queue: noWait });
+
+  it("searches artists with the quoted name", async () => {
+    const { fetchFn, calls } = fakeFetch([{ status: 200, body: { artists: [] } }]);
+    await searchEntities("artist", "ROCKY CHACK", opts(fetchFn));
+    expect(calls[0]).toBe("https://musicbrainz.org/ws/2/artist/?fmt=json&limit=10&query=%22ROCKY%20CHACK%22");
+  });
+
+  it("reads name, sort name, aliases, disambiguation, type and area", async () => {
+    const artist = {
+      id: ROCKY.toUpperCase(),
+      name: "ROCKY CHACK",
+      "sort-name": "CHACK, ROCKY",
+      disambiguation: "Japanese producer",
+      type: "Person",
+      area: { name: "Japan" },
+      aliases: [{ name: "ロッキーチャック", "sort-name": "ロッキー チャック" }],
+    };
+    const { fetchFn } = fakeFetch([{ status: 200, body: { artists: [artist, null] } }]);
+    expect(await searchEntities("artist", "ROCKY CHACK", opts(fetchFn))).toEqual([
+      {
+        mbid: ROCKY,
+        name: "ROCKY CHACK",
+        sortName: "CHACK, ROCKY",
+        aliases: ["ロッキーチャック", "ロッキー チャック"],
+        disambiguation: "Japanese producer",
+        type: "Person",
+        area: "Japan",
+      },
+    ]);
+  });
+
+  it("reads labels from the labels list", async () => {
+    const { fetchFn, calls } = fakeFetch([{ status: 200, body: { labels: [{ id: ROCKY, name: "ホリプロ", "sort-name": "Horipro" }] } }]);
+    const hits = await searchEntities("label", "ホリプロ", opts(fetchFn));
+    expect(calls[0]).toContain("/ws/2/label/?fmt=json&limit=10&query=");
+    expect(hits.map((h) => [h.name, h.aliases, h.area])).toEqual([["ホリプロ", [], null]]);
+  });
+
+  it("gives an empty list when the list is missing", async () => {
+    const { fetchFn } = fakeFetch([{ status: 200, body: {} }]);
+    expect(await searchEntities("artist", "x", opts(fetchFn))).toEqual([]);
   });
 });

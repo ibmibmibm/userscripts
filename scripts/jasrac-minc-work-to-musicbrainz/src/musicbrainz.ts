@@ -1,7 +1,7 @@
 import { isJson, luceneQuote, objects, parseMbRef, str, strings, type Json } from "../../../lib/musicbrainz-json";
 import { createRequestQueue, type RequestQueue } from "../../../lib/musicbrainz-queue";
 import { mbGetJson } from "../../../lib/musicbrainz-request";
-import type { MbRelation, MbWork, WorkHit } from "./types";
+import type { EntityHit, MbRelation, MbWork, WorkHit } from "./types";
 
 const WS = "https://musicbrainz.org/ws/2/";
 
@@ -106,6 +106,26 @@ export async function searchByIswc(iswc: string, opts: MbOptions = {}): Promise<
 
 export async function searchByTitle(title: string, opts: MbOptions = {}): Promise<WorkHit[]> {
   return search(titleQuery(title), opts);
+}
+
+export function toEntityHit(json: unknown): EntityHit {
+  const j = (json ?? {}) as Json;
+  const area = isJson(j.area) ? str(j.area.name) : null;
+  return {
+    mbid: (str(j.id) ?? "").toLowerCase(),
+    name: str(j.name) ?? "",
+    sortName: str(j["sort-name"]) ?? "",
+    aliases: objects(j.aliases).flatMap((a) => [str(a.name), str(a["sort-name"])].filter((s): s is string => !!s)),
+    disambiguation: str(j.disambiguation),
+    type: str(j.type),
+    area,
+  };
+}
+
+/** Up to 10 artists or labels whose name, sort name, or alias matches `name`. */
+export async function searchEntities(type: "artist" | "label", name: string, opts: MbOptions = {}): Promise<EntityHit[]> {
+  const body = (await request(`${type}/?fmt=json&limit=10&query=${encodeURIComponent(luceneQuote(name))}`, opts)) as Json;
+  return objects(type === "artist" ? body?.artists : body?.labels).map(toEntityHit);
 }
 
 /**
