@@ -1,6 +1,6 @@
 import { timeoutSignal } from "../../../lib/timeout-signal";
 import { LruCache } from "./cache";
-import { observeCaptionRequests, originalTrackUrl, trackKey, videoIdFromUrl } from "./captions";
+import { isSegmentRequest, observeCaptionRequests, originalTrackUrl, trackKey, videoIdFromUrl } from "./captions";
 import { gmPostForm } from "./fetch";
 import { parseWords, type Json3 } from "./json3";
 import { mountOverlay, type Overlay } from "./overlay";
@@ -47,6 +47,11 @@ export class TimedTranslation {
   private track: Track | null = null;
   /** The original track URL of the last caption request for this video, so that turning the script on can load it. */
   private lastTrackUrl: string | null = null;
+  /**
+   * True after the player requested one segment of a track of this video. The script cannot
+   * follow the later segments, so it leaves the captions of this video to YouTube.
+   */
+  private segmented = false;
   /** Changes on every new video or track, so that a late track answer is dropped. */
   private loadToken = 0;
   /**
@@ -155,6 +160,7 @@ export class TimedTranslation {
     this.track?.controller.abort();
     this.track = null;
     this.lastTrackUrl = null;
+    this.segmented = false;
     this.loadToken += 1;
     this.stopTranslation();
     this.updateActive();
@@ -168,7 +174,7 @@ export class TimedTranslation {
     clearTimeout(this.captionTimer);
     const id = this.videoId;
     this.captionTimer = setTimeout(() => {
-      if (!this.settings.enabled || this.track || id !== this.videoId) return;
+      if (!this.settings.enabled || this.track || this.segmented || id !== this.videoId) return;
       const button = this.doc.querySelector<HTMLElement>("#movie_player .ytp-subtitles-button");
       if (button && button.offsetParent !== null && button.getAttribute("aria-pressed") === "false") button.click();
     }, CAPTION_WAIT_MS);
@@ -182,8 +188,26 @@ export class TimedTranslation {
     if (!this.videoId) return;
     const url = originalTrackUrl(requestUrl, this.videoId);
     if (!url) return;
+    if (this.segmented || isSegmentRequest(requestUrl)) {
+      this.leaveToYouTube();
+      return;
+    }
     this.lastTrackUrl = url;
     if (this.settings.enabled) this.loadTrack(url);
+  }
+
+  /**
+   * Drop the track of a video whose captions come in segments, and show YouTube's captions until
+   * the user leaves the video. A loaded first segment would hide them when the next one plays.
+   */
+  private leaveToYouTube(): void {
+    this.segmented = true;
+    this.track?.controller.abort();
+    this.track = null;
+    this.lastTrackUrl = null;
+    this.loadToken += 1;
+    this.stopTranslation();
+    this.updateActive();
   }
 
   /** True when url is a request of the script whose timing entry this is, which then counts as seen. */

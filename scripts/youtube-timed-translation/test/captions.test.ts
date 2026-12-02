@@ -1,4 +1,4 @@
-import { originalTrackUrl, trackKey, videoIdFromUrl } from "../src/captions";
+import { isSegmentRequest, originalTrackUrl, trackKey, videoIdFromUrl } from "../src/captions";
 
 const REQUEST =
   "https://www.youtube.com/api/timedtext?v=omuJpoV-Ko4&ei=x&caps=asr&opi=1&xoaf=5&lang=en&kind=asr&variant=gemini&fmt=json3&xorb=2&xobt=3&xovt=3&cbr=Chrome&c=WEB&cver=2.20261015&pot=TOKEN&potc=1&tlang=zh-Hant";
@@ -32,6 +32,14 @@ describe("originalTrackUrl", () => {
     expect(originalTrackUrl(REQUEST, "otherVideo1")).toBeNull();
     expect(originalTrackUrl("https://www.youtube.com/api/stats/watchtime?v=omuJpoV-Ko4", "omuJpoV-Ko4")).toBeNull();
     expect(originalTrackUrl("garbage", "omuJpoV-Ko4")).toBeNull();
+  });
+});
+
+describe("isSegmentRequest", () => {
+  it("is true only for a request with an sq parameter", () => {
+    expect(isSegmentRequest(`${REQUEST}&sq=3`)).toBe(true);
+    expect(isSegmentRequest(REQUEST)).toBe(false);
+    expect(isSegmentRequest("garbage")).toBe(false);
   });
 });
 

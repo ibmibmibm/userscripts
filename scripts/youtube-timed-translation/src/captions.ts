@@ -32,6 +32,18 @@ export function originalTrackUrl(requestUrl: string, videoId: string): string | 
   return url.toString();
 }
 
+/**
+ * True for a request of one segment of a track (it has an sq parameter), as some live streams
+ * make. Each segment holds only part of the track, and the script cannot follow them yet.
+ */
+export function isSegmentRequest(requestUrl: string): boolean {
+  try {
+    return new URL(requestUrl).searchParams.has("sq");
+  } catch {
+    return false;
+  }
+}
+
 /** What makes two caption requests load the same track: the video, the language, the kind, and the track name. */
 export function trackKey(trackUrl: string): string {
   const p = new URL(trackUrl).searchParams;

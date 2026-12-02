@@ -260,6 +260,26 @@ describe("TimedTranslation", () => {
     expect(targets).toEqual(["zh-TW"]);
   });
 
+  it("leaves a segmented track of the video to YouTube's captions", async () => {
+    const { app, report, answers, fetched, active, shown } = setup();
+    report(REQUEST);
+    answers[0]();
+    await settle();
+    expect(active()).toBe(true);
+    // A segment request drops the loaded track and its box.
+    report(`${REQUEST}&sq=3`);
+    expect(active()).toBe(false);
+    expect(shown()).toBeNull();
+    // Later requests of the video, and turning the script off and on, load nothing.
+    report(`${REQUEST}&sq=4`);
+    report(REQUEST.replace("lang=en", "lang=ja"));
+    app.change({ enabled: false });
+    app.change({ enabled: true });
+    expect(fetched).toHaveLength(1);
+    expect(active()).toBe(false);
+    expect(shown()).toBeNull();
+  });
+
   it("shows YouTube's captions while a new track loads and after it fails or has no sentences", async () => {
     const { report, answers, active, shown } = setup();
     report(REQUEST);

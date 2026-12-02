@@ -48,7 +48,9 @@ video pages only: `/watch?v=<id>` and `/live/<id>`, where live streams and their
 YouTube answers a plain request for a caption track with an empty body, because the request needs a proof token
 (`pot`). The player's own request carries the token, so the script watches the timedtext requests with a
 `PerformanceObserver` and fetches the player's URL again with `fmt=json3` and without `tlang`. A request whose `v`
-parameter is not the current video, for example the captions of an ad, is ignored. A track download that has no full
+parameter is not the current video, for example the captions of an ad, is ignored. Some live streams load a track in segments, with an `sq` parameter in each request.
+The script cannot follow the segments yet, so after the first segment request it drops its track and leaves the
+captions of that video to YouTube. A track download that has no full
 answer after 15 s fails, so that the next request of the player loads the track again. When the player requested
 the same track again while the download ran, a failed download tries the newest of those URLs once. Leaving the video or switching
 tracks cancels the download.
