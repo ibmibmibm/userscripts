@@ -139,7 +139,7 @@ describe("parseProductModal", () => {
     expect(parseProductModal(loadFixture("single-cd"))!.unreadableTracks).toEqual([]);
   });
 
-  it.each(["-2", "0", "2a", "1.5"])("does not read %s as a track number", (order) => {
+  it.each(["-2", "0", "2a", "1.5", "9007199254740992", "1000000000000000000000"])("does not read %s as a track number", (order) => {
     const body = loadFixture("single-cd");
     body.querySelectorAll("td[data-th='曲順']")[1].textContent = order;
     const r = parseProductModal(body)!;

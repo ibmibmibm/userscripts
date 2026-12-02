@@ -1,4 +1,5 @@
 import { sharedMedia, sharedMediumMessage, type DiscMapping } from "./mapping";
+import { isPosition } from "./parser";
 import type { MincRelease } from "./types";
 
 export interface MagicIsrcEntry {
@@ -41,6 +42,8 @@ export function buildMagicIsrcUrl(input: { mbid: string | null; editNote: string
   const seen = new Set<string>();
   for (const e of input.entries) {
     const key = `isrc${e.medium}-${e.track}`;
+    // The field must name one medium and one track; a number past the safe-integer range would not.
+    if (!isPosition(e.medium) || !isPosition(e.track)) throw new Error(`${key} is not a valid ISRC slot`);
     if (seen.has(key)) throw new Error(`Duplicate ISRC slot ${key}`);
     seen.add(key);
     params.set(key, e.isrc);

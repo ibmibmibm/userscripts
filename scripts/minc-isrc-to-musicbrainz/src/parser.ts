@@ -29,11 +29,19 @@ function matchGroup(src: string, re: RegExp): string | null {
   return m && m[1] !== undefined ? m[1] : null;
 }
 
-/** A track number: a whole number from 1, in digits only; null for any other text. */
+/**
+ * True for a disc, medium or track position that export can name: a whole number from 1 that is a safe
+ * integer. A larger number loses digits, and its text can be an exponent such as "1e+21".
+ */
+export function isPosition(n: number): boolean {
+  return Number.isSafeInteger(n) && n >= 1;
+}
+
+/** A track number: a position (see `isPosition`) in digits only; null for any other text. */
 function toTrackNumber(s: string): number | null {
   if (!/^\d+$/.test(s)) return null;
   const n = parseInt(s, 10);
-  return n >= 1 ? n : null;
+  return isPosition(n) ? n : null;
 }
 
 function toInt(s: string | null): number | null {

@@ -344,154 +344,6 @@
     return { duplicateIsrcs, tracksWithoutIsrc, submittableDiscs };
   }
 
-  // scripts/minc-isrc-to-musicbrainz/src/mapping.ts
-  function isVideoFormat(format) {
-    return format !== null && /dvd|blu-?ray|vhs|video/i.test(format);
-  }
-  function mbKind(format) {
-    return isVideoFormat(format) ? "video" : "audio";
-  }
-  function defaultMapping(release, analysis, hit) {
-    const lastMedium = hit && hit.media.length > 0 ? Math.max(...hit.media.map((m) => m.position)) : null;
-    return analysis.submittableDiscs.map((discPos) => {
-      const disc = release.discs.find((d) => d.position === discPos);
-      let medium = discPos;
-      let included = disc.kind === "audio";
-      if (lastMedium !== null && discPos > lastMedium) {
-        medium = lastMedium;
-        included = false;
-      }
-      return { disc: discPos, included, medium };
-    });
-  }
-  function unknownMedia(mapping, hit) {
-    if (!hit) return [];
-    return mapping.filter((m) => m.included && !hit.media.some((x) => x.position === m.medium));
-  }
-  function unknownMediumMessage({ disc, medium }) {
-    return `Disc ${disc} is mapped to medium ${medium}, which the MusicBrainz release does not have; choose another medium`;
-  }
-  function tracksBeyondMedia(release, mapping, hit) {
-    if (!hit) return [];
-    const out = [];
-    for (const m of mapping) {
-      if (!m.included) continue;
-      const disc = release.discs.find((d) => d.position === m.disc);
-      const medium = hit.media.find((x) => x.position === m.medium);
-      if (!disc || !medium) continue;
-      const tracks = disc.tracks.filter((t) => t.isrc !== null && t.position > (medium.trackCount ?? 0)).map((t) => t.position).sort((a, b) => a - b);
-      if (tracks.length > 0) out.push({ disc: m.disc, medium: m.medium, trackCount: medium.trackCount, tracks });
-    }
-    return out;
-  }
-  function tracksBeyondMediumMessage({ disc, medium, trackCount, tracks }) {
-    const plural = tracks.length === 1 ? "track" : "tracks";
-    const room = trackCount === null ? `MusicBrainz gives no track count for medium ${medium}` : `medium ${medium} has ${trackCount} tracks`;
-    return `Disc ${disc} has ISRCs for ${plural} ${tracks.join(", ")}, but ${room}; choose another medium or leave the disc out`;
-  }
-  function invalidTrackPositions(release, mapping) {
-    const out = [];
-    for (const m of mapping) {
-      if (!m.included) continue;
-      const disc = release.discs.find((d) => d.position === m.disc);
-      if (!disc) continue;
-      const tracks = disc.tracks.filter((t) => t.isrc !== null && !(Number.isInteger(t.position) && t.position >= 1)).map((t) => t.position).sort((a, b) => a - b);
-      if (tracks.length > 0) out.push({ disc: m.disc, tracks });
-    }
-    return out;
-  }
-  function invalidTrackPositionsMessage({ disc, tracks }) {
-    const plural = tracks.length === 1 ? "an ISRC at track position" : "ISRCs at track positions";
-    const verb = tracks.length === 1 ? "is" : "are";
-    return `Disc ${disc} has ${plural} ${tracks.join(", ")}, which ${verb} not valid; wait for MINC to show the track numbers`;
-  }
-  function mappingErrors(release, mapping, hit) {
-    return [
-      ...invalidTrackPositions(release, mapping).map(invalidTrackPositionsMessage),
-      ...sharedMedia(mapping).map(sharedMediumMessage),
-      ...unknownMedia(mapping, hit).map(unknownMediumMessage),
-      ...tracksBeyondMedia(release, mapping, hit).map(tracksBeyondMediumMessage)
-    ];
-  }
-  function sharedMedia(mapping) {
-    const includedByMedium = /* @__PURE__ */ new Map();
-    for (const m of mapping) {
-      if (!m.included) continue;
-      const discs = includedByMedium.get(m.medium) ?? [];
-      discs.push(m.disc);
-      includedByMedium.set(m.medium, discs);
-    }
-    return Array.from(includedByMedium.entries()).filter(([, discs]) => discs.length > 1).sort(([a], [b]) => a - b).map(([medium, discs]) => ({ medium, discs: discs.slice().sort((a, b) => a - b) }));
-  }
-  function sharedMediumMessage({ medium, discs }) {
-    const verb = discs.length === 2 ? "are both mapped" : "are all mapped";
-    const discList = discs.map((d) => `Disc ${d}`).join(" and ");
-    return `${discList} ${verb} to medium ${medium}; only one disc's ISRCs can be sent per medium`;
-  }
-  function checkMapping(release, mapping, hit) {
-    const errors = mappingErrors(release, mapping, hit);
-    if (!hit) return { errors, marks: errors.slice() };
-    const marks = [];
-    const needed = mapping.length;
-    if (hit.media.length < needed) {
-      const plural = hit.media.length === 1 ? "medium" : "media";
-      marks.push(`MusicBrainz release has ${hit.media.length} ${plural} but minc has ${needed} discs with ISRCs`);
-    }
-    marks.push(...errors);
-    for (const m of mapping) {
-      if (!m.included) continue;
-      const disc = release.discs.find((d) => d.position === m.disc);
-      const medium = hit.media.find((x) => x.position === m.medium);
-      if (!medium) continue;
-      const problems = [];
-      if (medium.trackCount !== disc.tracks.length) problems.push("track count differs");
-      if (mbKind(medium.format) !== disc.kind) problems.push("kind differs");
-      if (problems.length > 0) {
-        marks.push(
-          `Disc ${disc.position} (${disc.format}, ${disc.tracks.length} tracks) is mapped to medium ${medium.position} (${medium.format ?? "unknown format"}, ${medium.trackCount ?? "unknown number of"} tracks): ${problems.join(", ")}`
-        );
-      }
-    }
-    return { errors, marks };
-  }
-
-  // scripts/minc-isrc-to-musicbrainz/src/magicisrc.ts
-  function mincProductUrl(catalogNumber) {
-    return `https://www.minc.or.jp/product/list/?dn=${encodeURIComponent(catalogNumber)}&type=search-form-diskno`;
-  }
-  function collectEntries(release, mapping) {
-    const shared = sharedMedia(mapping);
-    if (shared.length > 0) throw new Error(shared.map(sharedMediumMessage).join("; "));
-    const entries = [];
-    for (const m of mapping) {
-      if (!m.included) continue;
-      const disc = release.discs.find((d) => d.position === m.disc);
-      if (!disc) continue;
-      for (const t of disc.tracks) {
-        if (t.isrc !== null) entries.push({ medium: m.medium, track: t.position, isrc: t.isrc });
-      }
-    }
-    return entries;
-  }
-  function buildEditNote(release, version) {
-    return `ISRCs from MINC (音楽権利情報検索ナビ) for 品番 ${release.catalogNumber}, POS ${release.barcode ?? "none"}
-${mincProductUrl(release.catalogNumber)}
-via MINC ISRC to MusicBrainz v${version}`;
-  }
-  function buildMagicIsrcUrl(input) {
-    const params = new URLSearchParams();
-    if (input.mbid) params.set("musicbrainzid", input.mbid);
-    const seen = /* @__PURE__ */ new Set();
-    for (const e of input.entries) {
-      const key = `isrc${e.medium}-${e.track}`;
-      if (seen.has(key)) throw new Error(`Duplicate ISRC slot ${key}`);
-      seen.add(key);
-      params.set(key, e.isrc);
-    }
-    params.set("edit-note", input.editNote);
-    return `https://magicisrc.kepstin.ca/?${params.toString()}`;
-  }
-
   // scripts/minc-isrc-to-musicbrainz/src/parser.ts
   var ISRC_RE = /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/;
   function isValidIsrc(s) {
@@ -515,10 +367,13 @@ via MINC ISRC to MusicBrainz v${version}`;
     const m = src.match(re);
     return m && m[1] !== void 0 ? m[1] : null;
   }
+  function isPosition(n) {
+    return Number.isSafeInteger(n) && n >= 1;
+  }
   function toTrackNumber(s) {
     if (!/^\d+$/.test(s)) return null;
     const n = parseInt(s, 10);
-    return n >= 1 ? n : null;
+    return isPosition(n) ? n : null;
   }
   function toInt(s) {
     if (s === null || s === "") return null;
@@ -626,6 +481,155 @@ via MINC ISRC to MusicBrainz v${version}`;
       positionsUnknown: unknown,
       unreadableTracks
     };
+  }
+
+  // scripts/minc-isrc-to-musicbrainz/src/mapping.ts
+  function isVideoFormat(format) {
+    return format !== null && /dvd|blu-?ray|vhs|video/i.test(format);
+  }
+  function mbKind(format) {
+    return isVideoFormat(format) ? "video" : "audio";
+  }
+  function defaultMapping(release, analysis, hit) {
+    const lastMedium = hit && hit.media.length > 0 ? Math.max(...hit.media.map((m) => m.position)) : null;
+    return analysis.submittableDiscs.map((discPos) => {
+      const disc = release.discs.find((d) => d.position === discPos);
+      let medium = discPos;
+      let included = disc.kind === "audio";
+      if (lastMedium !== null && discPos > lastMedium) {
+        medium = lastMedium;
+        included = false;
+      }
+      return { disc: discPos, included, medium };
+    });
+  }
+  function unknownMedia(mapping, hit) {
+    if (!hit) return [];
+    return mapping.filter((m) => m.included && !hit.media.some((x) => x.position === m.medium));
+  }
+  function unknownMediumMessage({ disc, medium }) {
+    return `Disc ${disc} is mapped to medium ${medium}, which the MusicBrainz release does not have; choose another medium`;
+  }
+  function tracksBeyondMedia(release, mapping, hit) {
+    if (!hit) return [];
+    const out = [];
+    for (const m of mapping) {
+      if (!m.included) continue;
+      const disc = release.discs.find((d) => d.position === m.disc);
+      const medium = hit.media.find((x) => x.position === m.medium);
+      if (!disc || !medium) continue;
+      const tracks = disc.tracks.filter((t) => t.isrc !== null && t.position > (medium.trackCount ?? 0)).map((t) => t.position).sort((a, b) => a - b);
+      if (tracks.length > 0) out.push({ disc: m.disc, medium: m.medium, trackCount: medium.trackCount, tracks });
+    }
+    return out;
+  }
+  function tracksBeyondMediumMessage({ disc, medium, trackCount, tracks }) {
+    const plural = tracks.length === 1 ? "track" : "tracks";
+    const room = trackCount === null ? `MusicBrainz gives no track count for medium ${medium}` : `medium ${medium} has ${trackCount} tracks`;
+    return `Disc ${disc} has ISRCs for ${plural} ${tracks.join(", ")}, but ${room}; choose another medium or leave the disc out`;
+  }
+  function invalidTrackPositions(release, mapping) {
+    const out = [];
+    for (const m of mapping) {
+      if (!m.included) continue;
+      const disc = release.discs.find((d) => d.position === m.disc);
+      if (!disc) continue;
+      const tracks = disc.tracks.filter((t) => t.isrc !== null && !isPosition(t.position)).map((t) => t.position).sort((a, b) => a - b);
+      if (tracks.length > 0) out.push({ disc: m.disc, tracks });
+    }
+    return out;
+  }
+  function invalidTrackPositionsMessage({ disc, tracks }) {
+    const plural = tracks.length === 1 ? "an ISRC at track position" : "ISRCs at track positions";
+    const verb = tracks.length === 1 ? "is" : "are";
+    return `Disc ${disc} has ${plural} ${tracks.join(", ")}, which ${verb} not valid; wait for MINC to show the track numbers`;
+  }
+  function mappingErrors(release, mapping, hit) {
+    return [
+      ...invalidTrackPositions(release, mapping).map(invalidTrackPositionsMessage),
+      ...sharedMedia(mapping).map(sharedMediumMessage),
+      ...unknownMedia(mapping, hit).map(unknownMediumMessage),
+      ...tracksBeyondMedia(release, mapping, hit).map(tracksBeyondMediumMessage)
+    ];
+  }
+  function sharedMedia(mapping) {
+    const includedByMedium = /* @__PURE__ */ new Map();
+    for (const m of mapping) {
+      if (!m.included) continue;
+      const discs = includedByMedium.get(m.medium) ?? [];
+      discs.push(m.disc);
+      includedByMedium.set(m.medium, discs);
+    }
+    return Array.from(includedByMedium.entries()).filter(([, discs]) => discs.length > 1).sort(([a], [b]) => a - b).map(([medium, discs]) => ({ medium, discs: discs.slice().sort((a, b) => a - b) }));
+  }
+  function sharedMediumMessage({ medium, discs }) {
+    const verb = discs.length === 2 ? "are both mapped" : "are all mapped";
+    const discList = discs.map((d) => `Disc ${d}`).join(" and ");
+    return `${discList} ${verb} to medium ${medium}; only one disc's ISRCs can be sent per medium`;
+  }
+  function checkMapping(release, mapping, hit) {
+    const errors = mappingErrors(release, mapping, hit);
+    if (!hit) return { errors, marks: errors.slice() };
+    const marks = [];
+    const needed = mapping.length;
+    if (hit.media.length < needed) {
+      const plural = hit.media.length === 1 ? "medium" : "media";
+      marks.push(`MusicBrainz release has ${hit.media.length} ${plural} but minc has ${needed} discs with ISRCs`);
+    }
+    marks.push(...errors);
+    for (const m of mapping) {
+      if (!m.included) continue;
+      const disc = release.discs.find((d) => d.position === m.disc);
+      const medium = hit.media.find((x) => x.position === m.medium);
+      if (!medium) continue;
+      const problems = [];
+      if (medium.trackCount !== disc.tracks.length) problems.push("track count differs");
+      if (mbKind(medium.format) !== disc.kind) problems.push("kind differs");
+      if (problems.length > 0) {
+        marks.push(
+          `Disc ${disc.position} (${disc.format}, ${disc.tracks.length} tracks) is mapped to medium ${medium.position} (${medium.format ?? "unknown format"}, ${medium.trackCount ?? "unknown number of"} tracks): ${problems.join(", ")}`
+        );
+      }
+    }
+    return { errors, marks };
+  }
+
+  // scripts/minc-isrc-to-musicbrainz/src/magicisrc.ts
+  function mincProductUrl(catalogNumber) {
+    return `https://www.minc.or.jp/product/list/?dn=${encodeURIComponent(catalogNumber)}&type=search-form-diskno`;
+  }
+  function collectEntries(release, mapping) {
+    const shared = sharedMedia(mapping);
+    if (shared.length > 0) throw new Error(shared.map(sharedMediumMessage).join("; "));
+    const entries = [];
+    for (const m of mapping) {
+      if (!m.included) continue;
+      const disc = release.discs.find((d) => d.position === m.disc);
+      if (!disc) continue;
+      for (const t of disc.tracks) {
+        if (t.isrc !== null) entries.push({ medium: m.medium, track: t.position, isrc: t.isrc });
+      }
+    }
+    return entries;
+  }
+  function buildEditNote(release, version) {
+    return `ISRCs from MINC (音楽権利情報検索ナビ) for 品番 ${release.catalogNumber}, POS ${release.barcode ?? "none"}
+${mincProductUrl(release.catalogNumber)}
+via MINC ISRC to MusicBrainz v${version}`;
+  }
+  function buildMagicIsrcUrl(input) {
+    const params = new URLSearchParams();
+    if (input.mbid) params.set("musicbrainzid", input.mbid);
+    const seen = /* @__PURE__ */ new Set();
+    for (const e of input.entries) {
+      const key = `isrc${e.medium}-${e.track}`;
+      if (!isPosition(e.medium) || !isPosition(e.track)) throw new Error(`${key} is not a valid ISRC slot`);
+      if (seen.has(key)) throw new Error(`Duplicate ISRC slot ${key}`);
+      seen.add(key);
+      params.set(key, e.isrc);
+    }
+    params.set("edit-note", input.editNote);
+    return `https://magicisrc.kepstin.ca/?${params.toString()}`;
   }
 
   // scripts/minc-isrc-to-musicbrainz/src/ui.ts

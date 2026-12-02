@@ -191,6 +191,15 @@ describe("invalidTrackPositions", () => {
     r.discs[0].tracks[1].position = 1.5;
     expect(invalidTrackPositions(r, [{ disc: 1, included: true, medium: 1 }])).toEqual([{ disc: 1, tracks: [1.5] }]);
   });
+
+  it("blocks export of an ISRC at a track position past the safe-integer range", () => {
+    const r = parseProductModal(loadFixture("single-cd"))!;
+    r.discs[0].tracks[1].position = 1e21;
+    r.discs[0].tracks[2].position = Number.MAX_SAFE_INTEGER + 1;
+    const m = [{ disc: 1, included: true, medium: 1 }];
+    expect(invalidTrackPositions(r, m)).toEqual([{ disc: 1, tracks: [Number.MAX_SAFE_INTEGER + 1, 1e21] }]);
+    expect(checkMapping(r, m, null).errors).toHaveLength(1);
+  });
 });
 
 describe("checkMapping marks", () => {

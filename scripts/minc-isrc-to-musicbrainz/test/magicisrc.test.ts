@@ -92,4 +92,16 @@ describe("buildMagicIsrcUrl", () => {
       }),
     ).toThrow("Duplicate ISRC slot isrc1-1");
   });
+
+  it.each([
+    { medium: 1, track: 1e21 },
+    { medium: 1, track: Number.MAX_SAFE_INTEGER + 1 },
+    { medium: 1e21, track: 1 },
+    { medium: 0, track: 1 },
+    { medium: 1, track: 1.5 },
+  ])("throws for an ISRC slot that is not a positive safe integer: medium $medium, track $track", ({ medium, track }) => {
+    expect(() => buildMagicIsrcUrl({ mbid: null, editNote: "n", entries: [{ medium, track, isrc: "JPKI00311412" }] })).toThrow(
+      "not a valid ISRC slot",
+    );
+  });
 });

@@ -1,4 +1,5 @@
 import type { Analysis } from "./analyze";
+import { isPosition } from "./parser";
 import type { DiscKind, MbReleaseHit, MincRelease } from "./types";
 
 export interface DiscMapping {
@@ -85,14 +86,14 @@ export function tracksBeyondMediumMessage({ disc, medium, trackCount, tracks }: 
 
 export interface InvalidTrackPositions {
   disc: number;
-  /** The positions of the disc's tracks with an ISRC that are not whole numbers from 1, in order. */
+  /** The positions of the disc's tracks with an ISRC that are not positions (see `isPosition`), in order. */
   tracks: number[];
 }
 
 /**
- * The included discs that have an ISRC at a track position that no medium has: below 1 or not whole. The
- * parser does not give such positions, but export names a MagicISRC slot by the position, so it checks
- * them again, with or without a release.
+ * The included discs that have an ISRC at a track position that no medium has: below 1, not whole, or past
+ * the safe-integer range. The parser does not give such positions, but export names a MagicISRC slot by the
+ * position, so it checks them again, with or without a release.
  */
 export function invalidTrackPositions(release: MincRelease, mapping: DiscMapping[]): InvalidTrackPositions[] {
   const out: InvalidTrackPositions[] = [];
@@ -101,7 +102,7 @@ export function invalidTrackPositions(release: MincRelease, mapping: DiscMapping
     const disc = release.discs.find((d) => d.position === m.disc);
     if (!disc) continue;
     const tracks = disc.tracks
-      .filter((t) => t.isrc !== null && !(Number.isInteger(t.position) && t.position >= 1))
+      .filter((t) => t.isrc !== null && !isPosition(t.position))
       .map((t) => t.position)
       .sort((a, b) => a - b);
     if (tracks.length > 0) out.push({ disc: m.disc, tracks });
