@@ -47,6 +47,16 @@ const RELOADING = "MINC is reloading the track list, wait for it";
 const RETIRED = "This product view changed; close and open the product again";
 const POSITIONS_UNKNOWN = "MINC does not show which disc is which, so the ISRCs cannot be sent; wait for the page to load, or close and open the product again";
 
+function unreadableTracksMessage(rows: MincRelease["unreadableTracks"]): string {
+  const list = rows
+    .map((r) => `Disc ${r.disc} row ${r.row} (ISRC ${r.isrc}, shows ${r.text === "" ? "nothing" : `"${r.text}"`})`)
+    .join(" and ");
+  return (
+    `MINC does not show the track number of ${list}, so the ISRCs cannot be sent; ` +
+    "wait for the page to load, or close and open the product again"
+  );
+}
+
 /**
  * Disables each panel in `root` that is no longer in the modal body it was built for, for example because
  * that element lost its modal-body class. Such a panel gets no more updates, so its data can be stale.
@@ -150,6 +160,13 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
   // Without certain disc positions, ISRCs could go to the wrong medium.
   if (release.positionsUnknown) {
     blockRequests(POSITIONS_UNKNOWN);
+    return true;
+  }
+
+  // An ISRC without a track number has no track to go to. MINC filling in the number changes the parsed
+  // data, so the panel is rebuilt then.
+  if (release.unreadableTracks.length > 0) {
+    blockRequests(unreadableTracksMessage(release.unreadableTracks));
     return true;
   }
 

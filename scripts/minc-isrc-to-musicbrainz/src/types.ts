@@ -42,6 +42,12 @@ export interface MincRelease {
    * number of discs than the set count. ISRCs could then go to the wrong medium, so export must not run.
    */
   positionsUnknown: boolean;
+  /**
+   * Track rows that have an ISRC but no readable track number (blank, a placeholder such as "loading", 0,
+   * negative or not a whole number), in page order. `row` counts the disc's track rows from 1, and `text` is
+   * what the number cell shows. The ISRC has no track to go to, so export must not run while this is not empty.
+   */
+  unreadableTracks: { disc: number; row: number; isrc: string; text: string }[];
 }
 
 export interface MbMedium {

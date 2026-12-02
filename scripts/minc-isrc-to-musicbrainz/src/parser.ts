@@ -29,6 +29,13 @@ function matchGroup(src: string, re: RegExp): string | null {
   return m && m[1] !== undefined ? m[1] : null;
 }
 
+/** A track number: a whole number from 1, in digits only; null for any other text. */
+function toTrackNumber(s: string): number | null {
+  if (!/^\d+$/.test(s)) return null;
+  const n = parseInt(s, 10);
+  return n >= 1 ? n : null;
+}
+
 function toInt(s: string | null): number | null {
   if (s === null || s === "") return null;
   const n = parseInt(s, 10);
@@ -48,7 +55,7 @@ function parseDisc(
   wrapper: Element,
   position: number,
   productTracks: number | null,
-): { disc: MincDisc; counted: number | null } | null {
+): { disc: MincDisc; counted: number | null; unreadable: MincRelease["unreadableTracks"] } | null {
   const table = wrapper.querySelector(TRACK_LIST);
   if (!table) return null;
 
@@ -66,24 +73,25 @@ function parseDisc(
 
   const rows = Array.from(table.querySelectorAll("tr")).filter((tr) => tr.querySelector("td"));
   const tracks: MincTrack[] = [];
-  for (const tr of rows) {
-    const orderCell = tr.querySelector(cell(TRACK_COLUMN.order));
-    if (!orderCell) continue;
-    const pos = toInt(text(orderCell));
-    if (pos === null) continue;
+  const unreadable: MincRelease["unreadableTracks"] = [];
+  rows.forEach((tr, i) => {
+    const orderText = text(tr.querySelector(cell(TRACK_COLUMN.order)));
     const rawIsrc = text(tr.querySelector(cell(TRACK_COLUMN.isrc))).toUpperCase();
-    tracks.push({
-      position: pos,
-      title: text(tr.querySelector(cell(TRACK_COLUMN.title))),
-      isrc: isValidIsrc(rawIsrc) ? rawIsrc : null,
-    });
-  }
+    const isrc = isValidIsrc(rawIsrc) ? rawIsrc : null;
+    const pos = toTrackNumber(orderText);
+    if (pos === null) {
+      // A row without an ISRC sends nothing. A row with one has no track to go to, so it blocks export.
+      if (isrc !== null) unreadable.push({ disc: position, row: i + 1, isrc, text: orderText });
+      return;
+    }
+    tracks.push({ position: pos, title: text(tr.querySelector(cell(TRACK_COLUMN.title))), isrc });
+  });
   // A table that gives no tracks, while the page shows that the disc has some, is not complete (for
   // example while MINC reloads it). A disc whose data counts no tracks and whose table has no rows is empty.
   if (tracks.length === 0 && (rows.length > 0 || (countedTracks ?? 0) > 0)) return null;
   // A table with fewer tracks than the count is still a disc: MINC lists 30 of the 31 tracks it counts on
   // some products (VTCL-60021). The tracks keep their own positions, so the caller only warns about it.
-  return { disc: { position, format, kind: discKind(format), tracks }, counted: countedTracks };
+  return { disc: { position, format, kind: discKind(format), tracks }, counted: countedTracks, unreadable };
 }
 
 /** The disc number of a wrapper's "[DiscN]" label, or null when the wrapper has no label. */
@@ -129,6 +137,7 @@ export function parseProductModal(modalBody: Element): MincRelease | null {
   const discs: MincDisc[] = [];
   const missingDiscs: number[] = [];
   const shortDiscs: MincRelease["shortDiscs"] = [];
+  const unreadableTracks: MincRelease["unreadableTracks"] = [];
   wrappers.forEach((w, i) => {
     const d = parseDisc(w, positions[i], singleDiscTracks);
     if (!d) {
@@ -136,6 +145,7 @@ export function parseProductModal(modalBody: Element): MincRelease | null {
       return;
     }
     discs.push(d.disc);
+    unreadableTracks.push(...d.unreadable);
     // Rows with a blank ISRC count as tracks. A count of 0 is not compared: MINC gives 0 for some video
     // discs that list tracks.
     const listed = d.disc.tracks.length;
@@ -147,6 +157,7 @@ export function parseProductModal(modalBody: Element): MincRelease | null {
   discs.sort((a, b) => a.position - b.position);
   missingDiscs.sort((a, b) => a - b);
   shortDiscs.sort((a, b) => a.position - b.position);
+  unreadableTracks.sort((a, b) => a.disc - b.disc || a.row - b.row);
   // The positions that the set count, or a higher disc label, expects but that no wrapper shows.
   const unshownDiscs: number[] = [];
   const lastPosition = Math.max(discCount ?? 0, ...positions);
@@ -170,5 +181,6 @@ export function parseProductModal(modalBody: Element): MincRelease | null {
     unshownDiscs,
     shortDiscs,
     positionsUnknown: unknown,
+    unreadableTracks,
   };
 }

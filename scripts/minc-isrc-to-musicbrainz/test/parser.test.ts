@@ -130,6 +130,32 @@ describe("parseProductModal", () => {
     expect(r.discs[0].tracks).toHaveLength(2);
   });
 
+  it("lists a row that has an ISRC but no readable track number, and keeps the other tracks", () => {
+    const body = loadFixture("single-cd");
+    body.querySelectorAll("td[data-th='曲順']")[1].textContent = "loading";
+    const r = parseProductModal(body)!;
+    expect(r.discs[0].tracks.map((t) => t.position)).toEqual([1, 3]);
+    expect(r.unreadableTracks).toEqual([{ disc: 1, row: 2, isrc: "JPVP01106902", text: "loading" }]);
+    expect(parseProductModal(loadFixture("single-cd"))!.unreadableTracks).toEqual([]);
+  });
+
+  it.each(["-2", "0", "2a", "1.5"])("does not read %s as a track number", (order) => {
+    const body = loadFixture("single-cd");
+    body.querySelectorAll("td[data-th='曲順']")[1].textContent = order;
+    const r = parseProductModal(body)!;
+    expect(r.discs[0].tracks.map((t) => t.position)).toEqual([1, 3]);
+    expect(r.unreadableTracks).toEqual([{ disc: 1, row: 2, isrc: "JPVP01106902", text: order }]);
+  });
+
+  it("skips a row without ISRC and without a readable track number, as before", () => {
+    const body = loadFixture("single-cd");
+    body.querySelectorAll("td[data-th='ISRC']")[1].textContent = "-";
+    body.querySelectorAll("td[data-th='曲順']")[1].textContent = "";
+    const r = parseProductModal(body)!;
+    expect(r.discs[0].tracks.map((t) => t.position)).toEqual([1, 3]);
+    expect(r.unreadableTracks).toEqual([]);
+  });
+
   it("counts a track row with a blank ISRC toward the declared track count", () => {
     const body = loadFixture("single-cd");
     body.querySelectorAll("td[data-th='ISRC']")[1].textContent = "";

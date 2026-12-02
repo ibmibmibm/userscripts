@@ -491,6 +491,11 @@ via MINC ISRC to MusicBrainz v${version}`;
     const m = src.match(re);
     return m && m[1] !== void 0 ? m[1] : null;
   }
+  function toTrackNumber(s) {
+    if (!/^\d+$/.test(s)) return null;
+    const n = parseInt(s, 10);
+    return n >= 1 ? n : null;
+  }
   function toInt(s) {
     if (s === null || s === "") return null;
     const n = parseInt(s, 10);
@@ -514,20 +519,20 @@ via MINC ISRC to MusicBrainz v${version}`;
     const countedTracks = discTracks ?? productTracks;
     const rows = Array.from(table.querySelectorAll("tr")).filter((tr) => tr.querySelector("td"));
     const tracks = [];
-    for (const tr of rows) {
-      const orderCell = tr.querySelector(cell(TRACK_COLUMN.order));
-      if (!orderCell) continue;
-      const pos = toInt(text(orderCell));
-      if (pos === null) continue;
+    const unreadable = [];
+    rows.forEach((tr, i) => {
+      const orderText = text(tr.querySelector(cell(TRACK_COLUMN.order)));
       const rawIsrc = text(tr.querySelector(cell(TRACK_COLUMN.isrc))).toUpperCase();
-      tracks.push({
-        position: pos,
-        title: text(tr.querySelector(cell(TRACK_COLUMN.title))),
-        isrc: isValidIsrc(rawIsrc) ? rawIsrc : null
-      });
-    }
+      const isrc = isValidIsrc(rawIsrc) ? rawIsrc : null;
+      const pos = toTrackNumber(orderText);
+      if (pos === null) {
+        if (isrc !== null) unreadable.push({ disc: position, row: i + 1, isrc, text: orderText });
+        return;
+      }
+      tracks.push({ position: pos, title: text(tr.querySelector(cell(TRACK_COLUMN.title))), isrc });
+    });
     if (tracks.length === 0 && (rows.length > 0 || (countedTracks ?? 0) > 0)) return null;
-    return { disc: { position, format, kind: discKind(format), tracks }, counted: countedTracks };
+    return { disc: { position, format, kind: discKind(format), tracks }, counted: countedTracks, unreadable };
   }
   function discLabel(wrapper) {
     const t = text(wrapper.querySelector(DISC_DATA)).normalize("NFKC");
@@ -557,6 +562,7 @@ via MINC ISRC to MusicBrainz v${version}`;
     const discs = [];
     const missingDiscs = [];
     const shortDiscs = [];
+    const unreadableTracks = [];
     wrappers.forEach((w, i) => {
       const d = parseDisc(w, positions[i], singleDiscTracks);
       if (!d) {
@@ -564,6 +570,7 @@ via MINC ISRC to MusicBrainz v${version}`;
         return;
       }
       discs.push(d.disc);
+      unreadableTracks.push(...d.unreadable);
       const listed = d.disc.tracks.length;
       if (d.counted !== null && d.counted > 0 && listed < d.counted) {
         shortDiscs.push({ position: positions[i], listed, counted: d.counted });
@@ -573,6 +580,7 @@ via MINC ISRC to MusicBrainz v${version}`;
     discs.sort((a, b) => a.position - b.position);
     missingDiscs.sort((a, b) => a - b);
     shortDiscs.sort((a, b) => a.position - b.position);
+    unreadableTracks.sort((a, b) => a.disc - b.disc || a.row - b.row);
     const unshownDiscs = [];
     const lastPosition = Math.max(discCount ?? 0, ...positions);
     for (let p = 1; !unknown && p <= lastPosition; p += 1) if (!positions.includes(p)) unshownDiscs.push(p);
@@ -591,7 +599,8 @@ via MINC ISRC to MusicBrainz v${version}`;
       missingDiscs,
       unshownDiscs,
       shortDiscs,
-      positionsUnknown: unknown
+      positionsUnknown: unknown,
+      unreadableTracks
     };
   }
 
@@ -604,6 +613,10 @@ via MINC ISRC to MusicBrainz v${version}`;
   var RELOADING = "MINC is reloading the track list, wait for it";
   var RETIRED = "This product view changed; close and open the product again";
   var POSITIONS_UNKNOWN = "MINC does not show which disc is which, so the ISRCs cannot be sent; wait for the page to load, or close and open the product again";
+  function unreadableTracksMessage(rows) {
+    const list = rows.map((r) => `Disc ${r.disc} row ${r.row} (ISRC ${r.isrc}, shows ${r.text === "" ? "nothing" : `"${r.text}"`})`).join(" and ");
+    return `MINC does not show the track number of ${list}, so the ISRCs cannot be sent; wait for the page to load, or close and open the product again`;
+  }
   function retireStrayPanels(root) {
     for (const e of Array.from(root.querySelectorAll(PANEL))) {
       const panel = panels.get(e);
@@ -683,6 +696,10 @@ via MINC ISRC to MusicBrainz v${version}`;
     };
     if (release.positionsUnknown) {
       blockRequests(POSITIONS_UNKNOWN);
+      return true;
+    }
+    if (release.unreadableTracks.length > 0) {
+      blockRequests(unreadableTracksMessage(release.unreadableTracks));
       return true;
     }
     if (analysis.submittableDiscs.length === 0) {

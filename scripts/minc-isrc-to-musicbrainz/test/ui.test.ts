@@ -466,6 +466,42 @@ describe("enhanceModalBody", () => {
     expect(body.querySelector(".minc-isrc-mb-status")!.textContent).toContain("MINC does not show which disc is which");
   });
 
+  it("blocks search and export while a row with an ISRC has no readable track number, until it has one", async () => {
+    const body = loadFixture("single-cd");
+    const order = body.querySelectorAll("td[data-th='曲順']")[1];
+    order.textContent = "loading";
+    const { d, opened } = deps({ search: async () => [hit("barcode-single-cd")] });
+    expect(enhanceModalBody(body, d)).toBe(true);
+    expect(body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.disabled).toBe(true);
+    expect(body.querySelector<HTMLButtonElement>(".minc-isrc-mb-use-release")!.disabled).toBe(true);
+    expect(body.querySelector(".minc-isrc-mb-status")!.textContent).toBe(
+      'MINC does not show the track number of Disc 1 row 2 (ISRC JPVP01106902, shows "loading"), so the ISRCs cannot be sent; ' +
+        "wait for the page to load, or close and open the product again",
+    );
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+    expect(body.querySelector<HTMLElement>(".minc-isrc-mb-open")!.hidden).toBe(true);
+    expect(opened).toHaveLength(0);
+
+    order.textContent = "2";
+    expect(enhanceModalBody(body, d)).toBe(true);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!.click();
+    expect(new URL(opened[0]).searchParams.get("isrc1-2")).toBe("JPVP01106902");
+  });
+
+  it("names every row without a readable track number", () => {
+    const body = loadFixture("single-cd");
+    const orders = body.querySelectorAll("td[data-th='曲順']");
+    orders[0].textContent = "-1";
+    orders[2].textContent = "";
+    expect(enhanceModalBody(body, deps().d)).toBe(true);
+    expect(body.querySelector(".minc-isrc-mb-status")!.textContent).toContain(
+      'Disc 1 row 1 (ISRC JPVP01106901, shows "-1") and Disc 1 row 3 (ISRC JPVP01106903, shows nothing)',
+    );
+  });
+
   it("does not search or export when the panel is no longer in the open modal's body", async () => {
     const body = loadFixture("single-cd");
     let searches = 0;
