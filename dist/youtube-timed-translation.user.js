@@ -604,7 +604,7 @@
       back?.focus();
     }
     function onKeydown(e) {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;
       if (panel.contains(e.target)) {
         closeToOpener();
         return;

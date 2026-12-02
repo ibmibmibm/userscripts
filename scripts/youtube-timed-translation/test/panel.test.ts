@@ -118,6 +118,16 @@ describe("configuration panel", () => {
     expect(rowOf("Text size").querySelector("output")!.textContent).toBe("100%");
   });
 
+  it("leaves Escape to the input method while the user composes text", () => {
+    const { window, panel, el } = setup();
+    panel.toggle(true);
+    const input = el.querySelector("input")!;
+    input.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true }));
+    expect(panel.open).toBe(true);
+    input.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", keyCode: 229, bubbles: true }));
+    expect(panel.open).toBe(true);
+  });
+
   it("keeps keys from the player hotkeys and closes on Escape or a press outside", () => {
     const { window, doc, player, panel, el } = setup();
     let keys = 0;

@@ -272,9 +272,10 @@ export function mountPanel(doc: Document, player: HTMLElement, settings: Setting
   /**
    * Escape closes the open panel wherever the focus is. The listener runs in the capture phase,
    * because the panel stops its own key events. The focus goes back only when the panel had it.
+   * While the user composes text with an input method, Escape belongs to the input method.
    */
   function onKeydown(e: KeyboardEvent): void {
-    if (e.key !== "Escape") return;
+    if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;
     if (panel.contains(e.target as Node | null)) {
       closeToOpener();
       return;
