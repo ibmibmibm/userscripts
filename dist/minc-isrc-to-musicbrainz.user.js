@@ -382,8 +382,25 @@
     const plural = tracks.length === 1 ? "track" : "tracks";
     return `Disc ${disc} has ISRCs for ${plural} ${tracks.join(", ")}, but medium ${medium} has ${trackCount} tracks; choose another medium or leave the disc out`;
   }
+  function invalidTrackPositions(release, mapping) {
+    const out = [];
+    for (const m of mapping) {
+      if (!m.included) continue;
+      const disc = release.discs.find((d) => d.position === m.disc);
+      if (!disc) continue;
+      const tracks = disc.tracks.filter((t) => t.isrc !== null && !(Number.isInteger(t.position) && t.position >= 1)).map((t) => t.position).sort((a, b) => a - b);
+      if (tracks.length > 0) out.push({ disc: m.disc, tracks });
+    }
+    return out;
+  }
+  function invalidTrackPositionsMessage({ disc, tracks }) {
+    const plural = tracks.length === 1 ? "an ISRC at track position" : "ISRCs at track positions";
+    const verb = tracks.length === 1 ? "is" : "are";
+    return `Disc ${disc} has ${plural} ${tracks.join(", ")}, which ${verb} not valid; wait for MINC to show the track numbers`;
+  }
   function mappingErrors(release, mapping, hit) {
     return [
+      ...invalidTrackPositions(release, mapping).map(invalidTrackPositionsMessage),
       ...sharedMedia(mapping).map(sharedMediumMessage),
       ...unknownMedia(mapping, hit).map(unknownMediumMessage),
       ...tracksBeyondMedia(release, mapping, hit).map(tracksBeyondMediumMessage)

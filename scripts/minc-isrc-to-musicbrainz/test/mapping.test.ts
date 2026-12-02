@@ -5,6 +5,7 @@ import { toReleaseHit } from "../src/musicbrainz";
 import {
   checkMapping,
   defaultMapping,
+  invalidTrackPositions,
   mappingErrors,
   isVideoFormat,
   sharedMedia,
@@ -153,6 +154,29 @@ describe("tracksBeyondMedia", () => {
     const r = parseProductModal(loadFixture("thirteen-discs"))!;
     const m = defaultMapping(r, analyze(r), null);
     expect(checkMapping(r, m, null).errors).toEqual([]);
+  });
+});
+
+describe("invalidTrackPositions", () => {
+  it("blocks export of an ISRC at a track position below 1 or not whole, with or without a release", () => {
+    const r = parseProductModal(loadFixture("single-cd"))!;
+    r.discs[0].tracks[1].position = -2;
+    r.discs[0].tracks[2].position = 0;
+    const m = [{ disc: 1, included: true, medium: 1 }];
+    expect(invalidTrackPositions(r, m)).toEqual([{ disc: 1, tracks: [-2, 0] }]);
+    const message = "Disc 1 has ISRCs at track positions -2, 0, which are not valid; wait for MINC to show the track numbers";
+    expect(mappingErrors(r, m, null)).toEqual([message]);
+    expect(checkMapping(r, m, null).errors).toEqual([message]);
+    expect(checkMapping(r, m, hit("barcode-single-cd")).errors).toEqual([message]);
+    expect(invalidTrackPositions(r, [{ disc: 1, included: false, medium: 1 }])).toEqual([]);
+  });
+
+  it("ignores tracks without an ISRC and finds a position that is not whole", () => {
+    const r = parseProductModal(loadFixture("single-cd"))!;
+    r.discs[0].tracks[0].position = 0;
+    r.discs[0].tracks[0].isrc = null;
+    r.discs[0].tracks[1].position = 1.5;
+    expect(invalidTrackPositions(r, [{ disc: 1, included: true, medium: 1 }])).toEqual([{ disc: 1, tracks: [1.5] }]);
   });
 });
 

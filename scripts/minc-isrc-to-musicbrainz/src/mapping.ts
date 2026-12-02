@@ -84,12 +84,45 @@ export function tracksBeyondMediumMessage({ disc, medium, trackCount, tracks }: 
   );
 }
 
+export interface InvalidTrackPositions {
+  disc: number;
+  /** The positions of the disc's tracks with an ISRC that are not whole numbers from 1, in order. */
+  tracks: number[];
+}
+
 /**
- * The problems that block export: shared media, media that the release does not have, and ISRCs at track
- * positions that the chosen medium does not have.
+ * The included discs that have an ISRC at a track position that no medium has: below 1 or not whole. The
+ * parser does not give such positions, but export names a MagicISRC slot by the position, so it checks
+ * them again, with or without a release.
+ */
+export function invalidTrackPositions(release: MincRelease, mapping: DiscMapping[]): InvalidTrackPositions[] {
+  const out: InvalidTrackPositions[] = [];
+  for (const m of mapping) {
+    if (!m.included) continue;
+    const disc = release.discs.find((d) => d.position === m.disc);
+    if (!disc) continue;
+    const tracks = disc.tracks
+      .filter((t) => t.isrc !== null && !(Number.isInteger(t.position) && t.position >= 1))
+      .map((t) => t.position)
+      .sort((a, b) => a - b);
+    if (tracks.length > 0) out.push({ disc: m.disc, tracks });
+  }
+  return out;
+}
+
+export function invalidTrackPositionsMessage({ disc, tracks }: InvalidTrackPositions): string {
+  const plural = tracks.length === 1 ? "an ISRC at track position" : "ISRCs at track positions";
+  const verb = tracks.length === 1 ? "is" : "are";
+  return `Disc ${disc} has ${plural} ${tracks.join(", ")}, which ${verb} not valid; wait for MINC to show the track numbers`;
+}
+
+/**
+ * The problems that block export: track positions that are not valid, shared media, media that the release
+ * does not have, and ISRCs at track positions that the chosen medium does not have.
  */
 export function mappingErrors(release: MincRelease, mapping: DiscMapping[], hit: MbReleaseHit | null): string[] {
   return [
+    ...invalidTrackPositions(release, mapping).map(invalidTrackPositionsMessage),
     ...sharedMedia(mapping).map(sharedMediumMessage),
     ...unknownMedia(mapping, hit).map(unknownMediumMessage),
     ...tracksBeyondMedia(release, mapping, hit).map(tracksBeyondMediumMessage),
