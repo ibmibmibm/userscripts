@@ -6,7 +6,9 @@ export const jLyric: Site = {
   name: "J-Lyric",
   origin: "https://j-lyric.net",
   buildUrl(q: Query): string {
-    const params: Record<string, string> = { kt: q.title, ct: "2" };
+    // J-Lyric finds no title that has a space in the search text ("Perfect World"), but finds it
+    // with the spaces taken out ("PerfectWorld"). The artist search has no such problem.
+    const params: Record<string, string> = { kt: q.title.replace(/\s+/g, ""), ct: "2" };
     if (q.artist.trim()) {
       params.ka = q.artist;
       params.ca = "2";

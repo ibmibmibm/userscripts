@@ -442,7 +442,7 @@
     name: "J-Lyric",
     origin: "https://j-lyric.net",
     buildUrl(q) {
-      const params = { kt: q.title, ct: "2" };
+      const params = { kt: q.title.replace(/\s+/g, ""), ct: "2" };
       if (q.artist.trim()) {
         params.ka = q.artist;
         params.ca = "2";

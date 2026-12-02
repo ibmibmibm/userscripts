@@ -24,6 +24,15 @@ describe("j-lyric", () => {
     expect(jLyric.buildUrl(titleJapanese)).toBe("https://j-lyric.net/search.php?kt=%E3%83%AC%E3%83%A2%E3%83%B3&ct=2");
   });
 
+  it("takes the spaces out of the title but not the artist", () => {
+    expect(jLyric.buildUrl({ title: "Perfect World", artist: "ROCKY CHACK", lyricist: "", composer: "" })).toBe(
+      "https://j-lyric.net/search.php?kt=PerfectWorld&ct=2&ka=ROCKY+CHACK&ca=2",
+    );
+    expect(jLyric.buildUrl({ title: "君　と 僕", artist: "", lyricist: "", composer: "" })).toBe(
+      "https://j-lyric.net/search.php?kt=%E5%90%9B%E3%81%A8%E5%83%95&ct=2",
+    );
+  });
+
   it("parses title and artist rows", () => {
     const rows = jLyric.parse(siteDocument("j-lyric-search", "https://j-lyric.net/search.php?kt=Lemon&ct=2"), jLyric.origin);
     expect(rows.length).toBe(6);
