@@ -998,11 +998,11 @@
     loadTrack(url, retry = false) {
       const key = trackKey(url);
       if (this.track?.key === key) {
-        this.track.newerUrl = url;
+        if (url !== this.track.url) this.track.newerUrl = url;
         return;
       }
       this.track?.controller.abort();
-      const track = { key, sentences: [], target: null, controller: new AbortController(), newerUrl: null, retry };
+      const track = { key, sentences: [], target: null, controller: new AbortController(), url, newerUrl: null, retry };
       this.track = track;
       this.stopTranslation();
       this.updateActive();

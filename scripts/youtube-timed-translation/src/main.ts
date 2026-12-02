@@ -31,7 +31,12 @@ interface Track {
   target: string | null;
   /** Aborts the download of the track when the user leaves the video or the player switches tracks. */
   controller: AbortController;
-  /** The URL of the last player request for this track while it loads, which a failed download tries once. */
+  /** The URL of the running download of this track. */
+  url: string;
+  /**
+   * The URL of the last player request for this track, other than url, while it loads, which a
+   * failed download tries once.
+   */
   newerUrl: string | null;
   /** True for the download that tries newerUrl, which tries no other URL. */
   retry: boolean;
@@ -202,11 +207,12 @@ export class TimedTranslation {
     // sentences is not kept, so that a later request loads it again. A new URL can carry a newer
     // proof token, so a failed download tries it.
     if (this.track?.key === key) {
-      this.track.newerUrl = url;
+      // A repeat of the running download's URL keeps the newer URL that came before it.
+      if (url !== this.track.url) this.track.newerUrl = url;
       return;
     }
     this.track?.controller.abort();
-    const track: Track = { key, sentences: [], target: null, controller: new AbortController(), newerUrl: null, retry };
+    const track: Track = { key, sentences: [], target: null, controller: new AbortController(), url, newerUrl: null, retry };
     this.track = track;
     this.stopTranslation();
     // YouTube's captions show until the new track has sentences.

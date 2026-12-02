@@ -607,6 +607,23 @@ describe("TimedTranslation", () => {
     expect(shown()).toBe(`zh-TW:${SENTENCE}`);
   });
 
+  it("keeps the newer URL when the player repeats the URL of the running download", async () => {
+    const { report, answers, fetched, active, shown } = setup();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    report(REQUEST);
+    report(REQUEST.replace("TOKEN", "TOKEN2"));
+    report(REQUEST);
+    expect(fetched).toHaveLength(1);
+    answers[0](new Response("", { status: 403 }));
+    await settle();
+    expect(fetched).toHaveLength(2);
+    expect(fetched[1]).toContain("pot=TOKEN2");
+    answers[1]();
+    await settle();
+    expect(active()).toBe(true);
+    expect(shown()).toBe(`zh-TW:${SENTENCE}`);
+  });
+
   it("tries a newer URL only once, also after a timeout", async () => {
     const { report, fetched, active } = setup();
     vi.spyOn(console, "warn").mockImplementation(() => {});
