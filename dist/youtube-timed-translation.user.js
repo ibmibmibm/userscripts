@@ -1017,26 +1017,33 @@
         if (token !== this.loadToken) return;
         if (!response.ok || !body) throw new Error(`HTTP ${response.status}, ${body.length} bytes`);
         track.sentences = toSentences(parseWords(JSON.parse(body)));
-        if (track.sentences.length === 0) {
-          if (this.track === track) this.track = null;
-          this.updateActive();
-          return;
-        }
       } catch (e) {
         if (track.controller.signal.aborted) return;
         console.warn("[youtube-timed-translation] caption track failed:", e);
-        if (this.track === track) {
-          this.track = null;
-          if (track.newerUrl && track.newerUrl !== url && !track.retry && this.settings.enabled) {
-            this.loadTrack(track.newerUrl, true);
-            return;
-          }
-        }
-        this.updateActive();
+        this.dropTrack(track);
+        return;
+      }
+      if (track.sentences.length === 0) {
+        this.dropTrack(track);
         return;
       }
       this.updateActive();
       if (this.settings.enabled) this.translate(track);
+    }
+    /**
+     * Forget a track whose download failed or has no sentences, and try once more with the newest
+     * other URL that the player requested for it meanwhile. Only the load that still owns the track
+     * clears it, not an older load of the same track.
+     */
+    dropTrack(track) {
+      if (this.track === track) {
+        this.track = null;
+        if (track.newerUrl && !track.retry && this.settings.enabled) {
+          this.loadTrack(track.newerUrl, true);
+          return;
+        }
+      }
+      this.updateActive();
     }
     /** Show the cached translations of the track, and translate the lines that have none. */
     translate(track) {

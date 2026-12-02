@@ -624,6 +624,33 @@ describe("TimedTranslation", () => {
     expect(shown()).toBe(`zh-TW:${SENTENCE}`);
   });
 
+  it("tries the newest player request once after an answer with no sentences", async () => {
+    const { report, answers, fetched, setBody, active, shown } = setup();
+    report(REQUEST);
+    report(REQUEST.replace("TOKEN", "TOKEN2"));
+    answers[0](new Response(`{"events":[]}`));
+    await settle();
+    expect(fetched).toHaveLength(2);
+    expect(fetched[1]).toContain("pot=TOKEN2");
+    answers[1]();
+    await settle();
+    expect(active()).toBe(true);
+    expect(shown()).toBe(`zh-TW:${SENTENCE}`);
+    // The retry tries no other URL, also when it has no sentences.
+    setBody(`{"events":[]}`);
+    report(REQUEST.replace("lang=en", "lang=ja"));
+    report(REQUEST.replace("lang=en", "lang=ja").replace("TOKEN", "TOKEN3"));
+    answers[2]();
+    await settle();
+    expect(fetched).toHaveLength(4);
+    expect(fetched[3]).toContain("pot=TOKEN3");
+    report(REQUEST.replace("lang=en", "lang=ja").replace("TOKEN", "TOKEN4"));
+    answers[3]();
+    await settle();
+    expect(fetched).toHaveLength(4);
+    expect(active()).toBe(false);
+  });
+
   it("tries a newer URL only once, also after a timeout", async () => {
     const { report, fetched, active } = setup();
     vi.spyOn(console, "warn").mockImplementation(() => {});

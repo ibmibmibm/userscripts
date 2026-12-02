@@ -205,7 +205,7 @@ export class TimedTranslation {
     const key = trackKey(url);
     // The track is loading or has sentences. A track whose load fails, times out, or has no
     // sentences is not kept, so that a later request loads it again. A new URL can carry a newer
-    // proof token, so a failed download tries it.
+    // proof token, so a failed download, or one with no sentences, tries it.
     if (this.track?.key === key) {
       // A repeat of the running download's URL keeps the newer URL that came before it.
       if (url !== this.track.url) this.track.newerUrl = url;
@@ -229,29 +229,35 @@ export class TimedTranslation {
       if (token !== this.loadToken) return;
       if (!response.ok || !body) throw new Error(`HTTP ${response.status}, ${body.length} bytes`);
       track.sentences = toSentences(parseWords(JSON.parse(body) as Json3));
-      if (track.sentences.length === 0) {
-        if (this.track === track) this.track = null;
-        this.updateActive();
-        return;
-      }
     } catch (e) {
       // A newer track or video cancelled this load and owns the state now.
       if (track.controller.signal.aborted) return;
       console.warn("[youtube-timed-translation] caption track failed:", e);
-      // Only the load that still owns the track clears it, not an older load of the same track.
-      if (this.track === track) {
-        this.track = null;
-        // Try once more with the newest URL that the player requested for this track meanwhile.
-        if (track.newerUrl && track.newerUrl !== url && !track.retry && this.settings.enabled) {
-          this.loadTrack(track.newerUrl, true);
-          return;
-        }
-      }
-      this.updateActive();
+      this.dropTrack(track);
+      return;
+    }
+    if (track.sentences.length === 0) {
+      this.dropTrack(track);
       return;
     }
     this.updateActive();
     if (this.settings.enabled) this.translate(track);
+  }
+
+  /**
+   * Forget a track whose download failed or has no sentences, and try once more with the newest
+   * other URL that the player requested for it meanwhile. Only the load that still owns the track
+   * clears it, not an older load of the same track.
+   */
+  private dropTrack(track: Track): void {
+    if (this.track === track) {
+      this.track = null;
+      if (track.newerUrl && !track.retry && this.settings.enabled) {
+        this.loadTrack(track.newerUrl, true);
+        return;
+      }
+    }
+    this.updateActive();
   }
 
   /** Show the cached translations of the track, and translate the lines that have none. */
