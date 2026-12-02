@@ -1,9 +1,10 @@
-import { productionDeps, RECHECK_DELAY_MS, siteOf, watch } from "../src/main";
+import { JSDOM } from "jsdom";
+import { isMusicBrainz, productionDeps, RECHECK_DELAY_MS, siteOf, watch, watchRecent } from "../src/main";
 import { createRequestQueue } from "../../../lib/musicbrainz-queue";
 import { lookupWork, searchByTitle, toMbWork } from "../src/musicbrainz";
 import { createMatchStore, inMemoryStore } from "../src/store";
 import type { UiDeps } from "../src/ui";
-import { emptyDocument, jwidDocument, mbJson, mincDocument } from "./helpers";
+import { emptyDocument, jwidDocument, mbJson, memoryStore, mincDocument } from "./helpers";
 
 const deps: UiDeps = {
   version: "1.0.0",
@@ -434,5 +435,42 @@ describe("productionDeps", () => {
     expect(sent[0]!.aborted).toBe(false);
     lookup.abort();
     expect(sent[0]!.aborted).toBe(true);
+  });
+});
+
+describe("isMusicBrainz", () => {
+  it("is true for musicbrainz.org and beta only", () => {
+    expect(isMusicBrainz("musicbrainz.org")).toBe(true);
+    expect(isMusicBrainz("beta.musicbrainz.org")).toBe(true);
+    expect(isMusicBrainz("www.minc.or.jp")).toBe(false);
+    expect(isMusicBrainz("evilmusicbrainz.org")).toBe(false);
+  });
+});
+
+describe("watchRecent", () => {
+  const A = "72b58017-692f-46ed-96de-13c9f7f5b766";
+  const B = "e7c8d5ae-2d21-4544-9c80-835a977e9c41";
+
+  it("copies the list now and on pagehide", () => {
+    const win = new JSDOM("<!doctype html><html><body></body></html>", { url: "https://musicbrainz.org/work/create" }).window as unknown as Window;
+    win.localStorage.setItem("recentAutocompleteEntities", JSON.stringify({ artist: [A] }));
+    const store = memoryStore();
+    let now = 1000;
+    watchRecent(win, store, () => now);
+    expect(store.data.recentEntities).toEqual({ artist: { [A]: 1000 }, label: {} });
+    win.localStorage.setItem("recentAutocompleteEntities", JSON.stringify({ artist: [B], label: [A] }));
+    now = 2000;
+    win.dispatchEvent(new (win as Window & typeof globalThis).Event("pagehide"));
+    expect(store.data.recentEntities).toEqual({ artist: { [A]: 1000, [B]: 2000 }, label: { [A]: 2000 } });
+  });
+
+  it("survives broken JSON and a throwing localStorage", () => {
+    const win = new JSDOM("", { url: "https://musicbrainz.org/" }).window as unknown as Window;
+    win.localStorage.setItem("recentAutocompleteEntities", "{");
+    const store = memoryStore();
+    expect(() => watchRecent(win, store, () => 1)).not.toThrow();
+    expect(store.data.recentEntities).toBeUndefined();
+    const broken = { addEventListener: () => {}, document: { visibilityState: "visible", addEventListener: () => {} }, get localStorage(): Storage { throw new Error("denied"); } } as unknown as Window;
+    expect(() => watchRecent(broken, store, () => 1)).not.toThrow();
   });
 });

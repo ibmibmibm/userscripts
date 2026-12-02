@@ -18,6 +18,10 @@ in a new tab with the fields prefilled. You review and submit on MusicBrainz.
    作曲 → composer, 編曲 → arranger, 作曲作詞 and 不明 → writer, 出版者 / 出版社 → publisher, サブ出版 → sub-publisher.
    Names are folded for the seeded relationship target (`堀内　孝太` → `堀内孝太`, `日本テレビ音楽　株式会社` → `日本テレビ音楽`).
    The edit note keeps the original spelling.
+   The MusicBrainz column picks an artist or label for each name, so the form opens with the entity already
+   chosen. The script searches MusicBrainz for each name. It selects, in this order: the entity that the selected
+   work already links under that name, your earlier choice, the only exact match, or the only exact match that you
+   used recently on MusicBrainz. Otherwise it seeds the name. You can change each choice in its dropdown.
 3. When the work has an ISWC, click "Search by ISWC" to search MusicBrainz for it. One hit is preselected. Use
    "Search by title" or paste a MusicBrainz work URL or MBID to pick another work.
 4. Click "Create work in MusicBrainz" to open a prefilled new-work form, or "Update …" to open the edit form of the
@@ -31,6 +35,11 @@ in a new tab with the fields prefilled. You review and submit on MusicBrainz.
    script opens nothing and says so. Add some relationships by hand in that case.
 5. Check every seeded relationship on MusicBrainz. JASRAC sometimes lists wrong or duplicate credits, and a seeded
    name still needs to be matched to the right MusicBrainz artist or label. Then submit on MusicBrainz.
+
+The script keeps your choices in the userscript storage, shared by J-WID and MINC. On musicbrainz.org it only reads
+the list of artists and labels that you recently picked in MusicBrainz, and changes nothing on the page. The script
+removes a choice that it did not use for 365 days, and a recent entity that it did not see for 365 days. To remove
+everything, use "Clear MusicBrainz match cache" in the userscript manager menu.
 
 Titles that JASRAC stores as `ＡＬＭＩＧＨＴＹ　　ＴＨＥ` are seeded as `THE ALMIGHTY`. Letter case is not changed.
 

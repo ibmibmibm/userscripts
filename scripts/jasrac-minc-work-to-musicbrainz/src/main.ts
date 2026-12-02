@@ -1,10 +1,13 @@
 import { lookupWork, searchByIswc, searchByTitle, searchEntities } from "./musicbrainz";
 import { PARSED_PARTS, parseJwid, parseMinc, type ParsedParts } from "./parser";
-import { createMatchStore, inMemoryStore } from "./store";
+import { cleanup, clearAll, createMatchStore, inMemoryStore, syncRecent, type Store } from "./store";
 import type { Site, WorkInfo } from "./types";
 import { enhancePage, MARKER, type Panel, type UiDeps } from "./ui";
 
 declare const __VERSION__: string;
+declare function GM_getValue<T>(key: string, fallback: T): T;
+declare function GM_setValue(key: string, value: unknown): void;
+declare function GM_registerMenuCommand(label: string, onClick: () => void): unknown;
 
 export const VERSION: string = typeof __VERSION__ === "string" ? __VERSION__ : "dev";
 
@@ -12,6 +15,40 @@ export function siteOf(hostname: string): Site | null {
   if (hostname === "www2.jasrac.or.jp") return "jwid";
   if (hostname === "www.minc.or.jp") return "minc";
   return null;
+}
+
+/** The MusicBrainz sites whose recent list the script copies. */
+export function isMusicBrainz(hostname: string): boolean {
+  return hostname === "musicbrainz.org" || hostname === "beta.musicbrainz.org";
+}
+
+const RECENT_KEY = "recentAutocompleteEntities";
+
+/**
+ * Copies the MusicBrainz recent artists and labels into `store` now, and again when the page is hidden
+ * or left, so the picks made on this page are kept. It only reads the page's localStorage.
+ */
+export function watchRecent(win: Window, store: Store, now: () => number): void {
+  const copy = () => {
+    let raw: string | null = null;
+    try {
+      raw = win.localStorage.getItem(RECENT_KEY);
+    } catch {
+      return;
+    }
+    syncRecent(store, raw, now());
+  };
+  copy();
+  win.addEventListener("pagehide", copy);
+  win.document.addEventListener("visibilitychange", () => {
+    if (win.document.visibilityState === "hidden") copy();
+  });
+}
+
+/** GM storage, or null where the GM functions are not there (tests, or a manager without them). */
+export function productionStore(): Store | null {
+  if (typeof GM_getValue !== "function" || typeof GM_setValue !== "function") return null;
+  return { get: (key, fallback) => GM_getValue(key, fallback), set: (key, value) => GM_setValue(key, value) };
 }
 
 const warned = new WeakSet<Document>();
@@ -140,14 +177,14 @@ export function watch(doc: Document, site: Site, deps: UiDeps): MutationObserver
 }
 
 /** The dependencies of the panel on a real page: the MusicBrainz requests and window.open. */
-export function productionDeps(): UiDeps {
+export function productionDeps(store: Store = inMemoryStore()): UiDeps {
   return {
     version: VERSION,
     searchByIswc: (iswc, signal) => searchByIswc(iswc, { signal }),
     searchByTitle: (title, signal) => searchByTitle(title, { signal }),
     lookupWork: (mbid, signal) => lookupWork(mbid, { signal }),
     searchEntities: (type, name, signal) => searchEntities(type, name, { signal }),
-    matches: createMatchStore(inMemoryStore(), Date.now),
+    matches: createMatchStore(store, Date.now),
     // Contract: returns null only when the browser blocked the popup.
     open: (url) => {
       const w = window.open(url, "_blank");
@@ -157,11 +194,24 @@ export function productionDeps(): UiDeps {
   };
 }
 
-function start(site: Site): void {
-  watch(document, site, productionDeps());
+/**
+ * On every matched site: the daily cleanup and the menu command. On MusicBrainz only the recent list is
+ * copied; on J-WID and MINC the panel starts. Without GM storage, matches are kept for the page only.
+ */
+function start(hostname: string): void {
+  const gm = productionStore();
+  if (gm) {
+    cleanup(gm, Date.now());
+    if (typeof GM_registerMenuCommand === "function") GM_registerMenuCommand("Clear MusicBrainz match cache", () => clearAll(gm));
+  }
+  if (isMusicBrainz(hostname)) {
+    if (gm) watchRecent(window, gm, Date.now);
+    return;
+  }
+  const site = siteOf(hostname);
+  if (site) watch(document, site, productionDeps(gm ?? inMemoryStore()));
 }
 
 if (typeof window !== "undefined" && typeof document !== "undefined") {
-  const site = siteOf(window.location.hostname);
-  if (site) start(site);
+  start(window.location.hostname);
 }

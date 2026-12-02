@@ -8,7 +8,11 @@
 // @updateURL    https://github.com/ibmibmibm/userscripts/raw/main/dist/jasrac-minc-work-to-musicbrainz.user.js
 // @match        https://www2.jasrac.or.jp/eJwid/main?trxID=F20101*
 // @match        https://www.minc.or.jp/saku/detail/*
-// @grant        none
+// @match        https://musicbrainz.org/*
+// @match        https://beta.musicbrainz.org/*
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_registerMenuCommand
 // @run-at       document-end
 // ==/UserScript==
 "use strict";
@@ -516,8 +520,10 @@
   // scripts/jasrac-minc-work-to-musicbrainz/src/store.ts
   var CACHE_KEY = "matchCache";
   var RECENT_KEY = "recentEntities";
+  var CLEANUP_KEY = "lastCleanup";
   var DAY_MS = 24 * 3600 * 1e3;
   var MAX_AGE_MS = 365 * DAY_MS;
+  var RECENT_CAP = 100;
   var TYPES = ["artist", "label"];
   var MBID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   function matchKey(type, target) {
@@ -565,6 +571,63 @@
       },
       recent: (type) => new Set(Object.keys(readRecent(store)[type]))
     };
+  }
+  function entryId(v) {
+    const id = typeof v === "string" ? v : isObject(v) ? typeof v.gid === "string" ? v.gid : v.id : null;
+    return typeof id === "string" && MBID.test(id) ? id.toLowerCase() : null;
+  }
+  function parseRecent(raw) {
+    const out = { artist: [], label: [] };
+    if (raw === null) return out;
+    let json;
+    try {
+      json = JSON.parse(raw);
+    } catch {
+      return out;
+    }
+    if (!isObject(json)) return out;
+    for (const type of TYPES) {
+      const list = json[type];
+      if (!Array.isArray(list)) continue;
+      for (const v of list) {
+        const id = entryId(v);
+        if (id && !out[type].includes(id)) out[type].push(id);
+      }
+    }
+    return out;
+  }
+  function capped(list) {
+    return Object.fromEntries(
+      Object.entries(list).sort((a, b) => b[1] - a[1]).slice(0, RECENT_CAP)
+    );
+  }
+  function syncRecent(store, raw, now) {
+    const parsed = parseRecent(raw);
+    if (parsed.artist.length === 0 && parsed.label.length === 0) return;
+    const recent = readRecent(store);
+    for (const type of TYPES) {
+      parsed[type].forEach((id, n) => {
+        recent[type][id] = Math.max(recent[type][id] ?? 0, now - n);
+      });
+      recent[type] = capped(recent[type]);
+    }
+    store.set(RECENT_KEY, recent);
+  }
+  function cleanup(store, now) {
+    const last = store.get(CLEANUP_KEY, null);
+    if (typeof last === "number" && now - last < DAY_MS) return false;
+    const limit = now - MAX_AGE_MS;
+    const cache = readCache(store);
+    store.set(CACHE_KEY, Object.fromEntries(Object.entries(cache).filter(([, v]) => v.used > limit)));
+    const recent = readRecent(store);
+    for (const type of TYPES) recent[type] = Object.fromEntries(Object.entries(recent[type]).filter(([, seen]) => seen > limit));
+    store.set(RECENT_KEY, recent);
+    store.set(CLEANUP_KEY, now);
+    return true;
+  }
+  function clearAll(store) {
+    store.set(CACHE_KEY, {});
+    store.set(RECENT_KEY, { artist: {}, label: {} });
   }
   function inMemoryStore() {
     const data = /* @__PURE__ */ new Map();
@@ -1439,6 +1502,30 @@ ${name.toLowerCase()}`;
     if (hostname === "www.minc.or.jp") return "minc";
     return null;
   }
+  function isMusicBrainz(hostname) {
+    return hostname === "musicbrainz.org" || hostname === "beta.musicbrainz.org";
+  }
+  var RECENT_KEY2 = "recentAutocompleteEntities";
+  function watchRecent(win, store, now) {
+    const copy = () => {
+      let raw = null;
+      try {
+        raw = win.localStorage.getItem(RECENT_KEY2);
+      } catch {
+        return;
+      }
+      syncRecent(store, raw, now());
+    };
+    copy();
+    win.addEventListener("pagehide", copy);
+    win.document.addEventListener("visibilitychange", () => {
+      if (win.document.visibilityState === "hidden") copy();
+    });
+  }
+  function productionStore() {
+    if (typeof GM_getValue !== "function" || typeof GM_setValue !== "function") return null;
+    return { get: (key2, fallback) => GM_getValue(key2, fallback), set: (key2, value) => GM_setValue(key2, value) };
+  }
   var warned = /* @__PURE__ */ new WeakSet();
   function identityOf(info) {
     return JSON.stringify([info.site, info.sourceUrl, info.jasracCode, info.nextoneCode, info.iswc]);
@@ -1531,14 +1618,14 @@ ${name.toLowerCase()}`;
     });
     return observer;
   }
-  function productionDeps() {
+  function productionDeps(store = inMemoryStore()) {
     return {
       version: VERSION,
       searchByIswc: (iswc, signal) => searchByIswc(iswc, { signal }),
       searchByTitle: (title, signal) => searchByTitle(title, { signal }),
       lookupWork: (mbid, signal) => lookupWork(mbid, { signal }),
       searchEntities: (type, name, signal) => searchEntities(type, name, { signal }),
-      matches: createMatchStore(inMemoryStore(), Date.now),
+      matches: createMatchStore(store, Date.now),
       // Contract: returns null only when the browser blocked the popup.
       open: (url) => {
         const w = window.open(url, "_blank");
@@ -1547,11 +1634,20 @@ ${name.toLowerCase()}`;
       }
     };
   }
-  function start(site) {
-    watch(document, site, productionDeps());
+  function start(hostname) {
+    const gm = productionStore();
+    if (gm) {
+      cleanup(gm, Date.now());
+      if (typeof GM_registerMenuCommand === "function") GM_registerMenuCommand("Clear MusicBrainz match cache", () => clearAll(gm));
+    }
+    if (isMusicBrainz(hostname)) {
+      if (gm) watchRecent(window, gm, Date.now);
+      return;
+    }
+    const site = siteOf(hostname);
+    if (site) watch(document, site, productionDeps(gm ?? inMemoryStore()));
   }
   if (typeof window !== "undefined" && typeof document !== "undefined") {
-    const site = siteOf(window.location.hostname);
-    if (site) start(site);
+    start(window.location.hostname);
   }
 })();

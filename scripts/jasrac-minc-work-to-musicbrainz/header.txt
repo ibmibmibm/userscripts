@@ -8,6 +8,10 @@
 // @updateURL    https://github.com/ibmibmibm/userscripts/raw/main/dist/jasrac-minc-work-to-musicbrainz.user.js
 // @match        https://www2.jasrac.or.jp/eJwid/main?trxID=F20101*
 // @match        https://www.minc.or.jp/saku/detail/*
-// @grant        none
+// @match        https://musicbrainz.org/*
+// @match        https://beta.musicbrainz.org/*
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_registerMenuCommand
 // @run-at       document-end
 // ==/UserScript==
