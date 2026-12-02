@@ -14,7 +14,7 @@ export interface UiDeps {
   version: string;
   sites: Site[];
   /** GET a lyrics site page through the userscript manager. */
-  fetchText: (url: string, charset?: string, emptyStatus?: number) => Promise<string>;
+  fetchText: (url: string, charset?: string, emptyStatus?: number, headers?: Record<string, string>) => Promise<string>;
   /** Looks up the work's people; onWork gets the work credits before the slower recordings lookup ends. */
   lookupPeople: (mbid: string, onWork: (credits: WorkCredits) => void) => Promise<WorkPeople>;
   /** Reads the external links editor once; the set tells whether it already holds a URL. */
@@ -286,7 +286,7 @@ export function enhancePage(doc: Document, info: PageInfo, deps: UiDeps): HTMLEl
     view.status.textContent = "Searching…";
     view.rows.replaceChildren();
     try {
-      const text = await deps.fetchText(view.site.buildUrl(siteQuery(q)), view.site.charset, view.site.emptyStatus);
+      const text = await deps.fetchText(view.site.buildUrl(siteQuery(q)), view.site.charset, view.site.emptyStatus, view.site.headers);
       if (seq !== view.seq) return;
       const parsed = new (doc.defaultView as Window & typeof globalThis).DOMParser().parseFromString(text, "text/html");
       const rows = view.site.parse(parsed, view.site.origin);

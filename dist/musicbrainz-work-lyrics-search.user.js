@@ -141,9 +141,10 @@
   }
 
   // scripts/musicbrainz-work-lyrics-search/src/fetch.ts
-  async function gmFetchText(url, charset, request, emptyStatus) {
+  async function gmFetchText(url, charset, request, emptyStatus, headers) {
     const details = { method: "GET", url, timeout: 15e3 };
     if (charset) details.overrideMimeType = `text/html; charset=${charset}`;
+    if (headers) details.headers = headers;
     const r = await gmRequest(details, request);
     if (!isSuccess(r.status) && r.status === emptyStatus) return "";
     return successText(r);
@@ -660,6 +661,9 @@
     id: "utaten",
     name: "UtaTen",
     origin: "https://utaten.com",
+    // UtaTen answers a search that has no Referer with an empty page. The userscript manager sends
+    // none, so the request names the site itself.
+    headers: { Referer: "https://utaten.com/" },
     buildUrl(q) {
       return withParams("https://utaten.com/search", { title: q.title, artist_name: q.artist, lyricist: q.lyricist, composer: q.composer });
     },
@@ -985,7 +989,7 @@ fieldset.${MARKER} .${MARKER}-rows {
       view.status.textContent = "Searching…";
       view.rows.replaceChildren();
       try {
-        const text2 = await deps.fetchText(view.site.buildUrl(siteQuery(q)), view.site.charset, view.site.emptyStatus);
+        const text2 = await deps.fetchText(view.site.buildUrl(siteQuery(q)), view.site.charset, view.site.emptyStatus, view.site.headers);
         if (seq !== view.seq) return;
         const parsed = new doc.defaultView.DOMParser().parseFromString(text2, "text/html");
         const rows = view.site.parse(parsed, view.site.origin);
@@ -1098,7 +1102,7 @@ fieldset.${MARKER} .${MARKER}-rows {
     const deps = {
       version: VERSION,
       sites: SITES,
-      fetchText: (url, charset, emptyStatus) => gmFetchText(url, charset, GM_xmlhttpRequest, emptyStatus),
+      fetchText: (url, charset, emptyStatus, headers) => gmFetchText(url, charset, GM_xmlhttpRequest, emptyStatus, headers),
       lookupPeople: (mbid, onWork) => lookupWorkPeople(mbid, (url) => fetchJson(url, { schedule }), onWork),
       readLinks: () => readLinks(document),
       addLink: (url) => addLink(document, url)

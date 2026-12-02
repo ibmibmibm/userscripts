@@ -26,6 +26,7 @@ export interface Site {
   origin: string; // "https://j-lyric.net"
   charset?: string; // "shift_jis" for pages that are not UTF-8
   emptyStatus?: number; // HTTP status the site answers when a search has no hits (uta-net: 404)
+  headers?: Record<string, string>; // request headers the site needs (UtaTen: a Referer)
   buildUrl(q: Query): string;
   parse(doc: Document, origin: string): Row[];
   /**

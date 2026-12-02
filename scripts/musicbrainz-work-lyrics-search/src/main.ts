@@ -52,7 +52,7 @@ function start(): void {
   const deps: UiDeps = {
     version: VERSION,
     sites: SITES,
-    fetchText: (url, charset, emptyStatus) => gmFetchText(url, charset, GM_xmlhttpRequest, emptyStatus),
+    fetchText: (url, charset, emptyStatus, headers) => gmFetchText(url, charset, GM_xmlhttpRequest, emptyStatus, headers),
     lookupPeople: (mbid, onWork) => lookupWorkPeople(mbid, (url) => fetchJson(url, { schedule }), onWork),
     readLinks: () => readLinks(document),
     addLink: (url) => addLink(document, url),

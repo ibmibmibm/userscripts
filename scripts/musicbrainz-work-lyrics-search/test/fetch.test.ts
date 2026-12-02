@@ -14,6 +14,13 @@ describe("gmFetchText", () => {
     let plain: GmDetails | null = null;
     await gmFetchText("https://j-lyric.net/", undefined, (d) => ((plain = d), d.onload({ status: 200, responseText: "" })));
     expect(plain!.overrideMimeType).toBeUndefined();
+    expect(plain!.headers).toBeUndefined();
+  });
+
+  it("sends the given headers", async () => {
+    let seen: GmDetails | null = null;
+    await gmFetchText("https://utaten.com/search", undefined, (d) => ((seen = d), d.onload({ status: 200, responseText: "" })), undefined, { Referer: "https://utaten.com/" });
+    expect(seen!.headers).toEqual({ Referer: "https://utaten.com/" });
   });
 
   it("rejects on HTTP errors, network errors, and timeouts", async () => {

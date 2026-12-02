@@ -24,6 +24,9 @@ export const utaten: Site = {
   id: "utaten",
   name: "UtaTen",
   origin: "https://utaten.com",
+  // UtaTen answers a search that has no Referer with an empty page. The userscript manager sends
+  // none, so the request names the site itself.
+  headers: { Referer: "https://utaten.com/" },
   buildUrl(q: Query): string {
     return withParams("https://utaten.com/search", { title: q.title, artist_name: q.artist, lyricist: q.lyricist, composer: q.composer });
   },

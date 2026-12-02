@@ -45,6 +45,10 @@ describe("j-lyric", () => {
 });
 
 describe("utaten", () => {
+  it("sends a Referer, without which UtaTen answers with an empty page", () => {
+    expect(utaten.headers).toEqual({ Referer: "https://utaten.com/" });
+  });
+
   it("sends all four fields", () => {
     expect(utaten.buildUrl(full)).toBe("https://utaten.com/search?title=Lemon&artist_name=%E7%B1%B3%E6%B4%A5%E7%8E%84%E5%B8%AB&lyricist=%E7%B1%B3%E6%B4%A5%E7%8E%84%E5%B8%AB&composer=%E7%B1%B3%E6%B4%A5+%E7%8E%84%E5%B8%AB");
     expect(utaten.buildUrl(titleOnly)).toBe("https://utaten.com/search?title=Lemon");
