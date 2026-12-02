@@ -64,7 +64,20 @@ export function chooseMatch(input: MatchInput): Pick {
   return { mbid: null, name: target, source: "none" };
 }
 
-/** Copies of the seeds with the MBID of their pick. */
+/**
+ * Copies of the seeds with the MBID of their pick. Seeds that end up with the same link type, MBID and
+ * attributes (two spellings of one artist) become one, with the credits of both.
+ */
 export function applyPicks(seeds: SeedRel[], picks: Map<string, Pick>): SeedRel[] {
-  return seeds.map((s) => ({ ...s, mbid: picks.get(matchKey(s.targetType, s.target))?.mbid ?? null }));
+  const out: SeedRel[] = [];
+  for (const s of seeds) {
+    const mbid = picks.get(matchKey(s.targetType, s.target))?.mbid ?? null;
+    const attrs = [...s.attributes].sort().join(" ");
+    const same = mbid
+      ? out.find((o) => o.mbid === mbid && o.linkType === s.linkType && [...o.attributes].sort().join(" ") === attrs)
+      : undefined;
+    if (same) same.from = [...same.from, ...s.from];
+    else out.push({ ...s, mbid });
+  }
+  return out;
 }

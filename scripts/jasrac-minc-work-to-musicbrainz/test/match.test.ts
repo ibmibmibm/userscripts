@@ -122,3 +122,26 @@ describe("applyPicks", () => {
     expect(seeds[0].mbid).toBeNull();
   });
 });
+
+describe("applyPicks duplicates", () => {
+  it("merges seeds that resolve to the same type, MBID, and attributes", () => {
+    const mk = (target: string, name: string): SeedRel => ({
+      linkType: LINK.lyricist,
+      targetType: "artist",
+      target,
+      mbid: null,
+      attributes: [],
+      label: "lyricist",
+      from: [{ source: "JASRAC", name, role: "作詞", trust: null, society: null, note: null }],
+    });
+    const picks = new Map<string, Pick>([
+      ["artist:米津玄師", { mbid: A, name: "米津玄師", source: "exact" }],
+      ["artist:YONEZU KENSHI", { mbid: A, name: "米津玄師", source: "exact" }],
+    ]);
+    const out = applyPicks([mk("米津玄師", "米津　玄師"), mk("YONEZU KENSHI", "YONEZU KENSHI")], picks);
+    expect(out.length).toBe(1);
+    expect(out[0].from.map((c) => c.name)).toEqual(["米津　玄師", "YONEZU KENSHI"]);
+    const composer = { ...mk("YONEZU KENSHI", "x"), linkType: LINK.composer };
+    expect(applyPicks([mk("米津玄師", "a"), composer], picks).length).toBe(2);
+  });
+});

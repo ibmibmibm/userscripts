@@ -146,9 +146,11 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
   };
 
   const pickedSeeds = () => applyPicks(state.seeds, currentPicks());
+  // The picks that the cells show; a click uses these, after it shows any change made in another tab.
+  let shownPicks = new Map<string, Pick>();
 
   /** Shows the picks in every cell and works out the diff again when a work is loaded. */
-  const renderPicks = () => {
+  const renderPicks = (): Map<string, Pick> => {
     const picks = currentPicks();
     for (const c of cells) {
       c.cell.render({
@@ -159,10 +161,11 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
         recent: deps.matches.recent(c.type),
       });
     }
-    if (!state.work) return;
+    if (!state.work) return picks;
     const before = JSON.stringify(state.diff);
     state.diff = diffWork(info, applyPicks(state.seeds, picks), state.kind, state.work);
     if (JSON.stringify(state.diff) !== before) renderDiff();
+    return picks;
   };
 
   /** Searches a credit name. A result for a retired or removed panel is dropped. */
@@ -205,8 +208,8 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
   };
 
   /** Opening a URL confirms the automatic picks that it seeds, so they go to the cache. */
-  const rememberPicks = () => {
-    for (const [key, p] of currentPicks()) {
+  const rememberPicks = (picks: Map<string, Pick>) => {
+    for (const [key, p] of picks) {
       if (p.mbid && (p.source === "work" || p.source === "exact" || p.source === "recent")) deps.matches.put(key, p.mbid, p.name);
     }
   };
@@ -525,7 +528,7 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
     }
     const { url, dropped } = fit;
     if (dropped.length > 0) notice.textContent = `Edit note shortened: ${dropped.join(", ")}`;
-    rememberPicks();
+    rememberPicks(shownPicks);
     const win = deps.open(url);
     if (win === null) {
       const a = el(doc, "a", `${MARKER}-link`, "Popup blocked, open this link");
@@ -539,10 +542,14 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
 
   create.addEventListener("click", () => {
     if (state.pageChanged) return;
-    openUrl((note) => buildCreateUrl(info, pickedSeeds(), state.kind, note));
+    shownPicks = renderPicks();
+    const seeds = applyPicks(state.seeds, shownPicks);
+    openUrl((note) => buildCreateUrl(info, seeds, state.kind, note));
   });
   update.addEventListener("click", () => {
     if (state.pageChanged || !state.target || !state.diff) return;
+    shownPicks = renderPicks();
+    if (isEmpty(state.diff)) return;
     const mbid = state.target;
     const diff = state.diff;
     openUrl((note) => buildEditUrl(mbid, diff, note));

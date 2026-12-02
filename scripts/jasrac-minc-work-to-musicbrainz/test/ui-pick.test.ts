@@ -187,3 +187,17 @@ describe("MusicBrainz column", () => {
     expect(q(el, "pick-status").textContent).toContain("looking up");
   });
 });
+
+describe("MusicBrainz column at click time", () => {
+  it("seeds the pick that the select shows when the cache changed in another tab", async () => {
+    const store = memoryStore();
+    const matches = createMatchStore(store, () => 1);
+    matches.put("artist:ROCKY CHACK", A, "ROCKY CHACK");
+    const { el, opened } = setup([credit("ROCKY CHACK", "作曲")], { matches });
+    await settle();
+    expect(selects(el)[0].value).toBe(A);
+    createMatchStore(store, () => 2).put("artist:ROCKY CHACK", B, "Other");
+    q<HTMLButtonElement>(el, "create").click();
+    expect(targets(opened[0])).toEqual([selects(el)[0].value]);
+  });
+});

@@ -886,7 +886,15 @@ ${name.toLowerCase()}`;
     return { mbid: null, name: target, source: "none" };
   }
   function applyPicks(seeds, picks) {
-    return seeds.map((s) => ({ ...s, mbid: picks.get(matchKey(s.targetType, s.target))?.mbid ?? null }));
+    const out = [];
+    for (const s of seeds) {
+      const mbid = picks.get(matchKey(s.targetType, s.target))?.mbid ?? null;
+      const attrs = [...s.attributes].sort().join(" ");
+      const same = mbid ? out.find((o) => o.mbid === mbid && o.linkType === s.linkType && [...o.attributes].sort().join(" ") === attrs) : void 0;
+      if (same) same.from = [...same.from, ...s.from];
+      else out.push({ ...s, mbid });
+    }
+    return out;
   }
 
   // scripts/jasrac-minc-work-to-musicbrainz/src/pick-cell.ts
@@ -1112,6 +1120,7 @@ ${name.toLowerCase()}`;
       return picks;
     };
     const pickedSeeds = () => applyPicks(state.seeds, currentPicks());
+    let shownPicks = /* @__PURE__ */ new Map();
     const renderPicks = () => {
       const picks = currentPicks();
       for (const c of cells) {
@@ -1123,10 +1132,11 @@ ${name.toLowerCase()}`;
           recent: deps.matches.recent(c.type)
         });
       }
-      if (!state.work) return;
+      if (!state.work) return picks;
       const before = JSON.stringify(state.diff);
       state.diff = diffWork(info, applyPicks(state.seeds, picks), state.kind, state.work);
       if (JSON.stringify(state.diff) !== before) renderDiff();
+      return picks;
     };
     const startEntityLookup = (key2, type, target) => {
       if (dispose?.aborted) return;
@@ -1160,8 +1170,8 @@ ${name.toLowerCase()}`;
       clearFallback();
       renderPicks();
     };
-    const rememberPicks = () => {
-      for (const [key2, p] of currentPicks()) {
+    const rememberPicks = (picks) => {
+      for (const [key2, p] of picks) {
         if (p.mbid && (p.source === "work" || p.source === "exact" || p.source === "recent")) deps.matches.put(key2, p.mbid, p.name);
       }
     };
@@ -1436,7 +1446,7 @@ ${name.toLowerCase()}`;
       }
       const { url, dropped } = fit;
       if (dropped.length > 0) notice.textContent = `Edit note shortened: ${dropped.join(", ")}`;
-      rememberPicks();
+      rememberPicks(shownPicks);
       const win = deps.open(url);
       if (win === null) {
         const a = el(doc, "a", `${MARKER2}-link`, "Popup blocked, open this link");
@@ -1449,10 +1459,14 @@ ${name.toLowerCase()}`;
     };
     create.addEventListener("click", () => {
       if (state.pageChanged) return;
-      openUrl((note) => buildCreateUrl(info, pickedSeeds(), state.kind, note));
+      shownPicks = renderPicks();
+      const seeds = applyPicks(state.seeds, shownPicks);
+      openUrl((note) => buildCreateUrl(info, seeds, state.kind, note));
     });
     update.addEventListener("click", () => {
       if (state.pageChanged || !state.target || !state.diff) return;
+      shownPicks = renderPicks();
+      if (isEmpty(state.diff)) return;
       const mbid = state.target;
       const diff = state.diff;
       openUrl((note) => buildEditUrl(mbid, diff, note));
