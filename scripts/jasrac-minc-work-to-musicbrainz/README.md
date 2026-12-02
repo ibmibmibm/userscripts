@@ -39,7 +39,8 @@ in a new tab with the fields prefilled. You review and submit on MusicBrainz.
 The script keeps your choices in the userscript storage, shared by J-WID and MINC. On musicbrainz.org it only reads
 the list of artists and labels that you recently picked in MusicBrainz, and changes nothing on the page. The script
 removes a choice that it did not use for 365 days, and a recent entity that it did not see for 365 days. To remove
-everything, use "Clear MusicBrainz match cache" in the userscript manager menu.
+everything, use "Clear MusicBrainz match cache" in the userscript manager menu. A recent entity that it removes comes back only
+when you pick it again on MusicBrainz.
 
 Titles that JASRAC stores as `ＡＬＭＩＧＨＴＹ　　ＴＨＥ` are seeded as `THE ALMIGHTY`. Letter case is not changed.
 

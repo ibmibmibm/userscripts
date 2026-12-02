@@ -154,3 +154,26 @@ describe("inMemoryStore", () => {
     expect(m.get("artist:x")?.mbid).toBe(A);
   });
 });
+
+describe("syncRecent after a clear", () => {
+  it("copies only entries that are new or used again since the last copy", () => {
+    const s = memoryStore();
+    syncRecent(s, JSON.stringify({ artist: [A] }), 1);
+    clearAll(s);
+    syncRecent(s, JSON.stringify({ artist: [A] }), 2);
+    const m = createMatchStore(s, () => 2);
+    expect(m.recent("artist").size).toBe(0);
+    syncRecent(s, JSON.stringify({ artist: [B, A] }), 3);
+    expect([...m.recent("artist")]).toEqual([B]);
+    syncRecent(s, JSON.stringify({ artist: [A, B] }), 4);
+    expect([...m.recent("artist")].sort()).toEqual([A, B].sort());
+  });
+
+  it("writes nothing when the list did not change", () => {
+    const s = memoryStore();
+    syncRecent(s, JSON.stringify({ artist: [A] }), 1);
+    const set = vi.spyOn(s, "set");
+    syncRecent(s, JSON.stringify({ artist: [A] }), 2);
+    expect(set).not.toHaveBeenCalled();
+  });
+});

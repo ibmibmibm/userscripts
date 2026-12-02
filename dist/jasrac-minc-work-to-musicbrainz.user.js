@@ -521,6 +521,7 @@
   var CACHE_KEY = "matchCache";
   var RECENT_KEY = "recentEntities";
   var CLEANUP_KEY = "lastCleanup";
+  var SNAPSHOT_KEY = "recentSnapshot";
   var DAY_MS = 24 * 3600 * 1e3;
   var MAX_AGE_MS = 365 * DAY_MS;
   var RECENT_CAP = 100;
@@ -601,17 +602,33 @@
       Object.entries(list).sort((a, b) => b[1] - a[1]).slice(0, RECENT_CAP)
     );
   }
+  function readSnapshot(store) {
+    const raw = store.get(SNAPSHOT_KEY, null);
+    if (!isObject(raw)) return null;
+    const out = { artist: [], label: [] };
+    for (const type of TYPES) {
+      const list = raw[type];
+      if (Array.isArray(list)) out[type] = list.filter((v) => typeof v === "string");
+    }
+    return out;
+  }
   function syncRecent(store, raw, now) {
     const parsed = parseRecent(raw);
     if (parsed.artist.length === 0 && parsed.label.length === 0) return;
+    const before = readSnapshot(store);
     const recent = readRecent(store);
+    let copied = false;
     for (const type of TYPES) {
       parsed[type].forEach((id, n) => {
+        const was = before ? before[type].indexOf(id) : -1;
+        if (before && was !== -1 && was <= n) return;
         recent[type][id] = Math.max(recent[type][id] ?? 0, now - n);
+        copied = true;
       });
       recent[type] = capped(recent[type]);
     }
-    store.set(RECENT_KEY, recent);
+    if (copied) store.set(RECENT_KEY, recent);
+    if (JSON.stringify(before) !== JSON.stringify(parsed)) store.set(SNAPSHOT_KEY, parsed);
   }
   function cleanup(store, now) {
     const last = store.get(CLEANUP_KEY, null);

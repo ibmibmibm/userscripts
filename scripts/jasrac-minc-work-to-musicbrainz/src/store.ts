@@ -28,6 +28,7 @@ type RecentMap = Record<TargetType, Record<string, number>>;
 const CACHE_KEY = "matchCache";
 const RECENT_KEY = "recentEntities";
 const CLEANUP_KEY = "lastCleanup";
+const SNAPSHOT_KEY = "recentSnapshot";
 
 const DAY_MS = 24 * 3600 * 1000;
 const MAX_AGE_MS = 365 * DAY_MS;
@@ -132,18 +133,41 @@ function capped(list: Record<string, number>): Record<string, number> {
   );
 }
 
-/** Merges the MusicBrainz recent list into the stored one. The n-th newest is seen at `now - n`. */
+/** The MusicBrainz list as the last sync saw it, or null before the first sync. */
+function readSnapshot(store: Store): Record<TargetType, string[]> | null {
+  const raw = store.get<unknown>(SNAPSHOT_KEY, null);
+  if (!isObject(raw)) return null;
+  const out: Record<TargetType, string[]> = { artist: [], label: [] };
+  for (const type of TYPES) {
+    const list = raw[type];
+    if (Array.isArray(list)) out[type] = list.filter((v): v is string => typeof v === "string");
+  }
+  return out;
+}
+
+/**
+ * Merges the MusicBrainz recent list into the stored one. The n-th newest is seen at `now - n`. Only an
+ * entry that is new since the last sync, or that moved nearer the front (used again), is copied, so an
+ * entry removed by clearAll comes back only when it is used again on MusicBrainz. Nothing is written when
+ * the list did not change.
+ */
 export function syncRecent(store: Store, raw: string | null, now: number): void {
   const parsed = parseRecent(raw);
   if (parsed.artist.length === 0 && parsed.label.length === 0) return;
+  const before = readSnapshot(store);
   const recent = readRecent(store);
+  let copied = false;
   for (const type of TYPES) {
     parsed[type].forEach((id, n) => {
+      const was = before ? before[type].indexOf(id) : -1;
+      if (before && was !== -1 && was <= n) return;
       recent[type][id] = Math.max(recent[type][id] ?? 0, now - n);
+      copied = true;
     });
     recent[type] = capped(recent[type]);
   }
-  store.set(RECENT_KEY, recent);
+  if (copied) store.set(RECENT_KEY, recent);
+  if (JSON.stringify(before) !== JSON.stringify(parsed)) store.set(SNAPSHOT_KEY, parsed);
 }
 
 /**
