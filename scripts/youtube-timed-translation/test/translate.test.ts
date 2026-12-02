@@ -187,6 +187,12 @@ describe("translateBatch", () => {
     await expect(translateBatch(["a", "b"], "ja", empty)).resolves.toEqual([null, null]);
   });
 
+  it("translates a line with a blank translation again alone", async () => {
+    const t = fake((lines) => lines.map((l) => (l === "a" && lines.length > 1 ? "  " : `<${l}>`)));
+    await expect(translateBatch(["a", "b"], "ja", t)).resolves.toEqual(["<a>", "<b>"]);
+    expect(t.calls).toEqual([["a", "b"], ["a"]]);
+  });
+
   it("tries a failed batch once more, then marks its lines as failed", async () => {
     let n = 0;
     const flaky = fake((lines) => (n++ === 0 ? new Error("HTTP 429") : lines.map((l) => l.toUpperCase())));

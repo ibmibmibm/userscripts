@@ -116,7 +116,7 @@ export const SPLIT_REQUESTS = 16;
  * Translate one batch. If the answer has a different number of lines, or matches no line to its
  * translation, translate each half of the batch again, down to single lines, so that one bad line
  * costs few extra requests. If it matches only some lines, translate the other lines again as one
- * batch. These requests together make at most SPLIT_REQUESTS requests for a batch. A line is null
+ * batch. A blank translation of a nonempty line counts as unmatched. These requests together make at most SPLIT_REQUESTS requests for a batch. A line is null
  * when its request fails twice, when its translation is blank, when the batch has no requests left
  * for it, or when signal aborts before or during its request. Every request gets signal, and no
  * request starts after it aborts. budget is for the extra requests; a caller leaves it out.
@@ -151,7 +151,8 @@ export async function translateBatch(
   }
   const matched = result.length === lines.length ? result : failed();
   const out = matched.map((t, i) => (t === null ? null : checked(lines[i], t)));
-  const unmatched = matched.flatMap((t, i) => (t === null ? [i] : []));
+  // A blank translation counts as unmatched, so that it is translated again too.
+  const unmatched = out.flatMap((t, i) => (t === null ? [i] : []));
   if (unmatched.length === 0) return out;
   const halves = budget ?? { left: SPLIT_REQUESTS };
   if (unmatched.length < lines.length) {

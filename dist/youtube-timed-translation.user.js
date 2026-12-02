@@ -834,7 +834,7 @@
     }
     const matched = result.length === lines.length ? result : failed();
     const out = matched.map((t, i) => t === null ? null : checked(lines[i], t));
-    const unmatched = matched.flatMap((t, i) => t === null ? [i] : []);
+    const unmatched = out.flatMap((t, i) => t === null ? [i] : []);
     if (unmatched.length === 0) return out;
     const halves = budget ?? { left: SPLIT_REQUESTS };
     if (unmatched.length < lines.length) {
