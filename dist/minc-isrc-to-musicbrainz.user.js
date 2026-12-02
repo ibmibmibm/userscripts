@@ -668,7 +668,7 @@ via MINC ISRC to MusicBrainz v${version}`;
     existing?.remove();
     const doc = body.ownerDocument;
     const analysis = analyze(release);
-    const state = { hit: null, mapping: [] };
+    const state = { chosen: false, hit: null, mapping: [] };
     const ui = el(doc, "div", PANEL_CLASS);
     ui.style.cssText = "clear:both;padding-top:8px";
     const submit = el(doc, "button", "btn btn-primary btn-sm minc-isrc-mb-submit", "Submit ISRCs to MusicBrainz");
@@ -744,10 +744,16 @@ via MINC ISRC to MusicBrainz v${version}`;
       state.mapping = state.mapping.map((m) => m.disc === disc ? { ...m, ...change } : m);
       renderWarnings();
     };
-    const renderWarnings = () => {
+    const exportCheck = () => {
       const check = checkMapping(release, state.mapping, state.hit);
       const noneIncluded = !state.mapping.some((m) => m.included);
-      open.disabled = panel.stale || check.errors.length > 0 || noneIncluded;
+      const available = state.chosen && !panel.stale && check.errors.length === 0 && !noneIncluded;
+      return { check, noneIncluded, available };
+    };
+    const renderWarnings = () => {
+      const { check, noneIncluded, available } = exportCheck();
+      open.hidden = !state.chosen;
+      open.disabled = !available;
       warnings.textContent = "";
       const lines = [];
       if (release.unshownDiscs.length > 0) {
@@ -823,9 +829,9 @@ via MINC ISRC to MusicBrainz v${version}`;
       mappingBox.appendChild(table);
       mappingBox.hidden = false;
       renderWarnings();
-      open.hidden = false;
     };
     const choose = (hit, note = "") => {
+      state.chosen = true;
       state.hit = hit;
       state.mapping = defaultMapping(release, analysis, hit);
       picker.hidden = true;
@@ -877,7 +883,9 @@ via MINC ISRC to MusicBrainz v${version}`;
       const controller = new AbortController();
       searching = controller;
       setBusy(true);
+      state.chosen = false;
       open.hidden = true;
+      open.disabled = true;
       selected.hidden = true;
       mappingBox.hidden = true;
       warnings.textContent = "";
@@ -956,6 +964,13 @@ via MINC ISRC to MusicBrainz v${version}`;
     });
     open.addEventListener("click", () => {
       if (!isLive()) return;
+      const { noneIncluded, available } = exportCheck();
+      if (!available) {
+        if (state.chosen && !panel.stale) {
+          setStatus(noneIncluded ? "No ISRCs to export; include at least one disc" : "Export is blocked; see the warnings");
+        }
+        return;
+      }
       try {
         const entries = collectEntries(release, state.mapping);
         if (entries.length === 0) {

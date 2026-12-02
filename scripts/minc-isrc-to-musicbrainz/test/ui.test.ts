@@ -824,6 +824,36 @@ describe("the release box", () => {
     expect(body.querySelector<HTMLElement>(".minc-isrc-mb-open")!.hidden).toBe(true);
   });
 
+  it("does not export the earlier release while a lookup runs or after it fails, even from the hidden button", async () => {
+    const body = loadFixture("single-cd");
+    const { d, opened } = deps({ search: async () => [hit("barcode-single-cd")] });
+    enhanceModalBody(body, d);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+    const open = body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!;
+    expect(open.disabled).toBe(false);
+    ref(body).value = MBID;
+    useButton(body).click();
+    expect(open.disabled).toBe(true);
+    open.click();
+    await tick();
+    expect(statusText(body)).toContain("MusicBrainz lookup failed");
+    expect(open.hidden).toBe(true);
+    expect(open.disabled).toBe(true);
+    open.click();
+    expect(opened).toHaveLength(0);
+
+    // A search that finds nothing leaves no release to export either.
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-nombid")!.click();
+    expect(open.disabled).toBe(false);
+    d.search = async () => [];
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+    expect(statusText(body)).toBe("No MusicBrainz release found");
+    open.click();
+    expect(opened).toHaveLength(0);
+  });
+
   it("says when export goes without a release", async () => {
     const body = loadFixture("single-cd");
     const { d } = deps();

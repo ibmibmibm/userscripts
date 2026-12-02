@@ -22,6 +22,8 @@ function mediaSummary(hit: MbReleaseHit): string {
 
 /** What the user chose in a panel: the release and the mapping that warnings and export read. */
 interface State {
+  /** True once the user chose a release or the no-MBID path, until the next MusicBrainz request starts. */
+  chosen: boolean;
   hit: MbReleaseHit | null;
   mapping: DiscMapping[];
 }
@@ -93,7 +95,7 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
   existing?.remove();
   const doc = body.ownerDocument;
   const analysis = analyze(release);
-  const state: State = { hit: null, mapping: [] };
+  const state: State = { chosen: false, hit: null, mapping: [] };
 
   const ui = el(doc, "div", PANEL_CLASS);
   ui.style.cssText = "clear:both;padding-top:8px";
@@ -191,11 +193,23 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
     renderWarnings();
   };
 
-  const renderWarnings = () => {
-    // One check gives both the warnings and the errors that block export.
+  /**
+   * Checks the mapping once and says whether export may run. The export button and its handler both use
+   * this one rule: a release (or the no-MBID path) is chosen and no request has replaced it, the panel is
+   * not stale, no error blocks the mapping, and at least one disc is included.
+   */
+  const exportCheck = () => {
     const check = checkMapping(release, state.mapping, state.hit);
     const noneIncluded = !state.mapping.some((m) => m.included);
-    open.disabled = panel.stale || check.errors.length > 0 || noneIncluded;
+    const available = state.chosen && !panel.stale && check.errors.length === 0 && !noneIncluded;
+    return { check, noneIncluded, available };
+  };
+
+  const renderWarnings = () => {
+    // One check gives the warnings, the errors that block export, and whether export may run.
+    const { check, noneIncluded, available } = exportCheck();
+    open.hidden = !state.chosen;
+    open.disabled = !available;
     warnings.textContent = "";
     const lines: string[] = [];
     if (release.unshownDiscs.length > 0) {
@@ -277,11 +291,11 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
     mappingBox.appendChild(table);
     mappingBox.hidden = false;
     renderWarnings();
-    open.hidden = false;
   };
 
   /** Picks a release with usable media, or none for the no-MBID path. `note` is added to the status. */
   const choose = (hit: MbReleaseHit | null, note = "") => {
+    state.chosen = true;
     state.hit = hit;
     state.mapping = defaultMapping(release, analysis, hit);
     picker.hidden = true;
@@ -344,8 +358,11 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
     const controller = new AbortController();
     searching = controller;
     setBusy(true);
-    // Export is not offered while a request runs, so no release is shown as its target.
+    // Export is not offered while a request runs, or after it, until the user chooses again; so no release
+    // is shown as its target.
+    state.chosen = false;
     open.hidden = true;
+    open.disabled = true;
     selected.hidden = true;
     mappingBox.hidden = true;
     warnings.textContent = "";
@@ -437,6 +454,14 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
 
   open.addEventListener("click", () => {
     if (!isLive()) return;
+    // The button is hidden or disabled when this rule blocks export; a click that still comes sends nothing.
+    const { noneIncluded, available } = exportCheck();
+    if (!available) {
+      if (state.chosen && !panel.stale) {
+        setStatus(noneIncluded ? "No ISRCs to export; include at least one disc" : "Export is blocked; see the warnings");
+      }
+      return;
+    }
     try {
       const entries = collectEntries(release, state.mapping);
       if (entries.length === 0) {
