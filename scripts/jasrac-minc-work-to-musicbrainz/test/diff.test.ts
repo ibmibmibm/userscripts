@@ -217,3 +217,26 @@ describe("diffWork by MBID", () => {
     expect(diffWork(i, seeds, "song", lemon()).rels.map((r) => r.target)).toEqual(["米津玄師"]);
   });
 });
+
+describe("diffWork with several entities under one name", () => {
+  it("lists the seed as ambiguous and adds nothing for it", () => {
+    const i = info({ nextoneCode: null, credits: [{ source: "JASRAC", name: "米津　玄師", role: "作曲", trust: null, society: null, note: null }] });
+    const mb = lemon();
+    const composer = mb.relations.find((r) => r.linkTypeId === LINK.composer)!;
+    mb.relations.push({ ...composer, mbid: "00000000-0000-0000-0000-000000000002" });
+    const d = diffWork(i, mapCredits(i.credits).rels, "song", mb);
+    expect(d.rels).toEqual([]);
+    expect(d.ambiguous.map((a) => a.seed.target)).toEqual(["米津玄師"]);
+    expect(d.ambiguous[0].existing.length).toBe(2);
+    expect(isEmpty(d)).toBe(true);
+  });
+
+  it("does not list a seed with a chosen MBID as ambiguous", () => {
+    const i = info({ nextoneCode: null, credits: [{ source: "JASRAC", name: "米津　玄師", role: "作曲", trust: null, society: null, note: null }] });
+    const mb = lemon();
+    const composer = mb.relations.find((r) => r.linkTypeId === LINK.composer)!;
+    mb.relations.push({ ...composer, mbid: "00000000-0000-0000-0000-000000000002" });
+    const seeds = mapCredits(i.credits).rels.map((r) => ({ ...r, mbid: composer.mbid }));
+    expect(diffWork(i, seeds, "song", mb).ambiguous).toEqual([]);
+  });
+});

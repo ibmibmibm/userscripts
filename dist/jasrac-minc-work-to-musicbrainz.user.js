@@ -826,18 +826,23 @@ ${name.toLowerCase()}`;
   function compareRels(mb, seeds) {
     const rels = [];
     const mismatches = [];
+    const ambiguous = [];
     const index = indexRels(mb);
     for (const seed of seeds) {
       const same = seed.mbid ? mb.relations.filter((r) => r.linkTypeId === seed.linkType && r.mbid === seed.mbid).map((rel) => ({ rel, attributes: relAttributes(rel) })) : index.get(relKey(seed.linkType, seed.target)) ?? [];
+      if (!seed.mbid && new Set(same.map((r) => r.rel.mbid).filter((m) => m !== "")).size > 1) {
+        ambiguous.push({ seed, existing: same.map((r) => r.rel) });
+        continue;
+      }
       const want = attributeKeys(seed.attributes).join(" ");
       if (same.some((r) => r.attributes === want)) continue;
       if (same.length > 0) mismatches.push({ seed, existing: same.map((r) => r.rel) });
       else rels.push(seed);
     }
-    return { rels, mismatches };
+    return { rels, mismatches, ambiguous };
   }
   function diffWork(info, seeds, kind, mb) {
-    const { rels, mismatches } = compareRels(mb, seeds);
+    const { rels, mismatches, ambiguous } = compareRels(mb, seeds);
     return {
       iswc: info.iswc !== null && !mb.iswcs.includes(info.iswc) ? info.iswc : null,
       jasracCode: info.jasracCode !== null && !hasAttribute(mb, "JASRAC ID", info.jasracCode) ? info.jasracCode : null,
@@ -845,6 +850,7 @@ ${name.toLowerCase()}`;
       typeId: kind === "song" && mb.type === null ? WORK_TYPE_SONG : null,
       rels,
       mismatches,
+      ambiguous,
       iswcIndex: mb.iswcs.length,
       attributeIndex: mb.attributes.length
     };
@@ -864,19 +870,25 @@ ${name.toLowerCase()}`;
   function isExact(hit, target) {
     return sameName([hit.name, hit.sortName, ...hit.aliases], target);
   }
-  function workTarget(work, type, target) {
-    const found = /* @__PURE__ */ new Map();
+  function workTarget(work, type, linkType, target) {
+    const sameType = /* @__PURE__ */ new Map();
+    const anyType = /* @__PURE__ */ new Map();
     for (const r of work.relations) {
       if (r.targetType !== type || r.mbid === "") continue;
-      if (sameName([r.name, r.sortName, r.credit], target)) found.set(r.mbid, r.name);
+      if (!sameName([r.name, r.sortName, r.credit], target)) continue;
+      anyType.set(r.mbid, r.name);
+      if (r.linkTypeId === linkType) sameType.set(r.mbid, r.name);
     }
+    const found = sameType.size > 0 ? sameType : anyType;
+    if (sameType.size > 1) return "conflict";
     if (found.size !== 1) return null;
     const [[mbid, name]] = [...found];
     return { mbid, name };
   }
   function chooseMatch(input) {
-    const { type, target, work, cached, hits, recent } = input;
-    const own = work ? workTarget(work, type, target) : null;
+    const { type, linkType, target, work, cached, hits, recent } = input;
+    const own = work ? workTarget(work, type, linkType, target) : null;
+    if (own === "conflict") return { mbid: null, name: target, source: "conflict" };
     if (own) return { ...own, source: "work" };
     if (cached) return { mbid: cached.mbid, name: cached.name, source: "cache" };
     const exact = (hits ?? []).filter((h) => isExact(h, target));
@@ -885,10 +897,13 @@ ${name.toLowerCase()}`;
     if (recentExact.length === 1) return { mbid: recentExact[0].mbid, name: recentExact[0].name, source: "recent" };
     return { mbid: null, name: target, source: "none" };
   }
+  function pickKey(seed) {
+    return `${seed.linkType}|${[...seed.attributes].sort().join(" ")}|${matchKey(seed.targetType, seed.target)}`;
+  }
   function applyPicks(seeds, picks) {
     const out = [];
     for (const s of seeds) {
-      const mbid = picks.get(matchKey(s.targetType, s.target))?.mbid ?? null;
+      const mbid = picks.get(pickKey(s))?.mbid ?? null;
       const attrs = [...s.attributes].sort().join(" ");
       const same = mbid ? out.find((o) => o.mbid === mbid && o.linkType === s.linkType && [...o.attributes].sort().join(" ") === attrs) : void 0;
       if (same) same.from = [...same.from, ...s.from];
@@ -947,7 +962,7 @@ ${name.toLowerCase()}`;
         link.previousSibling?.remove();
         link.remove();
       }
-      status.textContent = s.lookup === "loading" ? "looking up…" : s.lookup === "failed" ? "lookup failed " : "";
+      status.textContent = s.lookup === "loading" ? "looking up…" : s.lookup === "failed" ? "lookup failed " : s.pick.source === "conflict" ? "several on this work, choose one" : "";
       if (s.lookup === "failed") {
         const retry = el(doc, "button", `${MARKER}-pick-retry`, "Retry");
         retry.type = "button";
@@ -1095,39 +1110,43 @@ ${name.toLowerCase()}`;
     const currentPicks = () => {
       const picks = /* @__PURE__ */ new Map();
       for (const s of state.seeds) {
-        const key2 = matchKey(s.targetType, s.target);
+        const key2 = pickKey(s);
         if (picks.has(key2)) continue;
         const manual = manualPicks.get(key2);
         if (manual) {
           picks.set(key2, manual);
           continue;
         }
-        const lookup = entityLookups.get(key2);
+        const name = matchKey(s.targetType, s.target);
+        const lookup = entityLookups.get(name);
         const pick = chooseMatch({
           type: s.targetType,
+          linkType: s.linkType,
           target: s.target,
           work: state.work,
-          cached: deps.matches.get(key2),
+          cached: deps.matches.get(name),
           hits: Array.isArray(lookup) ? lookup : null,
           recent: deps.matches.recent(s.targetType)
         });
-        if (pick.source === "cache" && !touched.has(key2)) {
-          touched.add(key2);
-          deps.matches.touch(key2);
+        if (pick.source === "cache" && !touched.has(name)) {
+          touched.add(name);
+          deps.matches.touch(name);
         }
         picks.set(key2, pick);
       }
       return picks;
     };
-    const pickedSeeds = () => applyPicks(state.seeds, currentPicks());
+    const pickedSeeds = () => applyPicks(state.seeds, shownPicks);
     let shownPicks = /* @__PURE__ */ new Map();
+    const samePicks = (a, b) => a.size === b.size && [...a].every(([k, p]) => b.has(k) && b.get(k).mbid === p.mbid);
     const renderPicks = () => {
       const picks = currentPicks();
+      shownPicks = picks;
       for (const c of cells) {
         c.cell.render({
           type: c.type,
           target: c.target,
-          lookup: entityLookups.get(c.key) ?? "loading",
+          lookup: entityLookups.get(c.name) ?? "loading",
           pick: picks.get(c.key),
           recent: deps.matches.recent(c.type)
         });
@@ -1138,41 +1157,49 @@ ${name.toLowerCase()}`;
       if (JSON.stringify(state.diff) !== before) renderDiff();
       return picks;
     };
-    const startEntityLookup = (key2, type, target) => {
+    let lookupChain = Promise.resolve();
+    const startEntityLookup = (name, type, target) => {
       if (dispose?.aborted) return;
-      entityAborts.get(key2)?.abort();
+      entityAborts.get(name)?.abort();
       const ctl = new AbortController();
-      entityAborts.set(key2, ctl);
-      entityLookups.set(key2, "loading");
+      entityAborts.set(name, ctl);
+      entityLookups.set(name, "loading");
       renderPicks();
-      deps.searchEntities(type, target, ctl.signal).then(
-        (hits) => {
-          if (ctl.signal.aborted || !panel.isConnected) return;
-          entityLookups.set(key2, hits);
-          renderPicks();
-        },
-        () => {
-          if (ctl.signal.aborted || !panel.isConnected) return;
-          entityLookups.set(key2, "failed");
-          renderPicks();
-        }
-      );
+      lookupChain = lookupChain.then(() => {
+        if (ctl.signal.aborted) return;
+        return deps.searchEntities(type, target, ctl.signal).then(
+          (hits) => {
+            if (ctl.signal.aborted || !panel.isConnected) return;
+            entityLookups.set(name, hits);
+            renderPicks();
+          },
+          () => {
+            if (ctl.signal.aborted || !panel.isConnected) return;
+            entityLookups.set(name, "failed");
+            renderPicks();
+          }
+        );
+      });
     };
     const ensureEntityLookups = () => {
       for (const s of state.seeds) {
-        const key2 = matchKey(s.targetType, s.target);
-        if (!entityLookups.has(key2)) startEntityLookup(key2, s.targetType, s.target);
+        const name = matchKey(s.targetType, s.target);
+        if (!entityLookups.has(name)) startEntityLookup(name, s.targetType, s.target);
       }
     };
-    const choosePick = (key2, target, mbid, name) => {
-      manualPicks.set(key2, mbid ? { mbid, name, source: "manual" } : { mbid: null, name: target, source: "manual" });
-      deps.matches.put(key2, mbid, mbid ? name : target);
+    const choosePick = (key2, name, target, mbid, entityName) => {
+      manualPicks.set(key2, mbid ? { mbid, name: entityName, source: "manual" } : { mbid: null, name: target, source: "manual" });
+      deps.matches.put(name, mbid, mbid ? entityName : target);
       clearFallback();
       renderPicks();
     };
-    const rememberPicks = (picks) => {
-      for (const [key2, p] of picks) {
-        if (p.mbid && (p.source === "work" || p.source === "exact" || p.source === "recent")) deps.matches.put(key2, p.mbid, p.name);
+    const rememberPicks = (picks, exported) => {
+      const rel = (linkType, attributes, mbid) => `${linkType}|${[...attributes].sort().join(" ")}|${mbid}`;
+      const sent = new Set(exported.filter((e) => e.mbid).map((e) => rel(e.linkType, e.attributes, e.mbid)));
+      for (const s of state.seeds) {
+        const p = picks.get(pickKey(s));
+        if (!p?.mbid || p.source !== "exact" && p.source !== "recent") continue;
+        if (sent.has(rel(s.linkType, s.attributes, p.mbid))) deps.matches.put(matchKey(s.targetType, s.target), p.mbid, p.name);
       }
     };
     const renderInfo = () => {
@@ -1189,14 +1216,15 @@ ${name.toLowerCase()}`;
         tr.appendChild(el(doc, "td", "", r.label));
         tr.appendChild(el(doc, "td", "", r.target));
         tr.appendChild(el(doc, "td", "", r.from.map((c) => `${c.source} ${c.role} ${c.name}`).join(", ")));
-        const key2 = matchKey(r.targetType, r.target);
+        const key2 = pickKey(r);
+        const name = matchKey(r.targetType, r.target);
         const cell = createPickCell(
           doc,
-          (mbid, name) => choosePick(key2, r.target, mbid, name),
-          () => startEntityLookup(key2, r.targetType, r.target)
+          (mbid, entityName) => choosePick(key2, name, r.target, mbid, entityName),
+          () => startEntityLookup(name, r.targetType, r.target)
         );
         tr.appendChild(cell.element);
-        cells.push({ key: key2, type: r.targetType, target: r.target, cell });
+        cells.push({ key: key2, name, type: r.targetType, target: r.target, cell });
         tbody.appendChild(tr);
       }
       renderPicks();
@@ -1283,6 +1311,14 @@ ${name.toLowerCase()}`;
           const has = [...new Set(m.existing.map((r) => relLabel(r.linkTypeId, [...r.attributes, ...r.attributeIds])))].join(", ");
           ul.appendChild(el(doc, "li", "", `${m.seed.label}: ${m.seed.target} (MusicBrainz has ${has})`));
         }
+        box.appendChild(ul);
+        diffBox.appendChild(box);
+      }
+      if (d.ambiguous.length > 0) {
+        const box = el(doc, "div", `${MARKER2}-ambiguous`);
+        box.appendChild(el(doc, "div", "", "Not added, the work has several MusicBrainz entities with this name (choose one in the MusicBrainz column):"));
+        const ul = el(doc, "ul");
+        for (const m of d.ambiguous) ul.appendChild(el(doc, "li", "", `${m.seed.label}: ${m.seed.target} (${m.existing.map((r) => r.name).join(", ")})`));
         box.appendChild(ul);
         diffBox.appendChild(box);
       }
@@ -1436,7 +1472,7 @@ ${name.toLowerCase()}`;
     };
     searchIswc.addEventListener("click", () => startSearch("iswc"));
     search2.addEventListener("click", () => startSearch("title"));
-    const openUrl = (build) => {
+    const openUrl = (build, picks, exported) => {
       notice.textContent = "";
       fallbackLink = null;
       const fit = fitUrl(build, info, deps.version);
@@ -1446,30 +1482,37 @@ ${name.toLowerCase()}`;
       }
       const { url, dropped } = fit;
       if (dropped.length > 0) notice.textContent = `Edit note shortened: ${dropped.join(", ")}`;
-      rememberPicks(shownPicks);
       const win = deps.open(url);
-      if (win === null) {
+      if (win !== null) rememberPicks(picks, exported);
+      else {
         const a = el(doc, "a", `${MARKER2}-link`, "Popup blocked, open this link");
         a.href = url;
         a.target = "_blank";
         a.rel = "noopener";
+        a.addEventListener("click", () => rememberPicks(picks, exported), { once: true });
         notice.appendChild(a);
         fallbackLink = a;
       }
     };
+    const picksUnchanged = () => {
+      if (samePicks(currentPicks(), shownPicks)) return true;
+      renderPicks();
+      clearFallback();
+      notice.textContent = "A MusicBrainz choice changed in another tab. Check the MusicBrainz column and click again.";
+      return false;
+    };
     create.addEventListener("click", () => {
-      if (state.pageChanged) return;
-      shownPicks = renderPicks();
-      const seeds = applyPicks(state.seeds, shownPicks);
-      openUrl((note) => buildCreateUrl(info, seeds, state.kind, note));
+      if (state.pageChanged || !picksUnchanged()) return;
+      const picks = shownPicks;
+      const seeds = applyPicks(state.seeds, picks);
+      openUrl((note) => buildCreateUrl(info, seeds, state.kind, note), picks, seeds);
     });
     update.addEventListener("click", () => {
-      if (state.pageChanged || !state.target || !state.diff) return;
-      shownPicks = renderPicks();
-      if (isEmpty(state.diff)) return;
+      if (state.pageChanged || !state.target || !state.diff || !picksUnchanged()) return;
+      const picks = shownPicks;
       const mbid = state.target;
       const diff = state.diff;
-      openUrl((note) => buildEditUrl(mbid, diff, note));
+      openUrl((note) => buildEditUrl(mbid, diff, note), picks, diff.rels);
     });
     if (info.site === "jwid") {
       const base = doc.querySelector(".baseinfo");

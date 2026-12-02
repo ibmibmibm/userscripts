@@ -95,7 +95,14 @@ export function createPickCell(
       link.previousSibling?.remove();
       link.remove();
     }
-    status.textContent = s.lookup === "loading" ? "looking up…" : s.lookup === "failed" ? "lookup failed " : "";
+    status.textContent =
+      s.lookup === "loading"
+        ? "looking up…"
+        : s.lookup === "failed"
+          ? "lookup failed "
+          : s.pick.source === "conflict"
+            ? "several on this work, choose one"
+            : "";
     if (s.lookup === "failed") {
       const retry = el(doc, "button", `${MARKER}-pick-retry`, "Retry");
       retry.type = "button";

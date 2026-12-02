@@ -15,6 +15,8 @@ export interface WorkDiff {
   typeId: number | null;
   rels: SeedRel[];
   mismatches: RelMismatch[];
+  /** Seeds by name whose name the work links to several entities: shown, never added, until one is chosen. */
+  ambiguous: RelMismatch[];
   iswcIndex: number;
   attributeIndex: number;
 }
@@ -56,9 +58,10 @@ function indexRels(mb: MbWork): Map<string, IndexedRel[]> {
 }
 
 /** Splits seeds into those missing from the work and those present only with other attributes. */
-function compareRels(mb: MbWork, seeds: SeedRel[]): { rels: SeedRel[]; mismatches: RelMismatch[] } {
+function compareRels(mb: MbWork, seeds: SeedRel[]): { rels: SeedRel[]; mismatches: RelMismatch[]; ambiguous: RelMismatch[] } {
   const rels: SeedRel[] = [];
   const mismatches: RelMismatch[] = [];
+  const ambiguous: RelMismatch[] = [];
   const index = indexRels(mb);
   for (const seed of seeds) {
     const same = seed.mbid
@@ -66,16 +69,20 @@ function compareRels(mb: MbWork, seeds: SeedRel[]): { rels: SeedRel[]; mismatche
           .filter((r) => r.linkTypeId === seed.linkType && r.mbid === seed.mbid)
           .map((rel) => ({ rel, attributes: relAttributes(rel) }))
       : (index.get(relKey(seed.linkType, seed.target)) ?? []);
+    if (!seed.mbid && new Set(same.map((r) => r.rel.mbid).filter((m) => m !== "")).size > 1) {
+      ambiguous.push({ seed, existing: same.map((r) => r.rel) });
+      continue;
+    }
     const want = attributeKeys(seed.attributes).join(" ");
     if (same.some((r) => r.attributes === want)) continue;
     if (same.length > 0) mismatches.push({ seed, existing: same.map((r) => r.rel) });
     else rels.push(seed);
   }
-  return { rels, mismatches };
+  return { rels, mismatches, ambiguous };
 }
 
 export function diffWork(info: WorkInfo, seeds: SeedRel[], kind: WorkKind, mb: MbWork): WorkDiff {
-  const { rels, mismatches } = compareRels(mb, seeds);
+  const { rels, mismatches, ambiguous } = compareRels(mb, seeds);
   return {
     iswc: info.iswc !== null && !mb.iswcs.includes(info.iswc) ? info.iswc : null,
     jasracCode: info.jasracCode !== null && !hasAttribute(mb, "JASRAC ID", info.jasracCode) ? info.jasracCode : null,
@@ -83,6 +90,7 @@ export function diffWork(info: WorkInfo, seeds: SeedRel[], kind: WorkKind, mb: M
     typeId: kind === "song" && mb.type === null ? WORK_TYPE_SONG : null,
     rels,
     mismatches,
+    ambiguous,
     iswcIndex: mb.iswcs.length,
     attributeIndex: mb.attributes.length,
   };

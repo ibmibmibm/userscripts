@@ -1,7 +1,7 @@
 import { el, statusRegion } from "../../../lib/dom";
 import { diffWork, isEmpty, type WorkDiff } from "./diff";
 import { mapCredits, relLabel, workKind, type SeedRel, type SkippedCredit, type TargetType, type WorkKind } from "./mapping";
-import { applyPicks, chooseMatch, type Pick } from "./match";
+import { applyPicks, chooseMatch, pickKey, type Pick } from "./match";
 import { MbNotFound, parseWorkRef } from "./musicbrainz";
 import { displayTitle } from "./normalize";
 import { createPickCell, type LookupState, type PickCell } from "./pick-cell";
@@ -108,55 +108,63 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
   relsTable.append(thead, tbody);
   const skippedLine = el(doc, "div", `${MARKER}-skipped`);
 
-  // The entity search of each credit name, by matchKey. A name is searched once per panel, and the
-  // user's choice for it stays while the page updates the credits.
+  // The entity search of each credit name, by matchKey: a name is searched once per panel. A choice
+  // belongs to one relationship, by pickKey, so two roles with the same name can name two entities. The
+  // user's choices stay while the page updates the credits.
   const entityLookups = new Map<string, LookupState>();
   const entityAborts = new Map<string, AbortController>();
   const manualPicks = new Map<string, Pick>();
   const touched = new Set<string>();
-  let cells: { key: string; type: TargetType; target: string; cell: PickCell }[] = [];
+  let cells: { key: string; name: string; type: TargetType; target: string; cell: PickCell }[] = [];
 
-  /** The pick of each credit name: the user's choice, else chooseMatch. A cache hit is marked as used once. */
+  /** The pick of each relationship: the user's choice, else chooseMatch. A cache hit is marked as used once. */
   const currentPicks = (): Map<string, Pick> => {
     const picks = new Map<string, Pick>();
     for (const s of state.seeds) {
-      const key = matchKey(s.targetType, s.target);
+      const key = pickKey(s);
       if (picks.has(key)) continue;
       const manual = manualPicks.get(key);
       if (manual) {
         picks.set(key, manual);
         continue;
       }
-      const lookup = entityLookups.get(key);
+      const name = matchKey(s.targetType, s.target);
+      const lookup = entityLookups.get(name);
       const pick = chooseMatch({
         type: s.targetType,
+        linkType: s.linkType,
         target: s.target,
         work: state.work,
-        cached: deps.matches.get(key),
+        cached: deps.matches.get(name),
         hits: Array.isArray(lookup) ? lookup : null,
         recent: deps.matches.recent(s.targetType),
       });
-      if (pick.source === "cache" && !touched.has(key)) {
-        touched.add(key);
-        deps.matches.touch(key);
+      if (pick.source === "cache" && !touched.has(name)) {
+        touched.add(name);
+        deps.matches.touch(name);
       }
       picks.set(key, pick);
     }
     return picks;
   };
 
-  const pickedSeeds = () => applyPicks(state.seeds, currentPicks());
-  // The picks that the cells show; a click uses these, after it shows any change made in another tab.
+  const pickedSeeds = () => applyPicks(state.seeds, shownPicks);
+  // The picks that the cells show. A click seeds these; when the cache changed them in another tab, the
+  // click shows the new picks and opens nothing.
   let shownPicks = new Map<string, Pick>();
+
+  const samePicks = (a: Map<string, Pick>, b: Map<string, Pick>) =>
+    a.size === b.size && [...a].every(([k, p]) => b.has(k) && b.get(k)!.mbid === p.mbid);
 
   /** Shows the picks in every cell and works out the diff again when a work is loaded. */
   const renderPicks = (): Map<string, Pick> => {
     const picks = currentPicks();
+    shownPicks = picks;
     for (const c of cells) {
       c.cell.render({
         type: c.type,
         target: c.target,
-        lookup: entityLookups.get(c.key) ?? "loading",
+        lookup: entityLookups.get(c.name) ?? "loading",
         pick: picks.get(c.key)!,
         recent: deps.matches.recent(c.type),
       });
@@ -168,49 +176,63 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
     return picks;
   };
 
+  // Credit searches run one after the other, so a search that the user starts waits behind one of them
+  // at most in the shared request queue.
+  let lookupChain: Promise<void> = Promise.resolve();
+
   /** Searches a credit name. A result for a retired or removed panel is dropped. */
-  const startEntityLookup = (key: string, type: TargetType, target: string) => {
+  const startEntityLookup = (name: string, type: TargetType, target: string) => {
     if (dispose?.aborted) return;
-    entityAborts.get(key)?.abort();
+    entityAborts.get(name)?.abort();
     const ctl = new AbortController();
-    entityAborts.set(key, ctl);
-    entityLookups.set(key, "loading");
+    entityAborts.set(name, ctl);
+    entityLookups.set(name, "loading");
     renderPicks();
-    deps.searchEntities(type, target, ctl.signal).then(
-      (hits) => {
-        if (ctl.signal.aborted || !panel.isConnected) return;
-        entityLookups.set(key, hits);
-        renderPicks();
-      },
-      () => {
-        // An aborted search was abandoned on purpose, so it shows no error.
-        if (ctl.signal.aborted || !panel.isConnected) return;
-        entityLookups.set(key, "failed");
-        renderPicks();
-      },
-    );
+    lookupChain = lookupChain.then(() => {
+      if (ctl.signal.aborted) return;
+      return deps.searchEntities(type, target, ctl.signal).then(
+        (hits) => {
+          if (ctl.signal.aborted || !panel.isConnected) return;
+          entityLookups.set(name, hits);
+          renderPicks();
+        },
+        () => {
+          // An aborted search was abandoned on purpose, so it shows no error.
+          if (ctl.signal.aborted || !panel.isConnected) return;
+          entityLookups.set(name, "failed");
+          renderPicks();
+        },
+      );
+    });
   };
 
   /** Starts the search of each credit name that has none yet. */
   const ensureEntityLookups = () => {
     for (const s of state.seeds) {
-      const key = matchKey(s.targetType, s.target);
-      if (!entityLookups.has(key)) startEntityLookup(key, s.targetType, s.target);
+      const name = matchKey(s.targetType, s.target);
+      if (!entityLookups.has(name)) startEntityLookup(name, s.targetType, s.target);
     }
   };
 
-  /** The user's choice for a credit name; it goes to the cache at once. */
-  const choosePick = (key: string, target: string, mbid: string | null, name: string) => {
-    manualPicks.set(key, mbid ? { mbid, name, source: "manual" } : { mbid: null, name: target, source: "manual" });
-    deps.matches.put(key, mbid, mbid ? name : target);
+  /** The user's choice for one relationship. It goes to the cache at once, as a suggestion for the name. */
+  const choosePick = (key: string, name: string, target: string, mbid: string | null, entityName: string) => {
+    manualPicks.set(key, mbid ? { mbid, name: entityName, source: "manual" } : { mbid: null, name: target, source: "manual" });
+    deps.matches.put(name, mbid, mbid ? entityName : target);
     clearFallback();
     renderPicks();
   };
 
-  /** Opening a URL confirms the automatic picks that it seeds, so they go to the cache. */
-  const rememberPicks = (picks: Map<string, Pick>) => {
-    for (const [key, p] of picks) {
-      if (p.mbid && (p.source === "work" || p.source === "exact" || p.source === "recent")) deps.matches.put(key, p.mbid, p.name);
+  /**
+   * Opening a URL confirms the matches from the search that it seeds, so they go to the cache. A match
+   * from the selected work stays with that work, and a relationship that the URL leaves out saves nothing.
+   */
+  const rememberPicks = (picks: Map<string, Pick>, exported: SeedRel[]) => {
+    const rel = (linkType: string, attributes: string[], mbid: string) => `${linkType}|${[...attributes].sort().join(" ")}|${mbid}`;
+    const sent = new Set(exported.filter((e) => e.mbid).map((e) => rel(e.linkType, e.attributes, e.mbid!)));
+    for (const s of state.seeds) {
+      const p = picks.get(pickKey(s));
+      if (!p?.mbid || (p.source !== "exact" && p.source !== "recent")) continue;
+      if (sent.has(rel(s.linkType, s.attributes, p.mbid))) deps.matches.put(matchKey(s.targetType, s.target), p.mbid, p.name);
     }
   };
 
@@ -231,14 +253,15 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
       tr.appendChild(el(doc, "td", "", r.label));
       tr.appendChild(el(doc, "td", "", r.target));
       tr.appendChild(el(doc, "td", "", r.from.map((c) => `${c.source} ${c.role} ${c.name}`).join(", ")));
-      const key = matchKey(r.targetType, r.target);
+      const key = pickKey(r);
+      const name = matchKey(r.targetType, r.target);
       const cell = createPickCell(
         doc,
-        (mbid, name) => choosePick(key, r.target, mbid, name),
-        () => startEntityLookup(key, r.targetType, r.target),
+        (mbid, entityName) => choosePick(key, name, r.target, mbid, entityName),
+        () => startEntityLookup(name, r.targetType, r.target),
       );
       tr.appendChild(cell.element);
-      cells.push({ key, type: r.targetType, target: r.target, cell });
+      cells.push({ key, name, type: r.targetType, target: r.target, cell });
       tbody.appendChild(tr);
     }
     renderPicks();
@@ -340,6 +363,15 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
         const has = [...new Set(m.existing.map((r) => relLabel(r.linkTypeId, [...r.attributes, ...r.attributeIds])))].join(", ");
         ul.appendChild(el(doc, "li", "", `${m.seed.label}: ${m.seed.target} (MusicBrainz has ${has})`));
       }
+      box.appendChild(ul);
+      diffBox.appendChild(box);
+    }
+    if (d.ambiguous.length > 0) {
+      // The work links several entities under this name: nothing is added until one is chosen in its row.
+      const box = el(doc, "div", `${MARKER}-ambiguous`);
+      box.appendChild(el(doc, "div", "", "Not added, the work has several MusicBrainz entities with this name (choose one in the MusicBrainz column):"));
+      const ul = el(doc, "ul");
+      for (const m of d.ambiguous) ul.appendChild(el(doc, "li", "", `${m.seed.label}: ${m.seed.target} (${m.existing.map((r) => r.name).join(", ")})`));
       box.appendChild(ul);
       diffBox.appendChild(box);
     }
@@ -516,7 +548,8 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
   searchIswc.addEventListener("click", () => startSearch("iswc"));
   search.addEventListener("click", () => startSearch("title"));
 
-  const openUrl = (build: (note: string) => string) => {
+  /** Opens the URL; once it opened, or its fallback link is clicked, the picks that it seeds are kept. */
+  const openUrl = (build: (note: string) => string, picks: Map<string, Pick>, exported: SeedRel[]) => {
     notice.textContent = "";
     fallbackLink = null;
     const fit = fitUrl(build, info, deps.version);
@@ -528,31 +561,43 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
     }
     const { url, dropped } = fit;
     if (dropped.length > 0) notice.textContent = `Edit note shortened: ${dropped.join(", ")}`;
-    rememberPicks(shownPicks);
     const win = deps.open(url);
-    if (win === null) {
+    if (win !== null) rememberPicks(picks, exported);
+    else {
       const a = el(doc, "a", `${MARKER}-link`, "Popup blocked, open this link");
       a.href = url;
       a.target = "_blank";
       a.rel = "noopener";
+      a.addEventListener("click", () => rememberPicks(picks, exported), { once: true });
       notice.appendChild(a);
       fallbackLink = a;
     }
   };
 
+  /**
+   * True when the picks still are the ones on screen. Otherwise (the cache changed in another tab) the
+   * new picks are shown and the click opens nothing, so the user sees them before sending them.
+   */
+  const picksUnchanged = (): boolean => {
+    if (samePicks(currentPicks(), shownPicks)) return true;
+    renderPicks();
+    clearFallback();
+    notice.textContent = "A MusicBrainz choice changed in another tab. Check the MusicBrainz column and click again.";
+    return false;
+  };
+
   create.addEventListener("click", () => {
-    if (state.pageChanged) return;
-    shownPicks = renderPicks();
-    const seeds = applyPicks(state.seeds, shownPicks);
-    openUrl((note) => buildCreateUrl(info, seeds, state.kind, note));
+    if (state.pageChanged || !picksUnchanged()) return;
+    const picks = shownPicks;
+    const seeds = applyPicks(state.seeds, picks);
+    openUrl((note) => buildCreateUrl(info, seeds, state.kind, note), picks, seeds);
   });
   update.addEventListener("click", () => {
-    if (state.pageChanged || !state.target || !state.diff) return;
-    shownPicks = renderPicks();
-    if (isEmpty(state.diff)) return;
+    if (state.pageChanged || !state.target || !state.diff || !picksUnchanged()) return;
+    const picks = shownPicks;
     const mbid = state.target;
     const diff = state.diff;
-    openUrl((note) => buildEditUrl(mbid, diff, note));
+    openUrl((note) => buildEditUrl(mbid, diff, note), picks, diff.rels);
   });
 
   if (info.site === "jwid") {

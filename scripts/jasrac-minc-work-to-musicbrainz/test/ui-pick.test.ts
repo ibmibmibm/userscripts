@@ -3,6 +3,7 @@ import { parseJwid } from "../src/parser";
 import { createMatchStore } from "../src/store";
 import type { Credit, EntityHit, MbWork, WorkHit } from "../src/types";
 import { enhancePage, MARKER, type UiDeps } from "../src/ui";
+import { LINK } from "../src/mapping";
 import { jwidDocument, mbJson, memoryStore } from "./helpers";
 
 const A = "72b58017-692f-46ed-96de-13c9f7f5b766";
@@ -189,7 +190,7 @@ describe("MusicBrainz column", () => {
 });
 
 describe("MusicBrainz column at click time", () => {
-  it("seeds the pick that the select shows when the cache changed in another tab", async () => {
+  it("opens nothing and shows the new pick when the cache changed in another tab", async () => {
     const store = memoryStore();
     const matches = createMatchStore(store, () => 1);
     matches.put("artist:ROCKY CHACK", A, "ROCKY CHACK");
@@ -198,6 +199,105 @@ describe("MusicBrainz column at click time", () => {
     expect(selects(el)[0].value).toBe(A);
     createMatchStore(store, () => 2).put("artist:ROCKY CHACK", B, "Other");
     q<HTMLButtonElement>(el, "create").click();
-    expect(targets(opened[0])).toEqual([selects(el)[0].value]);
+    expect(opened).toEqual([]);
+    expect(selects(el)[0].value).toBe(B);
+    expect(q(el, "notice").textContent).toContain("changed in another tab");
+    q<HTMLButtonElement>(el, "create").click();
+    expect(targets(opened[0])).toEqual([B]);
+  });
+});
+
+describe("MusicBrainz column per relationship", () => {
+  const C = "f59fdc7d-f8c9-4688-9af6-938afe957460";
+  const twoPeople = (): MbWork => {
+    const w = lemonWork();
+    const base = w.relations.find((r) => r.linkTypeId === LINK.composer)!;
+    w.relations = w.relations.filter((r) => r.targetType === "label");
+    w.relations.push({ ...base, linkTypeId: LINK.composer, mbid: A, name: "同名", sortName: "同名" });
+    w.relations.push({ ...base, linkTypeId: LINK.lyricist, mbid: B, name: "同名", sortName: "同名" });
+    return w;
+  };
+
+  it("keeps the lyricist when the composer of the same name changes", async () => {
+    const { doc, el } = setup([credit("同名", "作詞"), credit("同名", "作曲")], {
+      searchByIswc: async () => [lemonHit()],
+      lookupWork: async () => twoPeople(),
+      searchEntities: async () => [hit(A, "同名"), hit(B, "同名"), hit(C, "同名")],
+    });
+    await settle();
+    q<HTMLButtonElement>(el, "search-iswc").click();
+    await settle();
+    expect(selects(el).map((s) => s.value)).toEqual([B, A]);
+    choose(doc, selects(el)[1], C);
+    expect(selects(el).map((s) => s.value)).toEqual([B, C]);
+    const willAdd = q(el, "diff").textContent!;
+    expect(willAdd).toContain("composer: 同名");
+    expect(willAdd).not.toContain("lyricist: 同名");
+  });
+
+  it("keeps a cached choice that an Update does not send", async () => {
+    const matches = createMatchStore(memoryStore(), () => 1);
+    matches.put("artist:同名", C, "cached");
+    const { el, opened } = setup([credit("同名", "作曲"), credit("別名", "作詞")], {
+      matches,
+      searchByIswc: async () => [lemonHit()],
+      lookupWork: async () => {
+        const w = twoPeople();
+        w.relations = w.relations.filter((r) => r.mbid !== B);
+        return w;
+      },
+      searchEntities: async (_t, name) => (name === "別名" ? [hit(C, "別名")] : []),
+    });
+    await settle();
+    q<HTMLButtonElement>(el, "search-iswc").click();
+    await settle();
+    q<HTMLButtonElement>(el, "update").click();
+    expect(opened.length).toBe(1);
+    expect(matches.get("artist:同名")?.mbid).toBe(C);
+    expect(matches.get("artist:別名")?.mbid).toBe(C);
+  });
+
+  it("saves search matches only after the blocked popup's link is used", async () => {
+    const matches = createMatchStore(memoryStore(), () => 1);
+    const { el } = setup([credit("ROCKY CHACK", "作曲")], { matches, open: () => null, searchEntities: async () => [hit(A, "ROCKY CHACK")] });
+    await settle();
+    q<HTMLButtonElement>(el, "create").click();
+    expect(matches.get("artist:ROCKY CHACK")).toBeNull();
+    q(el, "notice").querySelector("a")!.dispatchEvent(new (el.ownerDocument.defaultView as Window & typeof globalThis).Event("click"));
+    expect(matches.get("artist:ROCKY CHACK")?.mbid).toBe(A);
+  });
+
+  it("shows a name that the work links to several entities and adds nothing for it", async () => {
+    const w = twoPeople();
+    w.relations = w.relations.map((r) => (r.mbid === B ? { ...r, linkTypeId: LINK.composer } : r));
+    const { el } = setup([credit("同名", "作曲")], {
+      searchByIswc: async () => [lemonHit()],
+      lookupWork: async () => w,
+      searchEntities: async () => [hit(A, "同名"), hit(B, "同名")],
+    });
+    await settle();
+    q<HTMLButtonElement>(el, "search-iswc").click();
+    await settle();
+    expect(selects(el)[0].value).toBe("");
+    expect(q(el, "pick-status").textContent).toContain("several");
+    expect(q(el, "ambiguous").textContent).toContain("composer: 同名");
+    expect(q(el, "diff").querySelector("ul")?.textContent ?? "").not.toContain("同名");
+  });
+
+  it("runs the credit searches one after the other", async () => {
+    const started: string[] = [];
+    const finish: (() => void)[] = [];
+    setup([credit("一", "作詞"), credit("二", "作曲")], {
+      searchEntities: (_t, name) =>
+        new Promise<EntityHit[]>((resolve) => {
+          started.push(name);
+          finish.push(() => resolve([]));
+        }),
+    });
+    await settle();
+    expect(started).toEqual(["一"]);
+    finish[0]();
+    await settle();
+    expect(started).toEqual(["一", "二"]);
   });
 });

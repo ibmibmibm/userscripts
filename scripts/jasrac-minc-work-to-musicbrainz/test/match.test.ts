@@ -1,5 +1,5 @@
 import { LINK, type SeedRel } from "../src/mapping";
-import { applyPicks, chooseMatch, isExact, type Pick } from "../src/match";
+import { applyPicks, chooseMatch, isExact, pickKey, type Pick } from "../src/match";
 import type { CachedMatch } from "../src/store";
 import type { EntityHit, MbRelation, MbWork } from "../src/types";
 
@@ -43,7 +43,7 @@ const work = (relations: MbRelation[]): MbWork => ({
 const cached = (mbid: string | null, name = "X"): CachedMatch => ({ mbid, name, used: 1 });
 
 const choose = (over: Partial<Parameters<typeof chooseMatch>[0]>) =>
-  chooseMatch({ type: "artist", target: "ROCKY CHACK", work: null, cached: null, hits: [], recent: new Set(), ...over });
+  chooseMatch({ type: "artist", linkType: LINK.composer, target: "ROCKY CHACK", work: null, cached: null, hits: [], recent: new Set(), ...over });
 
 describe("isExact", () => {
   it("matches the name, the sort name, or an alias, ignoring case", () => {
@@ -73,7 +73,7 @@ describe("chooseMatch", () => {
   });
 
   it("skips the work rule when several MBIDs match or the type differs", () => {
-    expect(choose({ work: work([rel(A, "ROCKY CHACK"), rel(B, "ROCKY CHACK")]) }).source).toBe("none");
+    expect(choose({ work: work([rel(A, "ROCKY CHACK", { linkTypeId: LINK.lyricist }), rel(B, "ROCKY CHACK", { linkTypeId: LINK.arranger })]) }).source).toBe("none");
     expect(choose({ work: work([rel(A, "ROCKY CHACK", { targetType: "label" })]) }).source).toBe("none");
   });
 
@@ -115,8 +115,9 @@ describe("applyPicks", () => {
   });
 
   it("sets the MBID of every seed with a pick", () => {
-    const picks = new Map<string, Pick>([["artist:ROCKY CHACK", { mbid: A, name: "ROCKY CHACK", source: "exact" }]]);
     const seeds = [seed(LINK.lyricist, "ROCKY CHACK"), seed(LINK.composer, "ROCKY CHACK"), seed(LINK.composer, "other")];
+    const exact: Pick = { mbid: A, name: "ROCKY CHACK", source: "exact" };
+    const picks = new Map<string, Pick>([[pickKey(seeds[0]), exact], [pickKey(seeds[1]), exact]]);
     const out = applyPicks(seeds, picks);
     expect(out.map((s) => s.mbid)).toEqual([A, A, null]);
     expect(seeds[0].mbid).toBeNull();
@@ -134,14 +135,41 @@ describe("applyPicks duplicates", () => {
       label: "lyricist",
       from: [{ source: "JASRAC", name, role: "作詞", trust: null, society: null, note: null }],
     });
-    const picks = new Map<string, Pick>([
-      ["artist:米津玄師", { mbid: A, name: "米津玄師", source: "exact" }],
-      ["artist:YONEZU KENSHI", { mbid: A, name: "米津玄師", source: "exact" }],
-    ]);
+    const exact: Pick = { mbid: A, name: "米津玄師", source: "exact" };
+    const composer = { ...mk("YONEZU KENSHI", "x"), linkType: LINK.composer };
+    const picks = new Map<string, Pick>(
+      [mk("米津玄師", ""), mk("YONEZU KENSHI", ""), composer].map((s) => [pickKey(s), exact] as [string, Pick]),
+    );
     const out = applyPicks([mk("米津玄師", "米津　玄師"), mk("YONEZU KENSHI", "YONEZU KENSHI")], picks);
     expect(out.length).toBe(1);
     expect(out[0].from.map((c) => c.name)).toEqual(["米津　玄師", "YONEZU KENSHI"]);
-    const composer = { ...mk("YONEZU KENSHI", "x"), linkType: LINK.composer };
     expect(applyPicks([mk("米津玄師", "a"), composer], picks).length).toBe(2);
+  });
+});
+
+describe("chooseMatch by relationship", () => {
+  it("prefers the work's target with the same link type", () => {
+    const w = work([rel(A, "ROCKY CHACK", { linkTypeId: LINK.composer }), rel(B, "ROCKY CHACK", { linkTypeId: LINK.lyricist })]);
+    expect(choose({ work: w, linkType: LINK.lyricist })).toEqual({ mbid: B, name: "ROCKY CHACK", source: "work" });
+    expect(choose({ work: w, linkType: LINK.composer })).toEqual({ mbid: A, name: "ROCKY CHACK", source: "work" });
+  });
+
+  it("marks a conflict when the work links several entities with the same link type and name", () => {
+    const w = work([rel(A, "ROCKY CHACK"), rel(B, "ROCKY CHACK")]);
+    expect(choose({ work: w, linkType: LINK.composer, cached: cached(A) })).toEqual({ mbid: null, name: "ROCKY CHACK", source: "conflict" });
+  });
+
+  it("falls back to one entity in any link type", () => {
+    const w = work([rel(A, "ROCKY CHACK", { linkTypeId: LINK.arranger })]);
+    expect(choose({ work: w, linkType: LINK.lyricist }).mbid).toBe(A);
+  });
+});
+
+describe("pickKey", () => {
+  it("tells relationships apart by link type and attributes", () => {
+    const s: SeedRel = { linkType: LINK.lyricist, targetType: "artist", target: "X", mbid: null, attributes: [], label: "", from: [] };
+    expect(pickKey(s)).not.toBe(pickKey({ ...s, linkType: LINK.composer }));
+    expect(pickKey(s)).not.toBe(pickKey({ ...s, attributes: ["a"] }));
+    expect(pickKey({ ...s, attributes: ["b", "a"] })).toBe(pickKey({ ...s, attributes: ["a", "b"] }));
   });
 });
