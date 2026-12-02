@@ -194,87 +194,27 @@
     }
   }
 
-  // scripts/minc-isrc-to-musicbrainz/src/musicbrainz.ts
-  var WS = "https://musicbrainz.org/ws/2/release/";
-  var mbQueue = createRequestQueue();
-  function catnoForQuery(catalogNumber) {
-    return catalogNumber.split("/")[0].trim();
-  }
-  function buildQueries(release) {
-    const queries = [];
-    if (release.barcode) queries.push(`barcode:${release.barcode}`);
-    const catno = catnoForQuery(release.catalogNumber);
-    if (catno.length > 0) queries.push(`catno:${luceneQuote(catno)}`);
-    return queries;
-  }
-  function toReleaseHit(json) {
-    const j = json ?? {};
-    const artist = artistCreditPhrase(j["artist-credit"]);
-    const catalogNumbers = objects(j["label-info"]).map((li) => str(li["catalog-number"])).filter((c) => c !== null);
-    const media = arr(j.media).flatMap(
-      (m, i) => isJson(m) ? [
-        {
-          position: typeof m.position === "number" ? m.position : i + 1,
-          format: str(m.format),
-          trackCount: typeof m["track-count"] === "number" ? m["track-count"] : null
+  // scripts/minc-isrc-to-musicbrainz/src/analyze.ts
+  function analyze(release) {
+    const seen = /* @__PURE__ */ new Map();
+    const tracksWithoutIsrc = [];
+    const submittableDiscs = [];
+    for (const disc of release.discs) {
+      let count = 0;
+      for (const track of disc.tracks) {
+        if (track.isrc === null) {
+          tracksWithoutIsrc.push({ disc: disc.position, track: track.position, title: track.title });
+          continue;
         }
-      ] : []
-    );
-    return {
-      mbid: str(j.id) ?? "",
-      title: str(j.title) ?? "",
-      artist,
-      date: str(j.date),
-      country: str(j.country),
-      catalogNumbers,
-      barcode: str(j.barcode),
-      media
-    };
-  }
-  function isUsableMedium(medium) {
-    return medium.trackCount !== null && medium.trackCount > 0;
-  }
-  function hasUsableMedia(hit) {
-    return hit.media.some(isUsableMedium);
-  }
-  async function runQuery(query, fetchFn, schedule, signal) {
-    const url = `${WS}?fmt=json&limit=25&query=${encodeURIComponent(query)}`;
-    const body = await mbGetJson(url, { queue: schedule, fetchFn, signal });
-    return objects(body?.releases).map(toReleaseHit);
-  }
-  async function searchReleases(release, fetchFn = fetch, schedule = mbQueue, signal) {
-    const unusable = [];
-    for (const query of buildQueries(release)) {
-      throwIfAborted(signal);
-      let hits = await runQuery(query, fetchFn, schedule, signal);
-      if (query.startsWith("barcode:") && release.barcode) {
-        hits = hits.filter((h) => h.barcode === release.barcode);
+        count += 1;
+        const where = seen.get(track.isrc) ?? [];
+        where.push(`Disc ${disc.position} track ${track.position}`);
+        seen.set(track.isrc, where);
       }
-      if (hits.some(hasUsableMedia)) return hits;
-      for (const h of hits) if (!unusable.some((u) => u.mbid === h.mbid)) unusable.push(h);
+      if (count > 0) submittableDiscs.push(disc.position);
     }
-    return unusable;
-  }
-  function parseReleaseRef(text2) {
-    return parseMbRef(text2, "release");
-  }
-  async function lookupRelease(mbid, fetchFn = fetch, schedule = mbQueue, signal) {
-    const url = `${WS}${encodeURIComponent(mbid)}?fmt=json&inc=artist-credits+labels+media`;
-    const json = await mbGetJson(url, {
-      queue: schedule,
-      fetchFn,
-      signal,
-      notFound: () => new Error("no MusicBrainz release has this MBID")
-    });
-    const id = isJson(json) ? str(json.id) : null;
-    if (id === null || id.toLowerCase() !== mbid.toLowerCase()) {
-      throw new Error(`MusicBrainz returned release ${id ?? "without an ID"} for ${mbid}`);
-    }
-    return toReleaseHit(json);
-  }
-  function mbSearchUrl(catalogNumber) {
-    const q = `catno:${luceneQuote(catnoForQuery(catalogNumber))}`;
-    return `https://musicbrainz.org/search?type=release&method=advanced&query=${encodeURIComponent(q)}`;
+    const duplicateIsrcs = Array.from(seen.entries()).filter(([, where]) => where.length > 1).map(([isrc, where]) => ({ isrc, where }));
+    return { duplicateIsrcs, tracksWithoutIsrc, submittableDiscs };
   }
 
   // scripts/minc-isrc-to-musicbrainz/src/selectors.ts
@@ -306,43 +246,6 @@
   var PARSED = [MODAL_TITLE, DETAIL, DISC].join(", ");
   var PANEL_CLASS = "minc-isrc-mb-ui";
   var PANEL = `.${PANEL_CLASS}`;
-
-  // lib/dom.ts
-  function el(doc, tag, className = "", text2 = "") {
-    const e = doc.createElement(tag);
-    if (className) e.className = className;
-    if (text2) e.textContent = text2;
-    return e;
-  }
-  function statusRegion(doc, className) {
-    const e = el(doc, "span", className);
-    e.setAttribute("role", "status");
-    e.setAttribute("aria-live", "polite");
-    return e;
-  }
-
-  // scripts/minc-isrc-to-musicbrainz/src/analyze.ts
-  function analyze(release) {
-    const seen = /* @__PURE__ */ new Map();
-    const tracksWithoutIsrc = [];
-    const submittableDiscs = [];
-    for (const disc of release.discs) {
-      let count = 0;
-      for (const track of disc.tracks) {
-        if (track.isrc === null) {
-          tracksWithoutIsrc.push({ disc: disc.position, track: track.position, title: track.title });
-          continue;
-        }
-        count += 1;
-        const where = seen.get(track.isrc) ?? [];
-        where.push(`Disc ${disc.position} track ${track.position}`);
-        seen.set(track.isrc, where);
-      }
-      if (count > 0) submittableDiscs.push(disc.position);
-    }
-    const duplicateIsrcs = Array.from(seen.entries()).filter(([, where]) => where.length > 1).map(([isrc, where]) => ({ isrc, where }));
-    return { duplicateIsrcs, tracksWithoutIsrc, submittableDiscs };
-  }
 
   // scripts/minc-isrc-to-musicbrainz/src/parser.ts
   var ISRC_RE = /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/;
@@ -510,6 +413,15 @@
   function unknownMediumMessage({ disc, medium }) {
     return `Disc ${disc} is mapped to medium ${medium}, which the MusicBrainz release does not have; choose another medium`;
   }
+  function tracksPastMedium(disc, medium) {
+    return disc.tracks.filter((t) => t.isrc !== null && t.position > (medium.trackCount ?? 0)).map((t) => t.position).sort((a, b) => a - b);
+  }
+  function fitsSomeDisc(release, hit) {
+    return analyze(release).submittableDiscs.some((position) => {
+      const disc = release.discs.find((d) => d.position === position);
+      return hit.media.some((medium) => tracksPastMedium(disc, medium).length === 0);
+    });
+  }
   function tracksBeyondMedia(release, mapping, hit) {
     if (!hit) return [];
     const out = [];
@@ -518,7 +430,7 @@
       const disc = release.discs.find((d) => d.position === m.disc);
       const medium = hit.media.find((x) => x.position === m.medium);
       if (!disc || !medium) continue;
-      const tracks = disc.tracks.filter((t) => t.isrc !== null && t.position > (medium.trackCount ?? 0)).map((t) => t.position).sort((a, b) => a - b);
+      const tracks = tracksPastMedium(disc, medium);
       if (tracks.length > 0) out.push({ disc: m.disc, medium: m.medium, trackCount: medium.trackCount, tracks });
     }
     return out;
@@ -592,6 +504,103 @@
       }
     }
     return { errors, marks };
+  }
+
+  // scripts/minc-isrc-to-musicbrainz/src/musicbrainz.ts
+  var WS = "https://musicbrainz.org/ws/2/release/";
+  var mbQueue = createRequestQueue();
+  function catnoForQuery(catalogNumber) {
+    return catalogNumber.split("/")[0].trim();
+  }
+  function buildQueries(release) {
+    const queries = [];
+    if (release.barcode) queries.push(`barcode:${release.barcode}`);
+    const catno = catnoForQuery(release.catalogNumber);
+    if (catno.length > 0) queries.push(`catno:${luceneQuote(catno)}`);
+    return queries;
+  }
+  function toReleaseHit(json) {
+    const j = json ?? {};
+    const artist = artistCreditPhrase(j["artist-credit"]);
+    const catalogNumbers = objects(j["label-info"]).map((li) => str(li["catalog-number"])).filter((c) => c !== null);
+    const media = arr(j.media).flatMap(
+      (m, i) => isJson(m) ? [
+        {
+          position: typeof m.position === "number" ? m.position : i + 1,
+          format: str(m.format),
+          trackCount: typeof m["track-count"] === "number" ? m["track-count"] : null
+        }
+      ] : []
+    );
+    return {
+      mbid: str(j.id) ?? "",
+      title: str(j.title) ?? "",
+      artist,
+      date: str(j.date),
+      country: str(j.country),
+      catalogNumbers,
+      barcode: str(j.barcode),
+      media
+    };
+  }
+  function isUsableMedium(medium) {
+    return medium.trackCount !== null && medium.trackCount > 0;
+  }
+  function hasUsableMedia(hit) {
+    return hit.media.some(isUsableMedium);
+  }
+  async function runQuery(query, fetchFn, schedule, signal) {
+    const url = `${WS}?fmt=json&limit=25&query=${encodeURIComponent(query)}`;
+    const body = await mbGetJson(url, { queue: schedule, fetchFn, signal });
+    return objects(body?.releases).map(toReleaseHit);
+  }
+  async function searchReleases(release, fetchFn = fetch, schedule = mbQueue, signal) {
+    const others = [];
+    for (const query of buildQueries(release)) {
+      throwIfAborted(signal);
+      let hits = await runQuery(query, fetchFn, schedule, signal);
+      if (query.startsWith("barcode:") && release.barcode) {
+        hits = hits.filter((h) => h.barcode === release.barcode);
+      }
+      if (hits.some((h) => fitsSomeDisc(release, h))) return hits;
+      for (const h of hits) if (!others.some((o) => o.mbid === h.mbid)) others.push(h);
+    }
+    return others;
+  }
+  function parseReleaseRef(text2) {
+    return parseMbRef(text2, "release");
+  }
+  async function lookupRelease(mbid, fetchFn = fetch, schedule = mbQueue, signal) {
+    const url = `${WS}${encodeURIComponent(mbid)}?fmt=json&inc=artist-credits+labels+media`;
+    const json = await mbGetJson(url, {
+      queue: schedule,
+      fetchFn,
+      signal,
+      notFound: () => new Error("no MusicBrainz release has this MBID")
+    });
+    const id = isJson(json) ? str(json.id) : null;
+    if (id === null || id.toLowerCase() !== mbid.toLowerCase()) {
+      throw new Error(`MusicBrainz returned release ${id ?? "without an ID"} for ${mbid}`);
+    }
+    return toReleaseHit(json);
+  }
+  function mbSearchUrl(catalogNumber) {
+    const q = `catno:${luceneQuote(catnoForQuery(catalogNumber))}`;
+    return `https://musicbrainz.org/search?type=release&method=advanced&query=${encodeURIComponent(q)}`;
+  }
+
+  // lib/dom.ts
+  function el(doc, tag, className = "", text2 = "") {
+    const e = doc.createElement(tag);
+    if (className) e.className = className;
+    if (text2) e.textContent = text2;
+    return e;
+  }
+  function statusRegion(doc, className) {
+    const e = el(doc, "span", className);
+    e.setAttribute("role", "status");
+    e.setAttribute("aria-live", "polite");
+    return e;
   }
 
   // scripts/minc-isrc-to-musicbrainz/src/magicisrc.ts

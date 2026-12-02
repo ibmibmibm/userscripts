@@ -1,6 +1,6 @@
-import type { Analysis } from "./analyze";
+import { analyze, type Analysis } from "./analyze";
 import { isPosition } from "./parser";
-import type { DiscKind, MbReleaseHit, MincRelease } from "./types";
+import type { DiscKind, MbMedium, MbReleaseHit, MincDisc, MincRelease } from "./types";
 
 export interface DiscMapping {
   disc: number;
@@ -56,9 +56,31 @@ export interface TracksBeyondMedium {
 }
 
 /**
- * The included discs that have an ISRC at a track position that the chosen medium does not have. Export
- * sends each ISRC to its track position, so it must not run then. Without a release, there is no medium
- * to check.
+ * The positions of the disc's tracks with an ISRC that are higher than the medium's track count, in order.
+ * A medium without a track count has room for none. Export and the search use this one rule.
+ */
+export function tracksPastMedium(disc: MincDisc, medium: MbMedium): number[] {
+  return disc.tracks
+    .filter((t) => t.isrc !== null && t.position > (medium.trackCount ?? 0))
+    .map((t) => t.position)
+    .sort((a, b) => a - b);
+}
+
+/**
+ * True when one medium of the release has room for every ISRC of at least one disc with ISRCs (see
+ * `tracksPastMedium`). A release without such a medium cannot take a whole disc, so the search goes on.
+ */
+export function fitsSomeDisc(release: MincRelease, hit: MbReleaseHit): boolean {
+  return analyze(release).submittableDiscs.some((position) => {
+    const disc = release.discs.find((d) => d.position === position)!;
+    return hit.media.some((medium) => tracksPastMedium(disc, medium).length === 0);
+  });
+}
+
+/**
+ * The included discs that have an ISRC at a track position that the chosen medium does not have (see
+ * `tracksPastMedium`). Export sends each ISRC to its track position, so it must not run then. Without a
+ * release, there is no medium to check.
  */
 export function tracksBeyondMedia(release: MincRelease, mapping: DiscMapping[], hit: MbReleaseHit | null): TracksBeyondMedium[] {
   if (!hit) return [];
@@ -68,10 +90,7 @@ export function tracksBeyondMedia(release: MincRelease, mapping: DiscMapping[], 
     const disc = release.discs.find((d) => d.position === m.disc);
     const medium = hit.media.find((x) => x.position === m.medium);
     if (!disc || !medium) continue;
-    const tracks = disc.tracks
-      .filter((t) => t.isrc !== null && t.position > (medium.trackCount ?? 0))
-      .map((t) => t.position)
-      .sort((a, b) => a - b);
+    const tracks = tracksPastMedium(disc, medium);
     if (tracks.length > 0) out.push({ disc: m.disc, medium: m.medium, trackCount: medium.trackCount, tracks });
   }
   return out;

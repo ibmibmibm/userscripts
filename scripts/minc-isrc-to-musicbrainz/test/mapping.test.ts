@@ -5,6 +5,7 @@ import { toReleaseHit } from "../src/musicbrainz";
 import {
   checkMapping,
   defaultMapping,
+  fitsSomeDisc,
   invalidTrackPositions,
   mappingErrors,
   isVideoFormat,
@@ -167,6 +168,30 @@ describe("tracksBeyondMedia", () => {
     const r = parseProductModal(loadFixture("thirteen-discs"))!;
     const m = defaultMapping(r, analyze(r), null);
     expect(checkMapping(r, m, null).errors).toEqual([]);
+  });
+});
+
+describe("fitsSomeDisc", () => {
+  const release = (media: unknown[]) => toReleaseHit({ id: "x", media });
+
+  it("needs one medium with room for every ISRC of one disc, by the rule of the export check", () => {
+    const r = parseProductModal(loadFixture("two-cd-dvd"))!;
+    expect(fitsSomeDisc(r, release([{ format: "CD", "track-count": 13 }]))).toBe(true);
+    expect(fitsSomeDisc(r, release([{ format: "CD", "track-count": 12 }, { format: "CD", "track-count": 12 }]))).toBe(false);
+    expect(fitsSomeDisc(r, release([{ format: "CD" }]))).toBe(false);
+    expect(fitsSomeDisc(r, release([]))).toBe(false);
+    // The same release passes the export check for disc 2 on its one medium and blocks disc 1.
+    const h = release([{ format: "CD", "track-count": 13 }]);
+    expect(tracksBeyondMedia(r, [{ disc: 2, included: true, medium: 1 }], h)).toEqual([]);
+    expect(tracksBeyondMedia(r, [{ disc: 1, included: true, medium: 1 }], h)).toEqual([
+      { disc: 1, medium: 1, trackCount: 13, tracks: [14] },
+    ]);
+  });
+
+  it("does not count a disc without ISRCs", () => {
+    const r = parseProductModal(loadFixture("two-cd-dvd"))!;
+    // The DVD's one track has no ISRC, so a one-track medium fits no disc.
+    expect(fitsSomeDisc(r, release([{ format: "DVD-Video", "track-count": 1 }]))).toBe(false);
   });
 });
 

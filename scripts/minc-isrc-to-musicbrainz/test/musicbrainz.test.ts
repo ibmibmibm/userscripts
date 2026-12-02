@@ -115,6 +115,35 @@ describe("searchReleases", () => {
     expect((f as unknown as { calls: string[] }).calls).toHaveLength(2);
   });
 
+  it("goes on to the catalog number when no barcode hit has room for every ISRC of a disc", async () => {
+    // single-cd has ISRCs on tracks 1 to 3. A one-track medium cannot take tracks 2 and 3.
+    const r = parseProductModal(loadFixture("single-cd"))!;
+    const short = { id: "s", title: "Short", barcode: "4988021823012", media: [{ format: "CD", "track-count": 1 }] };
+    const full = { id: "f", title: "Full", media: [{ format: "CD", "track-count": 3 }] };
+    const f = fakeFetch({ "barcode:4988021823012": { releases: [short] }, 'catno:"VPCC-82301"': { releases: [full] } });
+    const hits = await searchReleases(r, f, unspaced);
+    expect(hits.map((h) => h.mbid)).toEqual(["f"]);
+    expect((f as unknown as { calls: string[] }).calls).toHaveLength(2);
+  });
+
+  it("gives a barcode hit without room for every ISRC when the catalog number finds no better one", async () => {
+    const r = parseProductModal(loadFixture("single-cd"))!;
+    const short = { id: "s", title: "Short", barcode: "4988021823012", media: [{ format: "CD", "track-count": 1 }] };
+    const f = fakeFetch({ "barcode:4988021823012": { releases: [short] }, 'catno:"VPCC-82301"': { releases: [] } });
+    const hits = await searchReleases(r, f, unspaced);
+    expect(hits.map((h) => h.mbid)).toEqual(["s"]);
+  });
+
+  it("stops at a barcode hit that has room for every ISRC of one disc, though not of the others", async () => {
+    // two-cd-dvd has ISRCs on 14 tracks of disc 1 and 13 of disc 2; a 13-track medium takes disc 2 only.
+    const r = parseProductModal(loadFixture("two-cd-dvd"))!;
+    const one = { id: "o", title: "One", barcode: "4988061868516", media: [{ format: "CD", "track-count": 13 }] };
+    const f = fakeFetch({ "barcode:4988061868516": { releases: [one] } });
+    const hits = await searchReleases(r, f, unspaced);
+    expect(hits.map((h) => h.mbid)).toEqual(["o"]);
+    expect((f as unknown as { calls: string[] }).calls).toHaveLength(1);
+  });
+
   it("returns the barcode hit and stops", async () => {
     const r = parseProductModal(loadFixture("single-cd"))!;
     const f = fakeFetch({ "barcode:4988021823012": mb("barcode-single-cd") });
