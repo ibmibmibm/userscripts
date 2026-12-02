@@ -1,6 +1,6 @@
 import { JSDOM } from "jsdom";
 import { SITES } from "../src/sites";
-import { jLyric } from "../src/sites/j-lyric";
+import { jLyric, searchTitle } from "../src/sites/j-lyric";
 import { joysound } from "../src/sites/joysound";
 import { kashinavi } from "../src/sites/kashinavi";
 import { petitlyrics } from "../src/sites/petitlyrics";
@@ -24,13 +24,16 @@ describe("j-lyric", () => {
     expect(jLyric.buildUrl(titleJapanese)).toBe("https://j-lyric.net/search.php?kt=%E3%83%AC%E3%83%A2%E3%83%B3&ct=2");
   });
 
-  it("takes the spaces out of the title but not the artist", () => {
+  it("takes the spaces and symbols out of the title but not the artist", () => {
     expect(jLyric.buildUrl({ title: "Perfect World", artist: "ROCKY CHACK", lyricist: "", composer: "" })).toBe(
       "https://j-lyric.net/search.php?kt=PerfectWorld&ct=2&ka=ROCKY+CHACK&ca=2",
     );
-    expect(jLyric.buildUrl({ title: "君　と 僕", artist: "", lyricist: "", composer: "" })).toBe(
-      "https://j-lyric.net/search.php?kt=%E5%90%9B%E3%81%A8%E5%83%95&ct=2",
-    );
+    expect(searchTitle("君　と 僕")).toBe("君と僕");
+    expect(searchTitle("Love & Like")).toBe("LoveLike");
+    expect(searchTitle("リンゴ日和 ～The Wolf Whistling Song")).toBe("リンゴ日和TheWolfWhistlingSong");
+    expect(searchTitle("ヒロイン・アンセム")).toBe("ヒロインアンセム");
+    expect(searchTitle("ブルーバード")).toBe("ブルーバード");
+    expect(searchTitle("!")).toBe("!");
   });
 
   it("parses title and artist rows", () => {

@@ -1,14 +1,20 @@
 import type { Query, Row, Site } from "../types";
 import { abs, row, text, withParams } from "./util";
 
+/** Keeps the letters and digits (and the marks on them) of a title; a title of symbols only is sent as it is. */
+export function searchTitle(title: string): string {
+  return title.replace(/[^\p{L}\p{N}\p{M}]/gu, "") || title;
+}
+
 export const jLyric: Site = {
   id: "j-lyric",
   name: "J-Lyric",
   origin: "https://j-lyric.net",
   buildUrl(q: Query): string {
-    // J-Lyric finds no title that has a space in the search text ("Perfect World"), but finds it
-    // with the spaces taken out ("PerfectWorld"). The artist search has no such problem.
-    const params: Record<string, string> = { kt: q.title.replace(/\s+/g, ""), ct: "2" };
+    // J-Lyric matches titles with every space and symbol taken out: "Perfect World", "Love & Like"
+    // and "Bling-Bang-Bang-Born" find nothing, but "PerfectWorld", "LoveLike" and "BlingBangBangBorn"
+    // find the song. The artist search has no such problem.
+    const params: Record<string, string> = { kt: searchTitle(q.title), ct: "2" };
     if (q.artist.trim()) {
       params.ka = q.artist;
       params.ca = "2";

@@ -437,12 +437,15 @@
   }
 
   // scripts/musicbrainz-work-lyrics-search/src/sites/j-lyric.ts
+  function searchTitle(title) {
+    return title.replace(/[^\p{L}\p{N}\p{M}]/gu, "") || title;
+  }
   var jLyric = {
     id: "j-lyric",
     name: "J-Lyric",
     origin: "https://j-lyric.net",
     buildUrl(q) {
-      const params = { kt: q.title.replace(/\s+/g, ""), ct: "2" };
+      const params = { kt: searchTitle(q.title), ct: "2" };
       if (q.artist.trim()) {
         params.ka = q.artist;
         params.ca = "2";
