@@ -176,4 +176,14 @@ describe("abortableSleep", () => {
   it("passes on a rejection of the given sleep", async () => {
     await expect(abortableSleep(1, undefined, () => Promise.reject(new Error("bad")))).rejects.toEqual(new Error("bad"));
   });
+
+  it("removes its abort listener when the given sleep rejects or throws", async () => {
+    for (const sleep of [() => Promise.reject(new Error("bad")), (): Promise<void> => { throw new Error("bad"); }]) {
+      const caller = new AbortController();
+      const add = vi.spyOn(caller.signal, "addEventListener");
+      const remove = vi.spyOn(caller.signal, "removeEventListener");
+      await expect(abortableSleep(1, caller.signal, sleep)).rejects.toEqual(new Error("bad"));
+      expect(remove.mock.calls.length).toBe(add.mock.calls.length);
+    }
+  });
 });

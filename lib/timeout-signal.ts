@@ -72,7 +72,8 @@ export function abortableSleep(ms: number, signal?: AbortSignal, sleep?: (ms: nu
       reject(abortReason(signal!));
     };
     signal?.addEventListener("abort", onAbort);
-    const wait = sleep ? sleep(ms) : new Promise<void>((r) => (timer = setTimeout(r, ms)));
+    // A `sleep` that throws instead of returning a rejected promise goes through the same clean-up.
+    const wait = sleep ? new Promise<void>((r) => r(sleep(ms))) : new Promise<void>((r) => (timer = setTimeout(r, ms)));
     wait.then(
       () => {
         cleanUp();

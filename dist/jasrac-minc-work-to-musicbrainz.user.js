@@ -101,7 +101,7 @@
         reject(abortReason(signal));
       };
       signal?.addEventListener("abort", onAbort);
-      const wait = sleep ? sleep(ms) : new Promise((r) => timer = setTimeout(r, ms));
+      const wait = sleep ? new Promise((r) => r(sleep(ms))) : new Promise((r) => timer = setTimeout(r, ms));
       wait.then(
         () => {
           cleanUp();
