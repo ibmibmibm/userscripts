@@ -112,13 +112,16 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
   status.style.marginLeft = "8px";
   const picker = el(doc, "div", "minc-isrc-mb-picker");
   picker.hidden = true;
+  // Where export goes. It stays apart from the status, so a failed lookup does not hide the release in use.
+  const selected = el(doc, "div", "minc-isrc-mb-selected");
+  selected.hidden = true;
   const mappingBox = el(doc, "div", "minc-isrc-mb-mapping");
   mappingBox.hidden = true;
   const warnings = el(doc, "div", "minc-isrc-mb-warnings");
   const open = el(doc, "button", "btn btn-success btn-sm minc-isrc-mb-open", "Open MagicISRC");
   open.type = "button";
   open.hidden = true;
-  ui.append(submit, refInput, useRelease, status, picker, mappingBox, warnings, open);
+  ui.append(submit, refInput, useRelease, status, picker, selected, mappingBox, warnings, open);
   detail.appendChild(ui);
 
   /** Aborts the search that runs now, if any. */
@@ -276,6 +279,10 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
     state.hit = hit;
     state.mapping = defaultMapping(release, analysis, hit);
     picker.hidden = true;
+    selected.textContent = hit
+      ? `Selected: ${hit.title} (${hit.mbid})`
+      : "Selected: no MusicBrainz release; paste the release in MagicISRC";
+    selected.hidden = false;
     setStatus((hit ? `Release: ${hit.title} (${hit.date ?? "no date"})` : "No MusicBrainz release chosen") + note);
     renderMapping();
   };
@@ -331,7 +338,9 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
     const controller = new AbortController();
     searching = controller;
     setBusy(true);
+    // Export is not offered while a request runs, so no release is shown as its target.
     open.hidden = true;
+    selected.hidden = true;
     mappingBox.hidden = true;
     warnings.textContent = "";
     picker.hidden = true;

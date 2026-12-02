@@ -756,6 +756,55 @@ describe("the release box", () => {
     return e;
   };
 
+  const selectedText = (body: Element) => {
+    const s = body.querySelector<HTMLElement>(".minc-isrc-mb-selected")!;
+    return s.hidden ? null : s.textContent;
+  };
+
+  it("keeps showing the selected release, apart from the status, when a pasted reference is not valid", async () => {
+    const body = loadFixture("single-cd");
+    const chosen = hit("barcode-single-cd");
+    const { d, opened } = deps({ search: async () => [chosen] });
+    enhanceModalBody(body, d);
+    expect(selectedText(body)).toBeNull();
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+    expect(selectedText(body)).toBe(`Selected: ${chosen.title} (${chosen.mbid})`);
+
+    ref(body).value = "not a release";
+    useButton(body).click();
+    await tick();
+    expect(statusText(body)).toBe("Not a MusicBrainz release URL or MBID");
+    expect(selectedText(body)).toBe(`Selected: ${chosen.title} (${chosen.mbid})`);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!.click();
+    expect(new URL(opened[0]).searchParams.get("musicbrainzid")).toBe(chosen.mbid);
+  });
+
+  it("hides the selected release with the export button while a lookup runs and after it fails", async () => {
+    const body = loadFixture("single-cd");
+    const { d } = deps({ search: async () => [hit("barcode-single-cd")] });
+    enhanceModalBody(body, d);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+    ref(body).value = MBID;
+    useButton(body).click();
+    expect(selectedText(body)).toBeNull();
+    await tick();
+    expect(statusText(body)).toContain("MusicBrainz lookup failed");
+    expect(selectedText(body)).toBeNull();
+    expect(body.querySelector<HTMLElement>(".minc-isrc-mb-open")!.hidden).toBe(true);
+  });
+
+  it("says when export goes without a release", async () => {
+    const body = loadFixture("single-cd");
+    const { d } = deps();
+    enhanceModalBody(body, d);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-nombid")!.click();
+    expect(selectedText(body)).toBe("Selected: no MusicBrainz release; paste the release in MagicISRC");
+  });
+
   it("has a named text box and a Use release button next to the Submit button", () => {
     const body = loadFixture("single-cd");
     enhanceModalBody(body, deps().d);
