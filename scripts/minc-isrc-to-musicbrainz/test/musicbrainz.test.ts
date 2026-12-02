@@ -4,6 +4,8 @@ import { parseProductModal } from "../src/parser";
 import {
   buildQueries,
   catnoForQuery,
+  hasUsableMedia,
+  isUsableMedium,
   lookupRelease,
   mbSearchUrl,
   parseReleaseRef,
@@ -85,7 +87,34 @@ describe("toReleaseHit", () => {
   });
 });
 
+describe("usable media", () => {
+  it("keeps an unknown track count apart from a count of 0", () => {
+    const h = toReleaseHit({ id: "x", media: [{ format: "CD" }, { format: "CD", "track-count": 0 }] });
+    expect(h.media.map((m) => m.trackCount)).toEqual([null, 0]);
+  });
+
+  it("takes a release as usable only when a medium has a known track count above 0", () => {
+    const release = (media: unknown[]) => toReleaseHit({ id: "x", media });
+    expect(hasUsableMedia(release([]))).toBe(false);
+    expect(hasUsableMedia(release([{ format: "CD", "track-count": 0 }]))).toBe(false);
+    expect(hasUsableMedia(release([{ format: "CD" }]))).toBe(false);
+    expect(hasUsableMedia(release([{ format: "CD", "track-count": 0 }, { format: "CD", "track-count": 2 }]))).toBe(true);
+    expect(isUsableMedium({ position: 1, format: "CD", trackCount: 1 })).toBe(true);
+    expect(isUsableMedium({ position: 1, format: "CD", trackCount: null })).toBe(false);
+  });
+});
+
 describe("searchReleases", () => {
+  it("goes on to the catalog number when the barcode hit has only a medium without tracks", async () => {
+    const r = parseProductModal(loadFixture("two-cd-dvd"))!;
+    const zero = { id: "z", title: "Zero", barcode: "4988061868516", media: [{ format: "CD", "track-count": 0 }] };
+    const unknown = { id: "u", title: "Unknown", barcode: "4988061868516", media: [{ format: "CD" }] };
+    const f = fakeFetch({ "barcode:4988061868516": { releases: [zero, unknown] }, 'catno:"TFCC-86851"': mb("catno-multi") });
+    const hits = await searchReleases(r, f, unspaced);
+    expect(hits.map((h) => h.mbid)).toEqual(mb("catno-multi").releases!.map((j) => toReleaseHit(j).mbid));
+    expect((f as unknown as { calls: string[] }).calls).toHaveLength(2);
+  });
+
   it("returns the barcode hit and stops", async () => {
     const r = parseProductModal(loadFixture("single-cd"))!;
     const f = fakeFetch({ "barcode:4988021823012": mb("barcode-single-cd") });

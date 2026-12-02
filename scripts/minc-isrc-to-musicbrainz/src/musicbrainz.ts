@@ -34,7 +34,7 @@ export function toReleaseHit(json: unknown): MbReleaseHit {
           {
             position: typeof m.position === "number" ? m.position : i + 1,
             format: str(m.format),
-            trackCount: typeof m["track-count"] === "number" ? m["track-count"] : 0,
+            trackCount: typeof m["track-count"] === "number" ? m["track-count"] : null,
           },
         ]
       : [],
@@ -51,6 +51,19 @@ export function toReleaseHit(json: unknown): MbReleaseHit {
   };
 }
 
+/** True when a medium can take an ISRC: MusicBrainz gives its track count, and the count is above 0. */
+export function isUsableMedium(medium: MbMedium): boolean {
+  return medium.trackCount !== null && medium.trackCount > 0;
+}
+
+/**
+ * True when a release has usable media: at least one medium that can take an ISRC. The search fallback,
+ * the release lookup and the choice of a release all use this one rule.
+ */
+export function hasUsableMedia(hit: MbReleaseHit): boolean {
+  return hit.media.some(isUsableMedium);
+}
+
 async function runQuery(
   query: string,
   fetchFn: typeof fetch,
@@ -64,7 +77,7 @@ async function runQuery(
 
 /**
  * Searches by barcode, then by catalog number, and gives the hits of the first query that finds a release
- * with usable media (at least one medium). When no query finds one, it gives the hits of every query,
+ * with usable media (see `hasUsableMedia`). When no query finds one, it gives the hits of every query,
  * each release once, so the caller can say that they have no usable media. Aborting `signal` drops the
  * request in flight and any query that still waits in the queue; the search then rejects.
  */
@@ -81,7 +94,7 @@ export async function searchReleases(
     if (query.startsWith("barcode:") && release.barcode) {
       hits = hits.filter((h) => h.barcode === release.barcode);
     }
-    if (hits.some((h) => h.media.length > 0)) return hits;
+    if (hits.some(hasUsableMedia)) return hits;
     for (const h of hits) if (!unusable.some((u) => u.mbid === h.mbid)) unusable.push(h);
   }
   return unusable;

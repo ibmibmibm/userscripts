@@ -663,6 +663,21 @@ describe("enhanceModalBody", () => {
     expect(new URL(opened[0]).searchParams.get("musicbrainzid")).toBe(usable[1].mbid);
   });
 
+  it("skips a search hit whose only medium has no tracks", async () => {
+    const body = loadFixture("single-cd");
+    const usable = hit("barcode-single-cd");
+    const zero = toReleaseHit({ id: "z", title: "Zero Release", media: [{ format: "CD", "track-count": 0 }] });
+    const { d, opened } = deps({ search: async () => [zero, usable] });
+    enhanceModalBody(body, d);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+    const status = body.querySelector(".minc-isrc-mb-status")!.textContent!;
+    expect(status).toContain("YOUTHFUL");
+    expect(status).toContain("1 without usable media");
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-open")!.click();
+    expect(new URL(opened[0]).searchParams.get("musicbrainzid")).toBe(usable.mbid);
+  });
+
   it("selects the sole usable release and says which releases it skipped", async () => {
     const body = loadFixture("single-cd");
     const usable = hit("barcode-single-cd");
@@ -816,6 +831,22 @@ describe("the release box", () => {
     await tick();
     expect(lookups).toBe(1);
     expect(statusText(body)).toContain("YOUTHFUL");
+  });
+
+  it.each([
+    ["no tracks", { format: "CD", "track-count": 0 }],
+    ["an unknown track count", { format: "CD" }],
+  ])("does not select a looked-up release whose only medium has %s", async (_name, medium) => {
+    const body = loadFixture("single-cd");
+    const zero = toReleaseHit({ id: MBID, title: "Zero Release", media: [medium] });
+    const { d } = deps({ lookup: async () => zero });
+    enhanceModalBody(body, d);
+    ref(body).value = MBID;
+    useButton(body).click();
+    await tick();
+    expect(statusText(body)).toContain("Release Zero Release has no usable media on MusicBrainz");
+    expect(body.querySelector<HTMLElement>(".minc-isrc-mb-mapping")!.hidden).toBe(true);
+    expect(body.querySelector<HTMLElement>(".minc-isrc-mb-open")!.hidden).toBe(true);
   });
 
   it("offers the no-MBID path for a release without usable media", async () => {

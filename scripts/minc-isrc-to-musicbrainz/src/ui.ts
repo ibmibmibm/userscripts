@@ -2,7 +2,7 @@ import { el, statusRegion } from "../../../lib/dom";
 import { analyze } from "./analyze";
 import { buildEditNote, buildMagicIsrcUrl, collectEntries } from "./magicisrc";
 import { checkMapping, defaultMapping, type DiscMapping } from "./mapping";
-import { mbSearchUrl, parseReleaseRef } from "./musicbrainz";
+import { hasUsableMedia, mbSearchUrl, parseReleaseRef } from "./musicbrainz";
 import { parseProductModal } from "./parser";
 import { DETAIL, MODAL, MODAL_BODY, MODAL_OPEN, PANEL, PANEL_CLASS } from "./selectors";
 import type { MbReleaseHit, MincRelease } from "./types";
@@ -17,7 +17,7 @@ export interface UiDeps {
 }
 
 function mediaSummary(hit: MbReleaseHit): string {
-  return hit.media.map((m) => `${m.format ?? "?"} ${m.trackCount}`).join(" + ");
+  return hit.media.map((m) => `${m.format ?? "?"} ${m.trackCount ?? "?"}`).join(" + ");
 }
 
 /** What the user chose in a panel: the release and the mapping that warnings and export read. */
@@ -242,7 +242,7 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
         const sel = el(doc, "select");
         sel.setAttribute("aria-label", `MusicBrainz medium for Disc ${m.disc}`);
         const options = state.hit.media.map((med) => {
-          const opt = el(doc, "option", "", `Medium ${med.position}: ${med.format ?? "?"}, ${med.trackCount} tracks`);
+          const opt = el(doc, "option", "", `Medium ${med.position}: ${med.format ?? "?"}, ${med.trackCount ?? "?"} tracks`);
           opt.value = String(med.position);
           return { position: med.position, opt };
         });
@@ -369,7 +369,7 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
     try {
       const hit = await deps.lookup(mbid, controller.signal);
       if (isSuperseded(controller)) return;
-      if (hit.media.length > 0) choose(hit);
+      if (hasUsableMedia(hit)) choose(hit);
       else {
         setStatus(`Release ${hit.title} has no usable media on MusicBrainz; use No MBID or search MusicBrainz by catalog number`);
         renderPicker([], true);
@@ -396,8 +396,8 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
       const hits = await deps.search(release, controller.signal);
       if (isSuperseded(controller)) return;
       // A release without usable media has nowhere to put the ISRCs, so it is never offered as a choice.
-      const usable = hits.filter((h) => h.media.length > 0);
-      const unusable = hits.filter((h) => h.media.length === 0);
+      const usable = hits.filter(hasUsableMedia);
+      const unusable = hits.filter((h) => !hasUsableMedia(h));
       const skipped = unusable.length > 0 ? `; ${unusable.length} without usable media not shown` : "";
       if (usable.length === 1) choose(usable[0], skipped);
       else if (usable.length > 1) {

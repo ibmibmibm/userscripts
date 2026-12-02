@@ -53,7 +53,8 @@ export interface MincRelease {
 export interface MbMedium {
   position: number;
   format: string | null;
-  trackCount: number;
+  /** The medium's track count; null when MusicBrainz does not give one, apart from a known count of 0. */
+  trackCount: number | null;
 }
 
 export interface MbReleaseHit {

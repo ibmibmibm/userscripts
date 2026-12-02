@@ -48,8 +48,8 @@ export function unknownMediumMessage({ disc, medium }: DiscMapping): string {
 export interface TracksBeyondMedium {
   disc: number;
   medium: number;
-  /** The medium's track count on MusicBrainz. */
-  trackCount: number;
+  /** The medium's track count on MusicBrainz; null when it gives none, so no position is known to be on it. */
+  trackCount: number | null;
   /** The positions of the disc's tracks with an ISRC that are higher than the track count, in order. */
   tracks: number[];
 }
@@ -68,7 +68,7 @@ export function tracksBeyondMedia(release: MincRelease, mapping: DiscMapping[], 
     const medium = hit.media.find((x) => x.position === m.medium);
     if (!disc || !medium) continue;
     const tracks = disc.tracks
-      .filter((t) => t.isrc !== null && t.position > medium.trackCount)
+      .filter((t) => t.isrc !== null && t.position > (medium.trackCount ?? 0))
       .map((t) => t.position)
       .sort((a, b) => a - b);
     if (tracks.length > 0) out.push({ disc: m.disc, medium: m.medium, trackCount: medium.trackCount, tracks });
@@ -78,10 +78,9 @@ export function tracksBeyondMedia(release: MincRelease, mapping: DiscMapping[], 
 
 export function tracksBeyondMediumMessage({ disc, medium, trackCount, tracks }: TracksBeyondMedium): string {
   const plural = tracks.length === 1 ? "track" : "tracks";
-  return (
-    `Disc ${disc} has ISRCs for ${plural} ${tracks.join(", ")}, but medium ${medium} has ${trackCount} tracks; ` +
-    "choose another medium or leave the disc out"
-  );
+  const room =
+    trackCount === null ? `MusicBrainz gives no track count for medium ${medium}` : `medium ${medium} has ${trackCount} tracks`;
+  return `Disc ${disc} has ISRCs for ${plural} ${tracks.join(", ")}, but ${room}; choose another medium or leave the disc out`;
 }
 
 export interface InvalidTrackPositions {
@@ -190,7 +189,7 @@ export function checkMapping(release: MincRelease, mapping: DiscMapping[], hit: 
     if (problems.length > 0) {
       marks.push(
         `Disc ${disc.position} (${disc.format}, ${disc.tracks.length} tracks) is mapped to medium ${medium.position} ` +
-          `(${medium.format ?? "unknown format"}, ${medium.trackCount} tracks): ${problems.join(", ")}`,
+          `(${medium.format ?? "unknown format"}, ${medium.trackCount ?? "unknown number of"} tracks): ${problems.join(", ")}`,
       );
     }
   }

@@ -139,6 +139,19 @@ describe("tracksBeyondMedia", () => {
     expect(tracksBeyondMedia(r, m, null)).toEqual([]);
   });
 
+  it("blocks export to a medium whose track count MusicBrainz does not give", () => {
+    const r = parseProductModal(loadFixture("single-cd"))!;
+    const h = toReleaseHit({ id: "x", media: [{ format: "CD" }, { format: "CD", "track-count": 3 }] });
+    const m = [{ disc: 1, included: true, medium: 1 }];
+    expect(tracksBeyondMedia(r, m, h)).toEqual([{ disc: 1, medium: 1, trackCount: null, tracks: [1, 2, 3] }]);
+    expect(checkMapping(r, m, h).errors).toEqual([
+      "Disc 1 has ISRCs for tracks 1, 2, 3, but MusicBrainz gives no track count for medium 1; choose another medium or leave the disc out",
+    ]);
+    expect(checkMapping(r, m, h).marks).toContain(
+      "Disc 1 (CD, 3 tracks) is mapped to medium 1 (CD, unknown number of tracks): track count differs",
+    );
+  });
+
   it("only warns about a track count difference when every exported position is on the medium", () => {
     const r = parseProductModal(loadFixture("cd-bluray"))!;
     for (const t of r.discs[0].tracks) if (t.position > 10) t.isrc = null;

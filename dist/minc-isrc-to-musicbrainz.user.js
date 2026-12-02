@@ -216,7 +216,7 @@
         {
           position: typeof m.position === "number" ? m.position : i + 1,
           format: str(m.format),
-          trackCount: typeof m["track-count"] === "number" ? m["track-count"] : 0
+          trackCount: typeof m["track-count"] === "number" ? m["track-count"] : null
         }
       ] : []
     );
@@ -231,6 +231,12 @@
       media
     };
   }
+  function isUsableMedium(medium) {
+    return medium.trackCount !== null && medium.trackCount > 0;
+  }
+  function hasUsableMedia(hit) {
+    return hit.media.some(isUsableMedium);
+  }
   async function runQuery(query, fetchFn, schedule, signal) {
     const url = `${WS}?fmt=json&limit=25&query=${encodeURIComponent(query)}`;
     const body = await mbGetJson(url, { queue: schedule, fetchFn, signal });
@@ -244,7 +250,7 @@
       if (query.startsWith("barcode:") && release.barcode) {
         hits = hits.filter((h) => h.barcode === release.barcode);
       }
-      if (hits.some((h) => h.media.length > 0)) return hits;
+      if (hits.some(hasUsableMedia)) return hits;
       for (const h of hits) if (!unusable.some((u) => u.mbid === h.mbid)) unusable.push(h);
     }
     return unusable;
@@ -373,14 +379,15 @@
       const disc = release.discs.find((d) => d.position === m.disc);
       const medium = hit.media.find((x) => x.position === m.medium);
       if (!disc || !medium) continue;
-      const tracks = disc.tracks.filter((t) => t.isrc !== null && t.position > medium.trackCount).map((t) => t.position).sort((a, b) => a - b);
+      const tracks = disc.tracks.filter((t) => t.isrc !== null && t.position > (medium.trackCount ?? 0)).map((t) => t.position).sort((a, b) => a - b);
       if (tracks.length > 0) out.push({ disc: m.disc, medium: m.medium, trackCount: medium.trackCount, tracks });
     }
     return out;
   }
   function tracksBeyondMediumMessage({ disc, medium, trackCount, tracks }) {
     const plural = tracks.length === 1 ? "track" : "tracks";
-    return `Disc ${disc} has ISRCs for ${plural} ${tracks.join(", ")}, but medium ${medium} has ${trackCount} tracks; choose another medium or leave the disc out`;
+    const room = trackCount === null ? `MusicBrainz gives no track count for medium ${medium}` : `medium ${medium} has ${trackCount} tracks`;
+    return `Disc ${disc} has ISRCs for ${plural} ${tracks.join(", ")}, but ${room}; choose another medium or leave the disc out`;
   }
   function invalidTrackPositions(release, mapping) {
     const out = [];
@@ -441,7 +448,7 @@
       if (mbKind(medium.format) !== disc.kind) problems.push("kind differs");
       if (problems.length > 0) {
         marks.push(
-          `Disc ${disc.position} (${disc.format}, ${disc.tracks.length} tracks) is mapped to medium ${medium.position} (${medium.format ?? "unknown format"}, ${medium.trackCount} tracks): ${problems.join(", ")}`
+          `Disc ${disc.position} (${disc.format}, ${disc.tracks.length} tracks) is mapped to medium ${medium.position} (${medium.format ?? "unknown format"}, ${medium.trackCount ?? "unknown number of"} tracks): ${problems.join(", ")}`
         );
       }
     }
@@ -623,7 +630,7 @@ via MINC ISRC to MusicBrainz v${version}`;
 
   // scripts/minc-isrc-to-musicbrainz/src/ui.ts
   function mediaSummary(hit) {
-    return hit.media.map((m) => `${m.format ?? "?"} ${m.trackCount}`).join(" + ");
+    return hit.media.map((m) => `${m.format ?? "?"} ${m.trackCount ?? "?"}`).join(" + ");
   }
   var panels = /* @__PURE__ */ new WeakMap();
   var bodyPanels = /* @__PURE__ */ new WeakMap();
@@ -783,7 +790,7 @@ via MINC ISRC to MusicBrainz v${version}`;
           const sel = el(doc, "select");
           sel.setAttribute("aria-label", `MusicBrainz medium for Disc ${m.disc}`);
           const options = state.hit.media.map((med) => {
-            const opt = el(doc, "option", "", `Medium ${med.position}: ${med.format ?? "?"}, ${med.trackCount} tracks`);
+            const opt = el(doc, "option", "", `Medium ${med.position}: ${med.format ?? "?"}, ${med.trackCount ?? "?"} tracks`);
             opt.value = String(med.position);
             return { position: med.position, opt };
           });
@@ -889,7 +896,7 @@ via MINC ISRC to MusicBrainz v${version}`;
       try {
         const hit = await deps.lookup(mbid, controller.signal);
         if (isSuperseded(controller)) return;
-        if (hit.media.length > 0) choose(hit);
+        if (hasUsableMedia(hit)) choose(hit);
         else {
           setStatus(`Release ${hit.title} has no usable media on MusicBrainz; use No MBID or search MusicBrainz by catalog number`);
           renderPicker([], true);
@@ -913,8 +920,8 @@ via MINC ISRC to MusicBrainz v${version}`;
       try {
         const hits = await deps.search(release, controller.signal);
         if (isSuperseded(controller)) return;
-        const usable = hits.filter((h) => h.media.length > 0);
-        const unusable = hits.filter((h) => h.media.length === 0);
+        const usable = hits.filter(hasUsableMedia);
+        const unusable = hits.filter((h) => !hasUsableMedia(h));
         const skipped = unusable.length > 0 ? `; ${unusable.length} without usable media not shown` : "";
         if (usable.length === 1) choose(usable[0], skipped);
         else if (usable.length > 1) {
