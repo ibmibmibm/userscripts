@@ -70,6 +70,7 @@ function toRelation(r: Json): MbRelation | null {
   return {
     linkTypeId: str(r["type-id"]) ?? "",
     targetType: r.artist ? "artist" : "label",
+    mbid: (str(target.id) ?? "").toLowerCase(),
     name: str(target.name) ?? "",
     sortName: str(target["sort-name"]) ?? "",
     credit: str(r["target-credit"]) ?? "",

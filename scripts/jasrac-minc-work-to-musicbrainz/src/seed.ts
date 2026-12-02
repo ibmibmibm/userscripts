@@ -16,7 +16,7 @@ function addAttribute(p: URLSearchParams, index: number, typeId: number, value: 
 function addRels(p: URLSearchParams, rels: SeedRel[]): void {
   rels.forEach((r, n) => {
     p.append(`rels.${n}.type`, r.linkType);
-    p.append(`rels.${n}.target`, r.target);
+    p.append(`rels.${n}.target`, r.mbid ?? r.target);
     r.attributes.forEach((a, k) => p.append(`rels.${n}.attributes.${k}.type`, a));
   });
 }

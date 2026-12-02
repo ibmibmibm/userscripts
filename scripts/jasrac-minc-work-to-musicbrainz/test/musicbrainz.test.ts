@@ -70,7 +70,7 @@ describe("toMbWork", () => {
     expect(w.attributes).toContainEqual({ type: "JASRAC ID", value: "720-5540-5" });
     expect(w.attributes.length).toBe(12);
     const lyr = w.relations.find((r) => r.linkTypeId === LINK.lyricist)!;
-    expect(lyr).toEqual({ linkTypeId: LINK.lyricist, targetType: "artist", name: "米津玄師", sortName: "Yonezu, Kenshi", credit: "", attributes: [], attributeIds: [] });
+    expect(lyr).toEqual({ linkTypeId: LINK.lyricist, targetType: "artist", mbid: "09d4a85c-4916-4b4e-bc96-c4cfcf371046", name: "米津玄師", sortName: "Yonezu, Kenshi", credit: "", attributes: [], attributeIds: [] });
     expect(w.relations.filter((r) => r.linkTypeId === LINK.publishing).map((r) => r.name)).toEqual(["HORIPRO", "リイシューレコーズ", "日音"]);
   });
 
@@ -357,5 +357,14 @@ describe("obsolete requests", () => {
     const { fetchFn, calls } = fakeFetch([]);
     await expect(lookupWork(LEMON, { fetchFn, queue: createRequestQueue(), signal: AbortSignal.abort() })).rejects.toThrow();
     expect(calls).toEqual([]);
+  });
+});
+
+describe("toMbWork target MBIDs", () => {
+  it("keeps the target MBID of each relation", () => {
+    const w = toMbWork(mbJson("mb-work-lookup"));
+    expect(w.relations.length).toBeGreaterThan(0);
+    expect(w.relations.every((r) => /^[0-9a-f-]{36}$/.test(r.mbid))).toBe(true);
+    expect(w.relations[0].mbid).toBe("09d4a85c-4916-4b4e-bc96-c4cfcf371046");
   });
 });

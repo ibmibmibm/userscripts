@@ -127,6 +127,7 @@ describe("diffWork", () => {
     const rel = (linkTypeId: string, name: string, attributes: string[] = [], attributeIds: string[] = []): MbRelation => ({
       linkTypeId,
       targetType: linkTypeId === LINK.publishing ? "label" : "artist",
+      mbid: "",
       name,
       sortName: name,
       credit: "",
@@ -195,5 +196,24 @@ describe("diffWork", () => {
       expect(d.mismatches.length).toBe(1);
       expect(isEmpty(d)).toBe(true);
     });
+  });
+});
+
+describe("diffWork by MBID", () => {
+  it("matches by MBID when the seed has one", () => {
+    const i = info({
+      credits: [{ source: "JASRAC", name: "ほかの名前", role: "作詞", trust: null, society: null, note: null }],
+    });
+    const lyricist = lemon().relations.find((r) => r.linkTypeId === LINK.lyricist)!;
+    const seeds = mapCredits(i.credits).rels.map((r) => ({ ...r, mbid: lyricist.mbid }));
+    expect(diffWork(i, seeds, "song", lemon()).rels).toEqual([]);
+  });
+
+  it("does not match a same-name relation with another MBID", () => {
+    const i = info({
+      credits: [{ source: "JASRAC", name: "米津　玄師", role: "作詞", trust: null, society: null, note: null }],
+    });
+    const seeds = mapCredits(i.credits).rels.map((r) => ({ ...r, mbid: "00000000-0000-0000-0000-000000000001" }));
+    expect(diffWork(i, seeds, "song", lemon()).rels.map((r) => r.target)).toEqual(["米津玄師"]);
   });
 });

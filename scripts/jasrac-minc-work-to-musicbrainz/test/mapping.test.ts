@@ -113,3 +113,13 @@ describe("relLabel", () => {
     expect(relLabel(LINK.publishing, ["sub"])).toBe("sub-publisher");
   });
 });
+
+describe("mapCredits MBIDs", () => {
+  it("gives every relationship no MBID yet", () => {
+    const { rels } = mapCredits([
+      { source: "JASRAC", name: "米津　玄師", role: "作詞", trust: null, society: null, note: null },
+      { source: "JASRAC", name: "ホリプロ", role: "出版者", trust: null, society: null, note: null },
+    ]);
+    expect(rels.map((r) => r.mbid)).toEqual([null, null]);
+  });
+});

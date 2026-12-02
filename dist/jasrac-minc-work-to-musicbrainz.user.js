@@ -235,6 +235,7 @@
     return {
       linkTypeId: str(r["type-id"]) ?? "",
       targetType: r.artist ? "artist" : "label",
+      mbid: (str(target.id) ?? "").toLowerCase(),
       name: str(target.name) ?? "",
       sortName: str(target["sort-name"]) ?? "",
       credit: str(r["target-credit"]) ?? "",
@@ -644,7 +645,7 @@
       if (existing) {
         existing.from.push(credit);
       } else {
-        rels.push({ ...map, attributes: [...map.attributes], target, from: [credit] });
+        rels.push({ ...map, attributes: [...map.attributes], target, mbid: null, from: [credit] });
       }
     }
     return { rels, skipped };
@@ -684,7 +685,7 @@ ${name.toLowerCase()}`;
     const mismatches = [];
     const index = indexRels(mb);
     for (const seed of seeds) {
-      const same = index.get(relKey(seed.linkType, seed.target)) ?? [];
+      const same = seed.mbid ? mb.relations.filter((r) => r.linkTypeId === seed.linkType && r.mbid === seed.mbid).map((rel) => ({ rel, attributes: relAttributes(rel) })) : index.get(relKey(seed.linkType, seed.target)) ?? [];
       const want = attributeKeys(seed.attributes).join(" ");
       if (same.some((r) => r.attributes === want)) continue;
       if (same.length > 0) mismatches.push({ seed, existing: same.map((r) => r.rel) });
@@ -763,7 +764,7 @@ ${name.toLowerCase()}`;
   function addRels(p, rels) {
     rels.forEach((r, n) => {
       p.append(`rels.${n}.type`, r.linkType);
-      p.append(`rels.${n}.target`, r.target);
+      p.append(`rels.${n}.target`, r.mbid ?? r.target);
       r.attributes.forEach((a, k) => p.append(`rels.${n}.attributes.${k}.type`, a));
     });
   }

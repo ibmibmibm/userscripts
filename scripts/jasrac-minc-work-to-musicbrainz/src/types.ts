@@ -42,6 +42,7 @@ export interface WorkHit {
 export interface MbRelation {
   linkTypeId: string;
   targetType: "artist" | "label";
+  mbid: string; // the lower-cased MBID of the target; empty when the web service gives none
   name: string;
   sortName: string;
   credit: string; // the name the relationship credits the target as; empty when none

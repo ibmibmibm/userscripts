@@ -34,6 +34,8 @@ export interface SeedRel {
   linkType: string;
   targetType: TargetType;
   target: string;
+  /** The MusicBrainz entity chosen for the target, lower-cased; null seeds the name. */
+  mbid: string | null;
   attributes: string[];
   label: string;
   from: Credit[];
@@ -119,7 +121,7 @@ export function mapCredits(credits: Credit[]): { rels: SeedRel[]; skipped: Skipp
     if (existing) {
       existing.from.push(credit);
     } else {
-      rels.push({ ...map, attributes: [...map.attributes], target, from: [credit] });
+      rels.push({ ...map, attributes: [...map.attributes], target, mbid: null, from: [credit] });
     }
   }
   return { rels, skipped };

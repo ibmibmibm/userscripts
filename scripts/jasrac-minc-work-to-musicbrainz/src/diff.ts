@@ -61,7 +61,11 @@ function compareRels(mb: MbWork, seeds: SeedRel[]): { rels: SeedRel[]; mismatche
   const mismatches: RelMismatch[] = [];
   const index = indexRels(mb);
   for (const seed of seeds) {
-    const same = index.get(relKey(seed.linkType, seed.target)) ?? [];
+    const same = seed.mbid
+      ? mb.relations
+          .filter((r) => r.linkTypeId === seed.linkType && r.mbid === seed.mbid)
+          .map((rel) => ({ rel, attributes: relAttributes(rel) }))
+      : (index.get(relKey(seed.linkType, seed.target)) ?? []);
     const want = attributeKeys(seed.attributes).join(" ");
     if (same.some((r) => r.attributes === want)) continue;
     if (same.length > 0) mismatches.push({ seed, existing: same.map((r) => r.rel) });

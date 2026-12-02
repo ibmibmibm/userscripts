@@ -134,3 +134,16 @@ describe("fitUrl", () => {
     if (r.oversized) expect(r.length).toBeGreaterThan(MAX_URL);
   });
 });
+
+describe("seeding MBIDs", () => {
+  it("seeds the MBID when the relationship has one", () => {
+    const info = parseMinc(mincDocument("minc-25707965-N00913658"))!;
+    const { rels } = mapCredits(info.credits);
+    const seeds = [{ ...rels[0], mbid: "72b58017-692f-46ed-96de-13c9f7f5b766" }, rels[1]];
+    const p = new URL(buildCreateUrl(info, seeds, "song", "NOTE")).searchParams;
+    expect(p.get("rels.0.target")).toBe("72b58017-692f-46ed-96de-13c9f7f5b766");
+    expect(p.get("rels.1.target")).toBe("かいりきベア");
+    const e = new URL(buildEditUrl("ae1bbf44-dc1f-470c-875e-54d047f6b9f5", { ...diffWork(info, seeds, "song", toMbWork(mbJson("mb-work-lookup"))), rels: seeds }, "N")).searchParams;
+    expect(e.get("rels.0.target")).toBe("72b58017-692f-46ed-96de-13c9f7f5b766");
+  });
+});
