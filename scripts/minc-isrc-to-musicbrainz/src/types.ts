@@ -22,7 +22,8 @@ export interface MincRelease {
   discs: MincDisc[];
   /**
    * Positions of the disc wrappers that have no track table, or a table without tracks while the disc has
-   * some, for example while MINC reloads one. While a disc is missing, the data is not complete and must not be exported.
+   * some and no row with an ISRC (see `unreadableTracks`), for example while MINC reloads one. While a disc
+   * is missing, the data is not complete and must not be exported.
    */
   missingDiscs: number[];
   /**

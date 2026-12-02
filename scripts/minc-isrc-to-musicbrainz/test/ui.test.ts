@@ -507,6 +507,19 @@ describe("enhanceModalBody", () => {
     expect(new URL(opened[0]).searchParams.get("isrc1-2")).toBe("JPVP01106902");
   });
 
+  it("adds the panel and explains the block when no row with an ISRC has a readable track number", () => {
+    const body = loadFixture("single-cd");
+    body.querySelectorAll("td[data-th='曲順']").forEach((td) => (td.textContent = "loading"));
+    expect(enhanceModalBody(body, deps().d)).toBe(true);
+    expect(body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.disabled).toBe(true);
+    expect(body.querySelector(".minc-isrc-mb-status")!.textContent).toBe(
+      "MINC does not show the track number of " +
+        'Disc 1 row 1 (ISRC JPVP01106901, shows "loading") and Disc 1 row 2 (ISRC JPVP01106902, shows "loading") and ' +
+        'Disc 1 row 3 (ISRC JPVP01106903, shows "loading"), so the ISRCs cannot be sent; ' +
+        "wait for the page to load, or close and open the product again",
+    );
+  });
+
   it("names every row without a readable track number", () => {
     const body = loadFixture("single-cd");
     const orders = body.querySelectorAll("td[data-th='曲順']");

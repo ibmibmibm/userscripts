@@ -96,7 +96,9 @@ function parseDisc(
   });
   // A table that gives no tracks, while the page shows that the disc has some, is not complete (for
   // example while MINC reloads it). A disc whose data counts no tracks and whose table has no rows is empty.
-  if (tracks.length === 0 && (rows.length > 0 || (countedTracks ?? 0) > 0)) return null;
+  // A table whose rows have ISRCs but no readable track numbers keeps the disc, so the unreadable rows can
+  // say why export is blocked.
+  if (tracks.length === 0 && unreadable.length === 0 && (rows.length > 0 || (countedTracks ?? 0) > 0)) return null;
   // A table with fewer tracks than the count is still a disc: MINC lists 30 of the 31 tracks it counts on
   // some products (VTCL-60021). The tracks keep their own positions, so the caller only warns about it.
   return { disc: { position, format, kind: discKind(format), tracks }, counted: countedTracks, unreadable };

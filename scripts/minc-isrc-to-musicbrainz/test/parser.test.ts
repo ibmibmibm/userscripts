@@ -178,6 +178,21 @@ describe("parseProductModal", () => {
     expect(parseProductModal(body)).toBeNull();
   });
 
+  it("keeps the rows with an ISRC but no readable track number when no row of the disc has one", () => {
+    const body = loadFixture("single-cd");
+    body.querySelectorAll("td[data-th='曲順']").forEach((td) => (td.textContent = "loading"));
+    const r = parseProductModal(body)!;
+    expect(r).not.toBeNull();
+    expect(r.missingDiscs).toEqual([]);
+    expect(r.discs.map((d) => d.position)).toEqual([1]);
+    expect(r.discs[0].tracks).toEqual([]);
+    expect(r.unreadableTracks).toEqual([
+      { disc: 1, row: 1, isrc: "JPVP01106901", text: "loading" },
+      { disc: 1, row: 2, isrc: "JPVP01106902", text: "loading" },
+      { disc: 1, row: 3, isrc: "JPVP01106903", text: "loading" },
+    ]);
+  });
+
   it("keeps a disc with no tracks when its disc data counts none and its table has no rows", () => {
     const body = loadFixture("two-cd-dvd");
     const table = body.querySelectorAll("table.cd-detail2-track-list")[2];

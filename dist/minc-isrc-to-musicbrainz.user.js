@@ -410,7 +410,7 @@
       }
       tracks.push({ position: pos, title: text(tr.querySelector(cell(TRACK_COLUMN.title))), isrc });
     });
-    if (tracks.length === 0 && (rows.length > 0 || (countedTracks ?? 0) > 0)) return null;
+    if (tracks.length === 0 && unreadable.length === 0 && (rows.length > 0 || (countedTracks ?? 0) > 0)) return null;
     return { disc: { position, format, kind: discKind(format), tracks }, counted: countedTracks, unreadable };
   }
   function discLabel(wrapper) {
