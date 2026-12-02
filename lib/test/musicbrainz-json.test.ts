@@ -1,4 +1,4 @@
-import { arr, artistCreditPhrase, isJson, luceneQuote, MBID_PATTERN, objects, str, strings } from "../musicbrainz-json";
+import { arr, artistCreditPhrase, isJson, luceneQuote, MBID_PATTERN, objects, parseMbRef, str, strings } from "../musicbrainz-json";
 
 describe("luceneQuote", () => {
   it("quotes the text", () => {
@@ -81,6 +81,40 @@ describe("MBID_PATTERN", () => {
   it("has no capture group of its own", () => {
     const m = new RegExp(`^/work/(${MBID_PATTERN})$`).exec("/work/8c1bd1c5-dd30-4e0e-8a4b-5e8b1a3b5f1e");
     expect(m?.length).toBe(2);
+  });
+});
+
+describe("parseMbRef", () => {
+  const ID = "8c1bd1c5-dd30-4e0e-8a4b-5e8b1a3b5f1e";
+
+  it("takes a bare MBID, trimmed and lower-cased, for any entity", () => {
+    expect(parseMbRef(` ${ID} `, "work")).toBe(ID);
+    expect(parseMbRef(ID.toUpperCase(), "release")).toBe(ID);
+  });
+
+  it("takes an http or https URL of the entity on musicbrainz.org or a subdomain", () => {
+    expect(parseMbRef(`https://musicbrainz.org/release/${ID}`, "release")).toBe(ID);
+    expect(parseMbRef(`https://beta.musicbrainz.org/work/${ID}/edit`, "work")).toBe(ID);
+    expect(parseMbRef(`https://www.musicbrainz.org/work/${ID.toUpperCase()}?x=1#y`, "work")).toBe(ID);
+    expect(parseMbRef(`http://MusicBrainz.org/release/${ID}`, "release")).toBe(ID);
+  });
+
+  it("rejects a URL of another entity", () => {
+    expect(parseMbRef(`https://musicbrainz.org/work/${ID}`, "release")).toBeNull();
+    expect(parseMbRef(`https://musicbrainz.org/release-group/${ID}`, "release")).toBeNull();
+    expect(parseMbRef(`https://musicbrainz.org/release/${ID}`, "work")).toBeNull();
+  });
+
+  it("rejects other hosts, protocols, paths and text", () => {
+    expect(parseMbRef("", "work")).toBeNull();
+    expect(parseMbRef("Lemon", "work")).toBeNull();
+    expect(parseMbRef(`https://notmusicbrainz.org/work/${ID}`, "work")).toBeNull();
+    expect(parseMbRef(`https://musicbrainz.org.evil.example/work/${ID}`, "work")).toBeNull();
+    expect(parseMbRef(`https://evil.example/musicbrainz.org/work/${ID}`, "work")).toBeNull();
+    expect(parseMbRef(`ftp://musicbrainz.org/work/${ID}`, "work")).toBeNull();
+    expect(parseMbRef(`https://musicbrainz.org/artist/x/work/${ID}`, "work")).toBeNull();
+    expect(parseMbRef(`https://musicbrainz.org/work/${ID}x`, "work")).toBeNull();
+    expect(parseMbRef(`see musicbrainz.org/work/${ID}`, "work")).toBeNull();
   });
 });
 

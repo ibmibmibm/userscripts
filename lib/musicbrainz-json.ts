@@ -35,6 +35,29 @@ export function luceneQuote(s: string): string {
 export const MBID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 
 /**
+ * MBID from a bare MBID or a MusicBrainz URL of `entity`, lower-cased; null otherwise. `entity` is the
+ * first word of the URL path, such as "release" or "work" (letters and hyphens only, as it goes into a
+ * regular expression as it is). The URL must be http or https on musicbrainz.org or one of its
+ * subdomains (beta., test., www.), and its path must start with /<entity>/<mbid>. A bare MBID is
+ * taken for any entity.
+ */
+export function parseMbRef(text: string, entity: string): string | null {
+  const t = text.trim();
+  if (new RegExp(`^${MBID_PATTERN}$`, "i").test(t)) return t.toLowerCase();
+  let url: URL;
+  try {
+    url = new URL(t);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  const host = url.hostname.toLowerCase();
+  if (host !== "musicbrainz.org" && !host.endsWith(".musicbrainz.org")) return null;
+  const m = new RegExp(`^/${entity}/(${MBID_PATTERN})(?:/|$)`, "i").exec(url.pathname);
+  return m ? m[1].toLowerCase() : null;
+}
+
+/**
  * An "artist-credit" array as one phrase: each credited name (not artist.name) followed by its join phrase, untrimmed.
  * A missing or non-string name or join phrase counts as empty, and a member that is not an object is left out.
  */

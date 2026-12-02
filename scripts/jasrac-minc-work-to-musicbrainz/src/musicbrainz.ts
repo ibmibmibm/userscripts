@@ -1,4 +1,4 @@
-import { isJson, luceneQuote, MBID_PATTERN, objects, str, strings, type Json } from "../../../lib/musicbrainz-json";
+import { isJson, luceneQuote, objects, parseMbRef, str, strings, type Json } from "../../../lib/musicbrainz-json";
 import { createRequestQueue, type RequestQueue } from "../../../lib/musicbrainz-queue";
 import { mbGetJson } from "../../../lib/musicbrainz-request";
 import type { MbRelation, MbWork, WorkHit } from "./types";
@@ -141,22 +141,7 @@ export async function lookupWork(mbid: string, opts: MbOptions = {}): Promise<Mb
   return toMbWork(json);
 }
 
-/**
- * MBID from a bare MBID or a MusicBrainz work URL, lower-cased; null otherwise. The URL must be http or https on
- * musicbrainz.org or one of its subdomains (beta., test., www.), and its path must start with /work/<mbid>.
- */
+/** MBID from a bare MBID or a MusicBrainz work URL, lower-cased; null otherwise. See parseMbRef. */
 export function parseWorkRef(text: string): string | null {
-  const t = text.trim();
-  if (new RegExp(`^${MBID_PATTERN}$`, "i").test(t)) return t.toLowerCase();
-  let url: URL;
-  try {
-    url = new URL(t);
-  } catch {
-    return null;
-  }
-  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
-  const host = url.hostname.toLowerCase();
-  if (host !== "musicbrainz.org" && !host.endsWith(".musicbrainz.org")) return null;
-  const m = new RegExp(`^/work/(${MBID_PATTERN})(?:/|$)`, "i").exec(url.pathname);
-  return m ? m[1].toLowerCase() : null;
+  return parseMbRef(text, "work");
 }

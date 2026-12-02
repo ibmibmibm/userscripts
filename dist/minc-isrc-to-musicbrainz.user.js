@@ -30,6 +30,21 @@
     return '"' + s.replace(/(["\\])/g, "\\$1") + '"';
   }
   var MBID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+  function parseMbRef(text2, entity) {
+    const t = text2.trim();
+    if (new RegExp(`^${MBID_PATTERN}$`, "i").test(t)) return t.toLowerCase();
+    let url;
+    try {
+      url = new URL(t);
+    } catch {
+      return null;
+    }
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    const host = url.hostname.toLowerCase();
+    if (host !== "musicbrainz.org" && !host.endsWith(".musicbrainz.org")) return null;
+    const m = new RegExp(`^/${entity}/(${MBID_PATTERN})(?:/|$)`, "i").exec(url.pathname);
+    return m ? m[1].toLowerCase() : null;
+  }
   function artistCreditPhrase(credit) {
     const s = (v) => typeof v === "string" ? v : "";
     return objects(credit).map((c) => s(c.name) + s(c.joinphrase)).join("");
@@ -235,19 +250,7 @@
     return unusable;
   }
   function parseReleaseRef(text2) {
-    const t = text2.trim();
-    if (new RegExp(`^${MBID_PATTERN}$`, "i").test(t)) return t.toLowerCase();
-    let url;
-    try {
-      url = new URL(t);
-    } catch {
-      return null;
-    }
-    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
-    const host = url.hostname.toLowerCase();
-    if (host !== "musicbrainz.org" && !host.endsWith(".musicbrainz.org")) return null;
-    const m = new RegExp(`^/release/(${MBID_PATTERN})(?:/|$)`, "i").exec(url.pathname);
-    return m ? m[1].toLowerCase() : null;
+    return parseMbRef(text2, "release");
   }
   async function lookupRelease(mbid, fetchFn = fetch, schedule = mbQueue, signal) {
     const url = `${WS}${encodeURIComponent(mbid)}?fmt=json&inc=artist-credits+labels+media`;
