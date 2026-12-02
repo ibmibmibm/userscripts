@@ -28,6 +28,15 @@ describe("matchTitle", () => {
     const s = scoreRow({ ...q, artist: "", lyricist: "", composer: "" }, row({ title: "Lemon(ドラマ 主題歌)", matchTitle: "Lemon" }));
     expect(s.matched).toEqual(["title"]);
   });
+
+  it("also matches the full displayed title, and counts the title once", () => {
+    const r = row({ title: "Lemon(ドラマ 主題歌)", matchTitle: "Lemon", artist: "米津玄師" });
+    const full = scoreRow({ ...q, title: "Lemon(ドラマ 主題歌)", lyricist: "", composer: "" }, r);
+    expect(full.matched).toEqual(["title", "artist"]);
+    expect(full.score).toBe(2);
+    const both = scoreRow({ ...q, lyricist: "", composer: "" }, r);
+    expect(both.score).toBe(2);
+  });
 });
 
 describe("rankRows", () => {

@@ -772,8 +772,12 @@
     if (field === "title") return query.title.length > 0 && query.title === fold(value);
     return preparedNamesOverlap(query.names[field], value);
   }
+  function rowFieldMatches(field, query, row2) {
+    if (field === "title" && row2.matchTitle !== void 0 && fieldMatches(field, query, row2.matchTitle)) return true;
+    return fieldMatches(field, query, row2[field]);
+  }
   function scorePrepared(query, row2) {
-    const matched = FIELDS.filter((f) => fieldMatches(f, query, f === "title" ? row2.matchTitle ?? row2.title : row2[f]));
+    const matched = FIELDS.filter((f) => rowFieldMatches(f, query, row2));
     return { row: row2, score: matched.length, matched };
   }
   function rankRows(query, rows) {

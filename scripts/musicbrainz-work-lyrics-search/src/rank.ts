@@ -23,8 +23,14 @@ function fieldMatches(field: Field, query: PreparedQuery, value: string): boolea
   return preparedNamesOverlap(query.names[field], value);
 }
 
+/** The title matches the displayed title or the shorter comparison title; either counts once. */
+function rowFieldMatches(field: Field, query: PreparedQuery, row: Row): boolean {
+  if (field === "title" && row.matchTitle !== undefined && fieldMatches(field, query, row.matchTitle)) return true;
+  return fieldMatches(field, query, row[field]);
+}
+
 function scorePrepared(query: PreparedQuery, row: Row): ScoredRow {
-  const matched = FIELDS.filter((f) => fieldMatches(f, query, f === "title" ? (row.matchTitle ?? row.title) : row[f]));
+  const matched = FIELDS.filter((f) => rowFieldMatches(f, query, row));
   return { row, score: matched.length, matched };
 }
 

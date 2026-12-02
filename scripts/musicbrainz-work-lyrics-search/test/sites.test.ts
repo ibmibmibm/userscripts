@@ -61,6 +61,14 @@ describe("utaten", () => {
     expect(ranked.filter((s) => s.score > 0).length).toBe(1);
   });
 
+  it("still matches the full tie-in title shown on the row", () => {
+    const rows = utaten.parse(siteDocument("utaten-search", "https://utaten.com/search?title=Lemon"), utaten.origin);
+    const ranked = rankRows({ ...titleOnly, title: "Lemon(ドラマ 「アンナチュラル」 主題歌)" }, rows);
+    expect(ranked[0].row.url).toBe("https://utaten.com/lyric/sa18020902/");
+    expect(ranked[0].matched).toEqual(["title"]);
+    expect(ranked[0].score).toBe(1);
+  });
+
   it("strips tie-in notes but keeps notes that tell versions apart", () => {
     expect(stripTieIn("Lemon(ドラマ 「アンナチュラル」 主題歌)")).toBe("Lemon");
     expect(stripTieIn("Song (映画「X」挿入歌)（TBS系「Y」エンディングテーマ）")).toBe("Song");
