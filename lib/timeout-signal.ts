@@ -49,3 +49,39 @@ export function abortReason(signal: AbortSignal): unknown {
 export function throwIfAborted(signal?: AbortSignal): void {
   if (signal?.aborted) throw abortReason(signal);
 }
+
+/**
+ * Waits `ms` ms, or until `signal` aborts; then it rejects at once with the abort reason, also when
+ * `signal` has already aborted. `sleep` waits in place of a timer, as a test does; an abort still
+ * ends the wait at once even if `sleep` has not resolved. The timer and the abort listener are
+ * removed when the wait ends either way.
+ */
+export function abortableSleep(ms: number, signal?: AbortSignal, sleep?: (ms: number) => Promise<void>): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortReason(signal));
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cleanUp = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const onAbort = () => {
+      cleanUp();
+      reject(abortReason(signal!));
+    };
+    signal?.addEventListener("abort", onAbort);
+    const wait = sleep ? sleep(ms) : new Promise<void>((r) => (timer = setTimeout(r, ms)));
+    wait.then(
+      () => {
+        cleanUp();
+        resolve();
+      },
+      (e) => {
+        cleanUp();
+        reject(e);
+      },
+    );
+  });
+}

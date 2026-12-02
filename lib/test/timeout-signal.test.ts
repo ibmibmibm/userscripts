@@ -1,4 +1,4 @@
-import { abortReason as reasonOf, throwIfAborted, timeoutSignal } from "../timeout-signal";
+import { abortableSleep, abortReason as reasonOf, throwIfAborted, timeoutSignal } from "../timeout-signal";
 
 /** Resolves with the abort reason of `signal`. */
 function abortReason(signal: AbortSignal): Promise<unknown> {
@@ -128,5 +128,52 @@ describe("abortReason", () => {
     const reason = reasonOf({ aborted: true, reason: undefined } as AbortSignal);
     expect(reason).toBeInstanceOf(DOMException);
     expect((reason as DOMException).name).toBe("AbortError");
+  });
+});
+
+describe("abortableSleep", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("resolves after the time and removes its abort listener", async () => {
+    vi.useFakeTimers();
+    const caller = new AbortController();
+    const remove = vi.spyOn(caller.signal, "removeEventListener");
+    let done = false;
+    const p = abortableSleep(1000, caller.signal).then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(999);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await p;
+    expect(remove).toHaveBeenCalledWith("abort", expect.any(Function));
+  });
+
+  it("rejects at once with the abort reason and clears its timer", async () => {
+    vi.useFakeTimers();
+    const caller = new AbortController();
+    const p = abortableSleep(60_000, caller.signal);
+    caller.abort(new Error("stale"));
+    await expect(p).rejects.toEqual(new Error("stale"));
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("rejects at once when the signal has already aborted", async () => {
+    vi.useFakeTimers();
+    const caller = new AbortController();
+    caller.abort();
+    await expect(abortableSleep(1000, caller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("waits with the given sleep in place of a timer, and an abort still ends it", async () => {
+    const sleep = vi.fn((_ms: number) => new Promise<void>(() => {}));
+    const caller = new AbortController();
+    const p = abortableSleep(1234, caller.signal, sleep);
+    expect(sleep).toHaveBeenCalledWith(1234);
+    caller.abort(new Error("gone"));
+    await expect(p).rejects.toEqual(new Error("gone"));
+  });
+
+  it("passes on a rejection of the given sleep", async () => {
+    await expect(abortableSleep(1, undefined, () => Promise.reject(new Error("bad")))).rejects.toEqual(new Error("bad"));
   });
 });

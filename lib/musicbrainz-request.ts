@@ -1,52 +1,11 @@
 import type { RequestQueue } from "./musicbrainz-queue";
-import { throwIfAborted, timeoutSignal } from "./timeout-signal";
+import { abortableSleep, timeoutSignal } from "./timeout-signal";
 
 /** A request with no answer after this long fails. */
 const TIMEOUT_MS = 15000;
 
 /** Most random time in ms added to each 503 retry wait. */
 const RETRY_JITTER_MS = 1000;
-
-/**
- * Waits `ms` ms with `sleep`, or with a timer when `sleep` is not given. When `signal` aborts first,
- * it rejects at once with the abort reason and clears the timer. The abort listener is removed when
- * the wait ends either way.
- */
-function retryWait(ms: number, sleep: ((ms: number) => Promise<void>) | undefined, signal?: AbortSignal): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    try {
-      throwIfAborted(signal);
-    } catch (e) {
-      reject(e);
-      return;
-    }
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const cleanUp = () => {
-      if (timer !== undefined) clearTimeout(timer);
-      signal?.removeEventListener("abort", onAbort);
-    };
-    const onAbort = () => {
-      cleanUp();
-      try {
-        throwIfAborted(signal);
-      } catch (e) {
-        reject(e);
-      }
-    };
-    signal?.addEventListener("abort", onAbort);
-    const wait = sleep ? sleep(ms) : new Promise<void>((r) => (timer = setTimeout(r, ms)));
-    wait.then(
-      () => {
-        cleanUp();
-        resolve();
-      },
-      (e) => {
-        cleanUp();
-        reject(e);
-      },
-    );
-  });
-}
 
 export interface MbGetOptions {
   /** Every attempt, each retry too, waits for its turn here. */
@@ -90,7 +49,8 @@ export async function mbGetJson(url: string, opts: MbGetOptions): Promise<unknow
       opts.signal,
     );
     if (res.status === 503 && attempt < retries) {
-      await retryWait(delay + Math.floor(random() * RETRY_JITTER_MS), opts.sleep, opts.signal);
+      // The wait rejects with the abort reason when the signal aborts, which ends the retries.
+      await abortableSleep(delay + Math.floor(random() * RETRY_JITTER_MS), opts.signal, opts.sleep);
       continue;
     }
     if (res.status === 404 && opts.notFound) throw opts.notFound();

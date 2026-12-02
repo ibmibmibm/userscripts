@@ -1,4 +1,4 @@
-import { abortReason } from "./timeout-signal";
+import { abortableSleep, abortReason } from "./timeout-signal";
 
 /** The MusicBrainz web service allows an average of one request per second per IP address. */
 export const MB_REQUEST_GAP_MS = 1000;
@@ -18,17 +18,12 @@ export interface RequestQueueOptions {
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
 
-/** Waits `ms` ms, or until `signal` aborts. It clears its timer and listener either way. */
+/**
+ * Waits `ms` ms, or until `signal` aborts. It clears its timer and listener either way and always
+ * resolves: the queue itself skips a turn whose signal has aborted.
+ */
 function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise<void>((resolve) => {
-    const done = () => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", done);
-      resolve();
-    };
-    const timer = setTimeout(done, ms);
-    signal?.addEventListener("abort", done, { once: true });
-  });
+  return abortableSleep(ms, signal).catch(() => {});
 }
 
 /**

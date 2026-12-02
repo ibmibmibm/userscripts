@@ -66,21 +66,40 @@
   function abortReason(signal) {
     return signal.reason !== void 0 ? signal.reason : new DOMException("The operation was aborted.", "AbortError");
   }
-  function throwIfAborted(signal) {
-    if (signal?.aborted) throw abortReason(signal);
+  function abortableSleep(ms, signal, sleep) {
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(abortReason(signal));
+        return;
+      }
+      let timer;
+      const cleanUp = () => {
+        if (timer !== void 0) clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+      };
+      const onAbort = () => {
+        cleanUp();
+        reject(abortReason(signal));
+      };
+      signal?.addEventListener("abort", onAbort);
+      const wait = sleep ? sleep(ms) : new Promise((r) => timer = setTimeout(r, ms));
+      wait.then(
+        () => {
+          cleanUp();
+          resolve();
+        },
+        (e) => {
+          cleanUp();
+          reject(e);
+        }
+      );
+    });
   }
 
   // lib/musicbrainz-queue.ts
   var MB_REQUEST_GAP_MS = 1e3;
   function defaultSleep(ms, signal) {
-    return new Promise((resolve) => {
-      const done = () => {
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", done);
-        resolve();
-      };
-      const timer = setTimeout(done, ms);
-      signal?.addEventListener("abort", done, { once: true });
+    return abortableSleep(ms, signal).catch(() => {
     });
   }
   function createRequestQueue(opts = {}) {
@@ -136,41 +155,6 @@
   // lib/musicbrainz-request.ts
   var TIMEOUT_MS = 15e3;
   var RETRY_JITTER_MS = 1e3;
-  function retryWait(ms, sleep, signal) {
-    return new Promise((resolve, reject) => {
-      try {
-        throwIfAborted(signal);
-      } catch (e) {
-        reject(e);
-        return;
-      }
-      let timer;
-      const cleanUp = () => {
-        if (timer !== void 0) clearTimeout(timer);
-        signal?.removeEventListener("abort", onAbort);
-      };
-      const onAbort = () => {
-        cleanUp();
-        try {
-          throwIfAborted(signal);
-        } catch (e) {
-          reject(e);
-        }
-      };
-      signal?.addEventListener("abort", onAbort);
-      const wait = sleep ? sleep(ms) : new Promise((r) => timer = setTimeout(r, ms));
-      wait.then(
-        () => {
-          cleanUp();
-          resolve();
-        },
-        (e) => {
-          cleanUp();
-          reject(e);
-        }
-      );
-    });
-  }
   async function mbGetJson(url, opts) {
     const fetchFn = opts.fetchFn ?? fetch;
     const retries = opts.retries503 ?? 0;
@@ -182,7 +166,7 @@
         opts.signal
       );
       if (res.status === 503 && attempt < retries) {
-        await retryWait(delay + Math.floor(random() * RETRY_JITTER_MS), opts.sleep, opts.signal);
+        await abortableSleep(delay + Math.floor(random() * RETRY_JITTER_MS), opts.signal, opts.sleep);
         continue;
       }
       if (res.status === 404 && opts.notFound) throw opts.notFound();
