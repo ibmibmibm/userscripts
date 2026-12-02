@@ -1,6 +1,7 @@
 import { productionDeps, RECHECK_DELAY_MS, siteOf, watch } from "../src/main";
 import { createRequestQueue } from "../../../lib/musicbrainz-queue";
 import { lookupWork, searchByTitle, toMbWork } from "../src/musicbrainz";
+import { createMatchStore, inMemoryStore } from "../src/store";
 import type { UiDeps } from "../src/ui";
 import { emptyDocument, jwidDocument, mbJson, mincDocument } from "./helpers";
 
@@ -11,6 +12,8 @@ const deps: UiDeps = {
   lookupWork: async () => {
     throw new Error("unused");
   },
+  searchEntities: async () => [],
+  matches: createMatchStore(inMemoryStore(), () => 1),
   open: () => null,
 };
 

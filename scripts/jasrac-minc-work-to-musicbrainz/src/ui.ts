@@ -1,15 +1,22 @@
 import { el, statusRegion } from "../../../lib/dom";
 import { diffWork, isEmpty, type WorkDiff } from "./diff";
-import { mapCredits, relLabel, workKind, type SeedRel, type SkippedCredit, type WorkKind } from "./mapping";
+import { mapCredits, relLabel, workKind, type SeedRel, type SkippedCredit, type TargetType, type WorkKind } from "./mapping";
+import { applyPicks, chooseMatch, type Pick } from "./match";
 import { MbNotFound, parseWorkRef } from "./musicbrainz";
 import { displayTitle } from "./normalize";
+import { createPickCell, type LookupState, type PickCell } from "./pick-cell";
 import { buildCreateUrl, buildEditUrl, fitUrl, MAX_URL } from "./seed";
-import type { MbWork, WorkHit, WorkInfo } from "./types";
+import { matchKey, type MatchStore } from "./store";
+import type { EntityHit, MbWork, WorkHit, WorkInfo } from "./types";
 
 export const MARKER = "jasrac-minc-mb";
 
 export interface UiDeps {
   version: string;
+  /** Searches the artists or labels for a credit name. `signal` aborts when the panel goes away. */
+  searchEntities: (type: TargetType, name: string, signal?: AbortSignal) => Promise<EntityHit[]>;
+  /** The chosen matches and the MusicBrainz recent list. */
+  matches: MatchStore;
   /** `signal` aborts when the panel no longer needs the search, so a queued request can be skipped. */
   searchByIswc: (iswc: string, signal?: AbortSignal) => Promise<WorkHit[]>;
   searchByTitle: (title: string, signal?: AbortSignal) => Promise<WorkHit[]>;
@@ -95,11 +102,114 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
   const relsTable = el(doc, "table", `${MARKER}-rels`);
   const thead = el(doc, "thead");
   const hr = el(doc, "tr");
-  for (const h of ["Relationship", "Target", "From"]) hr.appendChild(el(doc, "th", "", h));
+  for (const h of ["Relationship", "Target", "From", "MusicBrainz"]) hr.appendChild(el(doc, "th", "", h));
   thead.appendChild(hr);
   const tbody = el(doc, "tbody");
   relsTable.append(thead, tbody);
   const skippedLine = el(doc, "div", `${MARKER}-skipped`);
+
+  // The entity search of each credit name, by matchKey. A name is searched once per panel, and the
+  // user's choice for it stays while the page updates the credits.
+  const entityLookups = new Map<string, LookupState>();
+  const entityAborts = new Map<string, AbortController>();
+  const manualPicks = new Map<string, Pick>();
+  const touched = new Set<string>();
+  let cells: { key: string; type: TargetType; target: string; cell: PickCell }[] = [];
+
+  /** The pick of each credit name: the user's choice, else chooseMatch. A cache hit is marked as used once. */
+  const currentPicks = (): Map<string, Pick> => {
+    const picks = new Map<string, Pick>();
+    for (const s of state.seeds) {
+      const key = matchKey(s.targetType, s.target);
+      if (picks.has(key)) continue;
+      const manual = manualPicks.get(key);
+      if (manual) {
+        picks.set(key, manual);
+        continue;
+      }
+      const lookup = entityLookups.get(key);
+      const pick = chooseMatch({
+        type: s.targetType,
+        target: s.target,
+        work: state.work,
+        cached: deps.matches.get(key),
+        hits: Array.isArray(lookup) ? lookup : null,
+        recent: deps.matches.recent(s.targetType),
+      });
+      if (pick.source === "cache" && !touched.has(key)) {
+        touched.add(key);
+        deps.matches.touch(key);
+      }
+      picks.set(key, pick);
+    }
+    return picks;
+  };
+
+  const pickedSeeds = () => applyPicks(state.seeds, currentPicks());
+
+  /** Shows the picks in every cell and works out the diff again when a work is loaded. */
+  const renderPicks = () => {
+    const picks = currentPicks();
+    for (const c of cells) {
+      c.cell.render({
+        type: c.type,
+        target: c.target,
+        lookup: entityLookups.get(c.key) ?? "loading",
+        pick: picks.get(c.key)!,
+        recent: deps.matches.recent(c.type),
+      });
+    }
+    if (!state.work) return;
+    const before = JSON.stringify(state.diff);
+    state.diff = diffWork(info, applyPicks(state.seeds, picks), state.kind, state.work);
+    if (JSON.stringify(state.diff) !== before) renderDiff();
+  };
+
+  /** Searches a credit name. A result for a retired or removed panel is dropped. */
+  const startEntityLookup = (key: string, type: TargetType, target: string) => {
+    if (dispose?.aborted) return;
+    entityAborts.get(key)?.abort();
+    const ctl = new AbortController();
+    entityAborts.set(key, ctl);
+    entityLookups.set(key, "loading");
+    renderPicks();
+    deps.searchEntities(type, target, ctl.signal).then(
+      (hits) => {
+        if (ctl.signal.aborted || !panel.isConnected) return;
+        entityLookups.set(key, hits);
+        renderPicks();
+      },
+      () => {
+        // An aborted search was abandoned on purpose, so it shows no error.
+        if (ctl.signal.aborted || !panel.isConnected) return;
+        entityLookups.set(key, "failed");
+        renderPicks();
+      },
+    );
+  };
+
+  /** Starts the search of each credit name that has none yet. */
+  const ensureEntityLookups = () => {
+    for (const s of state.seeds) {
+      const key = matchKey(s.targetType, s.target);
+      if (!entityLookups.has(key)) startEntityLookup(key, s.targetType, s.target);
+    }
+  };
+
+  /** The user's choice for a credit name; it goes to the cache at once. */
+  const choosePick = (key: string, target: string, mbid: string | null, name: string) => {
+    manualPicks.set(key, mbid ? { mbid, name, source: "manual" } : { mbid: null, name: target, source: "manual" });
+    deps.matches.put(key, mbid, mbid ? name : target);
+    clearFallback();
+    renderPicks();
+  };
+
+  /** Opening a URL confirms the automatic picks that it seeds, so they go to the cache. */
+  const rememberPicks = () => {
+    for (const [key, p] of currentPicks()) {
+      if (p.mbid && (p.source === "work" || p.source === "exact" || p.source === "recent")) deps.matches.put(key, p.mbid, p.name);
+    }
+  };
 
   /** Works out the relationships from the credits of `info` and shows them with the summary. */
   const renderInfo = () => {
@@ -112,13 +222,23 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
       .join(" / ");
     summary.textContent = `${displayTitle(info.title)}${ids ? ` (${ids})` : ""} — ${state.kind}`;
     tbody.textContent = "";
+    cells = [];
     for (const r of state.seeds) {
       const tr = el(doc, "tr");
       tr.appendChild(el(doc, "td", "", r.label));
       tr.appendChild(el(doc, "td", "", r.target));
       tr.appendChild(el(doc, "td", "", r.from.map((c) => `${c.source} ${c.role} ${c.name}`).join(", ")));
+      const key = matchKey(r.targetType, r.target);
+      const cell = createPickCell(
+        doc,
+        (mbid, name) => choosePick(key, r.target, mbid, name),
+        () => startEntityLookup(key, r.targetType, r.target),
+      );
+      tr.appendChild(cell.element);
+      cells.push({ key, type: r.targetType, target: r.target, cell });
       tbody.appendChild(tr);
     }
+    renderPicks();
     skippedLine.textContent =
       state.skipped.length > 0
         ? `Skipped: ${state.skipped.map((s) => `${s.credit.role} ${s.credit.name} (${s.reason})`).join("; ")}`
@@ -281,9 +401,10 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
       (work) => {
         if (seq !== state.seq || !panel.isConnected) return;
         state.work = work;
-        state.diff = diffWork(info, state.seeds, state.kind, work);
+        state.diff = diffWork(info, pickedSeeds(), state.kind, work);
         setStatus("");
         renderDiff();
+        renderPicks();
       },
       (err: unknown) => {
         // A cancelled lookup was abandoned on purpose, so its abort error is not shown.
@@ -305,6 +426,7 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
     () => {
       cancelLookup();
       cancelSearch();
+      for (const ctl of entityAborts.values()) ctl.abort();
     },
     { once: true },
   );
@@ -320,6 +442,7 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
     state.diff = null;
     syncPicker();
     renderDiff();
+    renderPicks();
     if (mbid) runLookup();
     else setStatus("");
   };
@@ -402,6 +525,7 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
     }
     const { url, dropped } = fit;
     if (dropped.length > 0) notice.textContent = `Edit note shortened: ${dropped.join(", ")}`;
+    rememberPicks();
     const win = deps.open(url);
     if (win === null) {
       const a = el(doc, "a", `${MARKER}-link`, "Popup blocked, open this link");
@@ -415,7 +539,7 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
 
   create.addEventListener("click", () => {
     if (state.pageChanged) return;
-    openUrl((note) => buildCreateUrl(info, state.seeds, state.kind, note));
+    openUrl((note) => buildCreateUrl(info, pickedSeeds(), state.kind, note));
   });
   update.addEventListener("click", () => {
     if (state.pageChanged || !state.target || !state.diff) return;
@@ -433,6 +557,7 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
     if (area?.parentNode) area.parentNode.insertBefore(panel, area);
     else doc.body.prepend(panel);
   }
+  ensureEntityLookups();
 
   /**
    * A title search and its results belong to the title that was searched. When the title changes,
@@ -454,11 +579,9 @@ export function enhancePage(doc: Document, initial: WorkInfo, deps: UiDeps, disp
     info = next;
     clearFallback();
     if (titleChanged) dropTitleSearch();
+    // renderInfo works out the diff again through renderPicks.
     renderInfo();
-    if (!state.work) return;
-    const before = JSON.stringify(state.diff);
-    state.diff = diffWork(info, state.seeds, state.kind, state.work);
-    if (JSON.stringify(state.diff) !== before) renderDiff();
+    ensureEntityLookups();
   };
 
   const setPageChanged = (changed: boolean) => {

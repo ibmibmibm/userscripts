@@ -2,8 +2,9 @@ import { createRequestQueue } from "../../../lib/musicbrainz-queue";
 import { lookupWork, MbNotFound, searchByTitle, toMbWork, toWorkHit } from "../src/musicbrainz";
 import { parseJwid, parseMinc } from "../src/parser";
 import { enhancePage, MARKER, type UiDeps } from "../src/ui";
+import { createMatchStore } from "../src/store";
 import type { MbWork, WorkHit } from "../src/types";
-import { jwidDocument, mbJson, mincDocument } from "./helpers";
+import { jwidDocument, mbJson, memoryStore, mincDocument } from "./helpers";
 
 const LEMON = "d69ecd96-bb2c-461f-9762-29102d2b50a1";
 const lemonHit = (): WorkHit => toWorkHit((mbJson("mb-work-search-iswc") as { works: unknown[] }).works[0]);
@@ -20,6 +21,8 @@ function deps(over: Partial<UiDeps> = {}) {
     searchByIswc: async () => [],
     searchByTitle: async () => [],
     lookupWork: async () => lemonWork(),
+    searchEntities: async () => [],
+    matches: createMatchStore(memoryStore(), () => 1),
     open: (url) => {
       opened.push(url);
       return {} as Window;

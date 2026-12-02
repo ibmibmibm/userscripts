@@ -34,3 +34,19 @@ export function emptyDocument(url = "https://example.invalid/"): Document {
 export function mbJson(name: string): unknown {
   return JSON.parse(readFileSync(`${FIXTURES}${name}.json`, "utf8"));
 }
+
+/** An in-memory Store, as GM storage would keep it (values are copied through JSON). */
+export function memoryStore(init: Record<string, unknown> = {}): {
+  data: Record<string, unknown>;
+  get<T>(key: string, fallback: T): T;
+  set(key: string, value: unknown): void;
+} {
+  const data: Record<string, unknown> = { ...init };
+  return {
+    data,
+    get: <T>(key: string, fallback: T): T => (key in data ? (data[key] as T) : fallback),
+    set: (key: string, value: unknown) => {
+      data[key] = JSON.parse(JSON.stringify(value));
+    },
+  };
+}

@@ -266,6 +266,23 @@
   async function searchByTitle(title, opts = {}) {
     return search(titleQuery(title), opts);
   }
+  function toEntityHit(json) {
+    const j = json ?? {};
+    const area = isJson(j.area) ? str(j.area.name) : null;
+    return {
+      mbid: (str(j.id) ?? "").toLowerCase(),
+      name: str(j.name) ?? "",
+      sortName: str(j["sort-name"]) ?? "",
+      aliases: objects(j.aliases).flatMap((a) => [str(a.name), str(a["sort-name"])].filter((s) => !!s)),
+      disambiguation: str(j.disambiguation),
+      type: str(j.type),
+      area
+    };
+  }
+  async function searchEntities(type, name, opts = {}) {
+    const body = await request(`${type}/?fmt=json&limit=10&query=${encodeURIComponent(luceneQuote(name))}`, opts);
+    return objects(type === "artist" ? body?.artists : body?.labels).map(toEntityHit);
+  }
   function checkWork(json, mbid) {
     const id = isJson(json) ? str(json.id) : null;
     if (id === null) throw new Error("MusicBrainz returned no work for this MBID");
@@ -496,6 +513,69 @@
     };
   }
 
+  // scripts/jasrac-minc-work-to-musicbrainz/src/store.ts
+  var CACHE_KEY = "matchCache";
+  var RECENT_KEY = "recentEntities";
+  var DAY_MS = 24 * 3600 * 1e3;
+  var MAX_AGE_MS = 365 * DAY_MS;
+  var TYPES = ["artist", "label"];
+  var MBID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  function matchKey(type, target) {
+    return `${type}:${target}`;
+  }
+  function isObject(v) {
+    return typeof v === "object" && v !== null && !Array.isArray(v);
+  }
+  function isMatch(v) {
+    return isObject(v) && (v.mbid === null || typeof v.mbid === "string") && typeof v.name === "string" && typeof v.used === "number";
+  }
+  function readCache(store) {
+    const raw = store.get(CACHE_KEY, {});
+    const out = {};
+    if (isObject(raw)) {
+      for (const [k, v] of Object.entries(raw)) if (isMatch(v)) out[k] = v;
+    }
+    return out;
+  }
+  function readRecent(store) {
+    const raw = store.get(RECENT_KEY, {});
+    const out = { artist: {}, label: {} };
+    if (!isObject(raw)) return out;
+    for (const type of TYPES) {
+      const list = raw[type];
+      if (!isObject(list)) continue;
+      for (const [id, seen] of Object.entries(list)) if (MBID.test(id) && typeof seen === "number") out[type][id] = seen;
+    }
+    return out;
+  }
+  function createMatchStore(store, now) {
+    return {
+      get: (key2) => readCache(store)[key2] ?? null,
+      put: (key2, mbid, name) => {
+        const cache = readCache(store);
+        cache[key2] = { mbid: mbid === null ? null : mbid.toLowerCase(), name, used: now() };
+        store.set(CACHE_KEY, cache);
+      },
+      touch: (key2) => {
+        const cache = readCache(store);
+        const entry = cache[key2];
+        if (!entry) return;
+        cache[key2] = { ...entry, used: now() };
+        store.set(CACHE_KEY, cache);
+      },
+      recent: (type) => new Set(Object.keys(readRecent(store)[type]))
+    };
+  }
+  function inMemoryStore() {
+    const data = /* @__PURE__ */ new Map();
+    return {
+      get: (key2, fallback) => data.has(key2) ? data.get(key2) : fallback,
+      set: (key2, value) => {
+        data.set(key2, value);
+      }
+    };
+  }
+
   // lib/dom.ts
   function el(doc, tag, className = "", text = "") {
     const e = doc.createElement(tag);
@@ -672,10 +752,10 @@ ${name.toLowerCase()}`;
       const entry = { rel, attributes: relAttributes(rel) };
       const names = rel.credit === "" ? [rel.name, rel.sortName] : [rel.name, rel.sortName, rel.credit];
       const keys = new Set(names.map((name) => relKey(rel.linkTypeId, targetName(name))));
-      for (const key of keys) {
-        const list = index.get(key);
+      for (const key2 of keys) {
+        const list = index.get(key2);
         if (list) list.push(entry);
-        else index.set(key, [entry]);
+        else index.set(key2, [entry]);
       }
     }
     return index;
@@ -708,6 +788,103 @@ ${name.toLowerCase()}`;
   }
   function isEmpty(diff) {
     return diff.iswc === null && diff.jasracCode === null && diff.nextoneCode === null && diff.typeId === null && diff.rels.length === 0;
+  }
+
+  // scripts/jasrac-minc-work-to-musicbrainz/src/match.ts
+  function key(name) {
+    return targetName(fold(name)).toLowerCase();
+  }
+  function sameName(names, target) {
+    const t = key(target);
+    return names.some((n) => n !== "" && key(n) === t);
+  }
+  function isExact(hit, target) {
+    return sameName([hit.name, hit.sortName, ...hit.aliases], target);
+  }
+  function workTarget(work, type, target) {
+    const found = /* @__PURE__ */ new Map();
+    for (const r of work.relations) {
+      if (r.targetType !== type || r.mbid === "") continue;
+      if (sameName([r.name, r.sortName, r.credit], target)) found.set(r.mbid, r.name);
+    }
+    if (found.size !== 1) return null;
+    const [[mbid, name]] = [...found];
+    return { mbid, name };
+  }
+  function chooseMatch(input) {
+    const { type, target, work, cached, hits, recent } = input;
+    const own = work ? workTarget(work, type, target) : null;
+    if (own) return { ...own, source: "work" };
+    if (cached) return { mbid: cached.mbid, name: cached.name, source: "cache" };
+    const exact = (hits ?? []).filter((h) => isExact(h, target));
+    if (exact.length === 1) return { mbid: exact[0].mbid, name: exact[0].name, source: "exact" };
+    const recentExact = exact.filter((h) => recent.has(h.mbid));
+    if (recentExact.length === 1) return { mbid: recentExact[0].mbid, name: recentExact[0].name, source: "recent" };
+    return { mbid: null, name: target, source: "none" };
+  }
+  function applyPicks(seeds, picks) {
+    return seeds.map((s) => ({ ...s, mbid: picks.get(matchKey(s.targetType, s.target))?.mbid ?? null }));
+  }
+
+  // scripts/jasrac-minc-work-to-musicbrainz/src/pick-cell.ts
+  var MARKER = "jasrac-minc-mb";
+  function hitText(h, exact, recent) {
+    return h.name + (h.disambiguation ? ` (${h.disambiguation})` : "") + (h.type ? ` · ${h.type}` : "") + (h.area ? ` · ${h.area}` : "") + (exact ? " · exact" : "") + (recent ? " · recent" : "");
+  }
+  function options(s) {
+    const hits = Array.isArray(s.lookup) ? s.lookup : [];
+    const sorted = [...hits.filter((h) => s.recent.has(h.mbid)), ...hits.filter((h) => !s.recent.has(h.mbid))];
+    const out = [{ value: "", text: "name only" }];
+    for (const h of sorted) out.push({ value: h.mbid, text: hitText(h, isExact(h, s.target), s.recent.has(h.mbid)) });
+    if (s.pick.mbid && !hits.some((h) => h.mbid === s.pick.mbid)) out.push({ value: s.pick.mbid, text: s.pick.name });
+    return out;
+  }
+  function createPickCell(doc, onChange, onRetry) {
+    const element = el(doc, "td", `${MARKER}-pick-cell`);
+    const select = el(doc, "select", `${MARKER}-pick`);
+    select.setAttribute("aria-label", "MusicBrainz entity");
+    const link = el(doc, "a", `${MARKER}-pick-link`, "open");
+    link.target = "_blank";
+    link.rel = "noopener";
+    const status = el(doc, "span", `${MARKER}-pick-status`);
+    element.append(select, " ", status);
+    let shown = "";
+    select.addEventListener("change", () => {
+      const opt = select.selectedOptions[0];
+      if (select.value === "") onChange(null, "");
+      else onChange(select.value, opt?.dataset.name ?? opt?.textContent ?? "");
+    });
+    const render = (s) => {
+      const opts = options(s);
+      const key2 = JSON.stringify(opts);
+      if (key2 !== shown) {
+        shown = key2;
+        select.textContent = "";
+        const hits = Array.isArray(s.lookup) ? s.lookup : [];
+        for (const o of opts) {
+          const option = el(doc, "option", "", o.text);
+          option.value = o.value;
+          option.dataset.name = hits.find((h) => h.mbid === o.value)?.name ?? o.text;
+          select.appendChild(option);
+        }
+      }
+      select.value = s.pick.mbid ?? "";
+      if (s.pick.mbid) {
+        link.href = `https://musicbrainz.org/${s.type}/${s.pick.mbid}`;
+        if (!link.parentNode) select.after(" ", link);
+      } else if (link.parentNode) {
+        link.previousSibling?.remove();
+        link.remove();
+      }
+      status.textContent = s.lookup === "loading" ? "looking up…" : s.lookup === "failed" ? "lookup failed " : "";
+      if (s.lookup === "failed") {
+        const retry = el(doc, "button", `${MARKER}-pick-retry`, "Retry");
+        retry.type = "button";
+        retry.addEventListener("click", onRetry);
+        status.appendChild(retry);
+      }
+    };
+    return { element, render };
   }
 
   // scripts/jasrac-minc-work-to-musicbrainz/src/note.ts
@@ -805,7 +982,7 @@ ${name.toLowerCase()}`;
   }
 
   // scripts/jasrac-minc-work-to-musicbrainz/src/ui.ts
-  var MARKER = "jasrac-minc-mb";
+  var MARKER2 = "jasrac-minc-mb";
   var PANEL_STYLE = "margin:8px 0;padding:8px;border:1px solid #999;background:#f7f7ff;color:#000;font-size:13px;line-height:1.5";
   function enhancePage(doc, initial, deps, dispose) {
     let info = initial;
@@ -825,20 +1002,106 @@ ${name.toLowerCase()}`;
       titleStatus: false,
       lookup: null
     };
-    const panel = el(doc, "div", `${MARKER}-panel`);
-    panel.classList.add(MARKER);
+    const panel = el(doc, "div", `${MARKER2}-panel`);
+    panel.classList.add(MARKER2);
     panel.style.cssText = PANEL_STYLE;
-    const heading = el(doc, "div", `${MARKER}-heading`, `MusicBrainz (${deps.version})`);
+    const heading = el(doc, "div", `${MARKER2}-heading`, `MusicBrainz (${deps.version})`);
     heading.style.fontWeight = "bold";
-    const summary = el(doc, "div", `${MARKER}-summary`);
-    const relsTable = el(doc, "table", `${MARKER}-rels`);
+    const summary = el(doc, "div", `${MARKER2}-summary`);
+    const relsTable = el(doc, "table", `${MARKER2}-rels`);
     const thead = el(doc, "thead");
     const hr = el(doc, "tr");
-    for (const h of ["Relationship", "Target", "From"]) hr.appendChild(el(doc, "th", "", h));
+    for (const h of ["Relationship", "Target", "From", "MusicBrainz"]) hr.appendChild(el(doc, "th", "", h));
     thead.appendChild(hr);
     const tbody = el(doc, "tbody");
     relsTable.append(thead, tbody);
-    const skippedLine = el(doc, "div", `${MARKER}-skipped`);
+    const skippedLine = el(doc, "div", `${MARKER2}-skipped`);
+    const entityLookups = /* @__PURE__ */ new Map();
+    const entityAborts = /* @__PURE__ */ new Map();
+    const manualPicks = /* @__PURE__ */ new Map();
+    const touched = /* @__PURE__ */ new Set();
+    let cells = [];
+    const currentPicks = () => {
+      const picks = /* @__PURE__ */ new Map();
+      for (const s of state.seeds) {
+        const key2 = matchKey(s.targetType, s.target);
+        if (picks.has(key2)) continue;
+        const manual = manualPicks.get(key2);
+        if (manual) {
+          picks.set(key2, manual);
+          continue;
+        }
+        const lookup = entityLookups.get(key2);
+        const pick = chooseMatch({
+          type: s.targetType,
+          target: s.target,
+          work: state.work,
+          cached: deps.matches.get(key2),
+          hits: Array.isArray(lookup) ? lookup : null,
+          recent: deps.matches.recent(s.targetType)
+        });
+        if (pick.source === "cache" && !touched.has(key2)) {
+          touched.add(key2);
+          deps.matches.touch(key2);
+        }
+        picks.set(key2, pick);
+      }
+      return picks;
+    };
+    const pickedSeeds = () => applyPicks(state.seeds, currentPicks());
+    const renderPicks = () => {
+      const picks = currentPicks();
+      for (const c of cells) {
+        c.cell.render({
+          type: c.type,
+          target: c.target,
+          lookup: entityLookups.get(c.key) ?? "loading",
+          pick: picks.get(c.key),
+          recent: deps.matches.recent(c.type)
+        });
+      }
+      if (!state.work) return;
+      const before = JSON.stringify(state.diff);
+      state.diff = diffWork(info, applyPicks(state.seeds, picks), state.kind, state.work);
+      if (JSON.stringify(state.diff) !== before) renderDiff();
+    };
+    const startEntityLookup = (key2, type, target) => {
+      if (dispose?.aborted) return;
+      entityAborts.get(key2)?.abort();
+      const ctl = new AbortController();
+      entityAborts.set(key2, ctl);
+      entityLookups.set(key2, "loading");
+      renderPicks();
+      deps.searchEntities(type, target, ctl.signal).then(
+        (hits) => {
+          if (ctl.signal.aborted || !panel.isConnected) return;
+          entityLookups.set(key2, hits);
+          renderPicks();
+        },
+        () => {
+          if (ctl.signal.aborted || !panel.isConnected) return;
+          entityLookups.set(key2, "failed");
+          renderPicks();
+        }
+      );
+    };
+    const ensureEntityLookups = () => {
+      for (const s of state.seeds) {
+        const key2 = matchKey(s.targetType, s.target);
+        if (!entityLookups.has(key2)) startEntityLookup(key2, s.targetType, s.target);
+      }
+    };
+    const choosePick = (key2, target, mbid, name) => {
+      manualPicks.set(key2, mbid ? { mbid, name, source: "manual" } : { mbid: null, name: target, source: "manual" });
+      deps.matches.put(key2, mbid, mbid ? name : target);
+      clearFallback();
+      renderPicks();
+    };
+    const rememberPicks = () => {
+      for (const [key2, p] of currentPicks()) {
+        if (p.mbid && (p.source === "work" || p.source === "exact" || p.source === "recent")) deps.matches.put(key2, p.mbid, p.name);
+      }
+    };
     const renderInfo = () => {
       const { rels, skipped } = mapCredits(info.credits);
       state.seeds = rels;
@@ -847,45 +1110,55 @@ ${name.toLowerCase()}`;
       const ids = [info.jasracCode && `JASRAC ${info.jasracCode}`, info.nextoneCode && `NexTone ${info.nextoneCode}`, info.iswc && `ISWC ${info.iswc}`].filter((s) => !!s).join(" / ");
       summary.textContent = `${displayTitle(info.title)}${ids ? ` (${ids})` : ""} — ${state.kind}`;
       tbody.textContent = "";
+      cells = [];
       for (const r of state.seeds) {
         const tr = el(doc, "tr");
         tr.appendChild(el(doc, "td", "", r.label));
         tr.appendChild(el(doc, "td", "", r.target));
         tr.appendChild(el(doc, "td", "", r.from.map((c) => `${c.source} ${c.role} ${c.name}`).join(", ")));
+        const key2 = matchKey(r.targetType, r.target);
+        const cell = createPickCell(
+          doc,
+          (mbid, name) => choosePick(key2, r.target, mbid, name),
+          () => startEntityLookup(key2, r.targetType, r.target)
+        );
+        tr.appendChild(cell.element);
+        cells.push({ key: key2, type: r.targetType, target: r.target, cell });
         tbody.appendChild(tr);
       }
+      renderPicks();
       skippedLine.textContent = state.skipped.length > 0 ? `Skipped: ${state.skipped.map((s) => `${s.credit.role} ${s.credit.name} (${s.reason})`).join("; ")}` : "";
     };
     renderInfo();
-    const targetRow = el(doc, "div", `${MARKER}-target`);
-    const refLabel = el(doc, "label", `${MARKER}-ref-label`, "MusicBrainz work ");
-    const ref = el(doc, "input", `${MARKER}-ref`);
+    const targetRow = el(doc, "div", `${MARKER2}-target`);
+    const refLabel = el(doc, "label", `${MARKER2}-ref-label`, "MusicBrainz work ");
+    const ref = el(doc, "input", `${MARKER2}-ref`);
     ref.type = "text";
     ref.placeholder = "MusicBrainz work URL or MBID";
     ref.style.width = "24em";
-    const searchIswc = el(doc, "button", `${MARKER}-search-iswc`, "Search by ISWC");
+    const searchIswc = el(doc, "button", `${MARKER2}-search-iswc`, "Search by ISWC");
     searchIswc.type = "button";
-    const search2 = el(doc, "button", `${MARKER}-search`, "Search by title");
+    const search2 = el(doc, "button", `${MARKER2}-search`, "Search by title");
     search2.type = "button";
     refLabel.appendChild(ref);
-    const status = statusRegion(doc, `${MARKER}-status`);
+    const status = statusRegion(doc, `${MARKER2}-status`);
     status.style.marginLeft = "8px";
     let retryButton = null;
     targetRow.append(refLabel, " ");
     if (info.iswc) targetRow.append(searchIswc, " ");
     targetRow.append(search2, status);
-    const picker = el(doc, "div", `${MARKER}-picker`);
-    const diffBox = el(doc, "div", `${MARKER}-diff`);
-    const actions = el(doc, "div", `${MARKER}-actions`);
-    const create = el(doc, "button", `${MARKER}-create`, "Create work in MusicBrainz");
+    const picker = el(doc, "div", `${MARKER2}-picker`);
+    const diffBox = el(doc, "div", `${MARKER2}-diff`);
+    const actions = el(doc, "div", `${MARKER2}-actions`);
+    const create = el(doc, "button", `${MARKER2}-create`, "Create work in MusicBrainz");
     create.type = "button";
-    const update = el(doc, "button", `${MARKER}-update`, "Update");
+    const update = el(doc, "button", `${MARKER2}-update`, "Update");
     update.type = "button";
     update.disabled = true;
-    const pageChangedLine = statusRegion(doc, `${MARKER}-page-changed`);
+    const pageChangedLine = statusRegion(doc, `${MARKER2}-page-changed`);
     pageChangedLine.style.marginLeft = "8px";
     actions.append(create, " ", update, pageChangedLine);
-    const notice = el(doc, "div", `${MARKER}-notice`);
+    const notice = el(doc, "div", `${MARKER2}-notice`);
     let fallbackLink = null;
     const clearFallback = () => {
       fallbackLink?.remove();
@@ -898,7 +1171,7 @@ ${name.toLowerCase()}`;
       retryButton?.remove();
       retryButton = null;
       if (retry) {
-        retryButton = el(doc, "button", `${MARKER}-retry`, "Retry");
+        retryButton = el(doc, "button", `${MARKER2}-retry`, "Retry");
         retryButton.type = "button";
         retryButton.style.marginLeft = "4px";
         retryButton.addEventListener("click", retry);
@@ -930,7 +1203,7 @@ ${name.toLowerCase()}`;
         diffBox.appendChild(ul);
       }
       if (d.mismatches.length > 0) {
-        const box = el(doc, "div", `${MARKER}-mismatch`);
+        const box = el(doc, "div", `${MARKER2}-mismatch`);
         box.appendChild(el(doc, "div", "", "Not added, MusicBrainz has these with other attributes (check by hand):"));
         const ul = el(doc, "ul");
         for (const m of d.mismatches) {
@@ -944,11 +1217,11 @@ ${name.toLowerCase()}`;
     const renderPicker = () => {
       picker.textContent = "";
       for (const h of state.hits) {
-        const row = el(doc, "div", `${MARKER}-hit`);
+        const row = el(doc, "div", `${MARKER2}-hit`);
         const label = el(doc, "label");
         const radio = el(doc, "input");
         radio.type = "radio";
-        radio.name = `${MARKER}-hit`;
+        radio.name = `${MARKER2}-hit`;
         radio.value = h.mbid;
         radio.checked = h.mbid === state.target;
         radio.addEventListener("change", () => {
@@ -968,7 +1241,7 @@ ${name.toLowerCase()}`;
       }
     };
     const syncPicker = () => {
-      for (const radio of picker.querySelectorAll(`input[name="${MARKER}-hit"]`)) {
+      for (const radio of picker.querySelectorAll(`input[name="${MARKER2}-hit"]`)) {
         radio.checked = radio.value === state.target;
       }
     };
@@ -991,9 +1264,10 @@ ${name.toLowerCase()}`;
         (work) => {
           if (seq !== state.seq || !panel.isConnected) return;
           state.work = work;
-          state.diff = diffWork(info, state.seeds, state.kind, work);
+          state.diff = diffWork(info, pickedSeeds(), state.kind, work);
           setStatus("");
           renderDiff();
+          renderPicks();
         },
         (err) => {
           if (lookup.signal.aborted || seq !== state.seq || !panel.isConnected) return;
@@ -1012,6 +1286,7 @@ ${name.toLowerCase()}`;
       () => {
         cancelLookup();
         cancelSearch();
+        for (const ctl of entityAborts.values()) ctl.abort();
       },
       { once: true }
     );
@@ -1025,6 +1300,7 @@ ${name.toLowerCase()}`;
       state.diff = null;
       syncPicker();
       renderDiff();
+      renderPicks();
       if (mbid) runLookup();
       else setStatus("");
     };
@@ -1097,9 +1373,10 @@ ${name.toLowerCase()}`;
       }
       const { url, dropped } = fit;
       if (dropped.length > 0) notice.textContent = `Edit note shortened: ${dropped.join(", ")}`;
+      rememberPicks();
       const win = deps.open(url);
       if (win === null) {
-        const a = el(doc, "a", `${MARKER}-link`, "Popup blocked, open this link");
+        const a = el(doc, "a", `${MARKER2}-link`, "Popup blocked, open this link");
         a.href = url;
         a.target = "_blank";
         a.rel = "noopener";
@@ -1109,7 +1386,7 @@ ${name.toLowerCase()}`;
     };
     create.addEventListener("click", () => {
       if (state.pageChanged) return;
-      openUrl((note) => buildCreateUrl(info, state.seeds, state.kind, note));
+      openUrl((note) => buildCreateUrl(info, pickedSeeds(), state.kind, note));
     });
     update.addEventListener("click", () => {
       if (state.pageChanged || !state.target || !state.diff) return;
@@ -1126,6 +1403,7 @@ ${name.toLowerCase()}`;
       if (area?.parentNode) area.parentNode.insertBefore(panel, area);
       else doc.body.prepend(panel);
     }
+    ensureEntityLookups();
     const dropTitleSearch = () => {
       if (state.searchKind === "title") cancelSearch();
       if (state.titleStatus) setStatus("");
@@ -1141,10 +1419,7 @@ ${name.toLowerCase()}`;
       clearFallback();
       if (titleChanged) dropTitleSearch();
       renderInfo();
-      if (!state.work) return;
-      const before = JSON.stringify(state.diff);
-      state.diff = diffWork(info, state.seeds, state.kind, state.work);
-      if (JSON.stringify(state.diff) !== before) renderDiff();
+      ensureEntityLookups();
     };
     const setPageChanged = (changed) => {
       if (state.pageChanged === changed) return;
@@ -1217,7 +1492,7 @@ ${name.toLowerCase()}`;
         shownContent = "";
         if (!hadPanel && !warned.has(doc)) {
           warned.add(doc);
-          console.warn(`[${MARKER}] no work found on this ${site} page`);
+          console.warn(`[${MARKER2}] no work found on this ${site} page`);
         }
         return;
       }
@@ -1262,6 +1537,8 @@ ${name.toLowerCase()}`;
       searchByIswc: (iswc, signal) => searchByIswc(iswc, { signal }),
       searchByTitle: (title, signal) => searchByTitle(title, { signal }),
       lookupWork: (mbid, signal) => lookupWork(mbid, { signal }),
+      searchEntities: (type, name, signal) => searchEntities(type, name, { signal }),
+      matches: createMatchStore(inMemoryStore(), Date.now),
       // Contract: returns null only when the browser blocked the popup.
       open: (url) => {
         const w = window.open(url, "_blank");

@@ -1,5 +1,6 @@
-import { lookupWork, searchByIswc, searchByTitle } from "./musicbrainz";
+import { lookupWork, searchByIswc, searchByTitle, searchEntities } from "./musicbrainz";
 import { PARSED_PARTS, parseJwid, parseMinc, type ParsedParts } from "./parser";
+import { createMatchStore, inMemoryStore } from "./store";
 import type { Site, WorkInfo } from "./types";
 import { enhancePage, MARKER, type Panel, type UiDeps } from "./ui";
 
@@ -145,6 +146,8 @@ export function productionDeps(): UiDeps {
     searchByIswc: (iswc, signal) => searchByIswc(iswc, { signal }),
     searchByTitle: (title, signal) => searchByTitle(title, { signal }),
     lookupWork: (mbid, signal) => lookupWork(mbid, { signal }),
+    searchEntities: (type, name, signal) => searchEntities(type, name, { signal }),
+    matches: createMatchStore(inMemoryStore(), Date.now),
     // Contract: returns null only when the browser blocked the popup.
     open: (url) => {
       const w = window.open(url, "_blank");

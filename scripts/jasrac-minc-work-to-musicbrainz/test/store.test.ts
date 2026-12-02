@@ -1,20 +1,10 @@
-import { cleanup, clearAll, createMatchStore, matchKey, parseRecent, syncRecent, type Store } from "../src/store";
+import { cleanup, clearAll, createMatchStore, inMemoryStore, matchKey, parseRecent, syncRecent } from "../src/store";
+import { memoryStore } from "./helpers";
 
 const DAY = 24 * 3600 * 1000;
 const YEAR = 365 * DAY;
 const A = "72b58017-692f-46ed-96de-13c9f7f5b766";
 const B = "e7c8d5ae-2d21-4544-9c80-835a977e9c41";
-
-function memoryStore(init: Record<string, unknown> = {}): Store & { data: Record<string, unknown> } {
-  const data: Record<string, unknown> = { ...init };
-  return {
-    data,
-    get: <T>(key: string, fallback: T): T => (key in data ? (data[key] as T) : fallback),
-    set: (key, value) => {
-      data[key] = JSON.parse(JSON.stringify(value));
-    },
-  };
-}
 
 /** A key of the recent list, n-th newest. */
 const mbid = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
@@ -154,5 +144,13 @@ describe("clearAll", () => {
     const m = createMatchStore(s, () => 1);
     expect(m.get("artist:x")).toBeNull();
     expect(m.recent("artist").size).toBe(0);
+  });
+});
+
+describe("inMemoryStore", () => {
+  it("keeps values for the life of the page", () => {
+    const m = createMatchStore(inMemoryStore(), () => 1);
+    m.put("artist:x", A, "X");
+    expect(m.get("artist:x")?.mbid).toBe(A);
   });
 });

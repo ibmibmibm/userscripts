@@ -167,3 +167,14 @@ export function clearAll(store: Store): void {
   store.set(CACHE_KEY, {});
   store.set(RECENT_KEY, { artist: {}, label: {} });
 }
+
+/** A Store that keeps values only while the page is open, for when GM storage is not there. */
+export function inMemoryStore(): Store {
+  const data = new Map<string, unknown>();
+  return {
+    get: <T>(key: string, fallback: T): T => (data.has(key) ? (data.get(key) as T) : fallback),
+    set: (key, value) => {
+      data.set(key, value);
+    },
+  };
+}
