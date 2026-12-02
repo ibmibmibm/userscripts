@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MusicBrainz work lyrics search
 // @namespace    https://github.com/ibmibmibm/userscripts
-// @version      1.0.6
+// @version      1.0.7
 // @description  Search Japanese lyrics sites from a MusicBrainz work edit page and add the lyrics page to the external links
 // @author       Shen-Ta Hsieh
 // @downloadURL  https://github.com/ibmibmibm/userscripts/raw/main/dist/musicbrainz-work-lyrics-search.user.js
@@ -1070,7 +1070,7 @@ fieldset.${MARKER} .${MARKER}-rows {
   }
 
   // scripts/musicbrainz-work-lyrics-search/src/main.ts
-  var VERSION = true ? "1.0.6" : "dev";
+  var VERSION = true ? "1.0.7" : "dev";
   function pageInfo(doc, href) {
     let path;
     try {

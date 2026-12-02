@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         JASRAC / MINC work to MusicBrainz
 // @namespace    https://github.com/ibmibmibm/userscripts
-// @version      1.1.1
+// @version      1.2.0
 // @description  Create or update a MusicBrainz work from a J-WID (JASRAC) or MINC (音楽権利情報検索ナビ) work detail page, with ISWC, codes, credits, and edit note prefilled
 // @author       Shen-Ta Hsieh
 // @downloadURL  https://github.com/ibmibmibm/userscripts/raw/main/dist/jasrac-minc-work-to-musicbrainz.user.js
@@ -1570,7 +1570,7 @@ ${name.toLowerCase()}`;
   }
 
   // scripts/jasrac-minc-work-to-musicbrainz/src/main.ts
-  var VERSION = true ? "1.1.1" : "dev";
+  var VERSION = true ? "1.2.0" : "dev";
   function siteOf(hostname) {
     if (hostname === "www2.jasrac.or.jp") return "jwid";
     if (hostname === "www.minc.or.jp") return "minc";

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube timed translation
 // @namespace    https://github.com/ibmibmibm/userscripts
-// @version      1.1.1
+// @version      1.1.2
 // @description  Show translated YouTube subtitles one sentence at a time, at the moment the words are spoken
 // @author       Shen-Ta Hsieh
 // @downloadURL  https://github.com/ibmibmibm/userscripts/raw/main/dist/youtube-timed-translation.user.js

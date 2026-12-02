@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MINC ISRC to MusicBrainz
 // @namespace    https://github.com/ibmibmibm/userscripts
-// @version      1.0.1
+// @version      1.0.2
 // @description  Submit ISRCs from MINC (音楽権利情報検索ナビ) CD product details to MusicBrainz through MagicISRC
 // @author       Shen-Ta Hsieh
 // @downloadURL  https://github.com/ibmibmibm/userscripts/raw/main/dist/minc-isrc-to-musicbrainz.user.js
@@ -1101,7 +1101,7 @@ via MINC ISRC to MusicBrainz v${version}`;
   }
   function start() {
     const deps = {
-      version: true ? "1.0.1" : "dev",
+      version: true ? "1.0.2" : "dev",
       search: (release, signal) => searchReleases(release, fetch, void 0, signal),
       lookup: (mbid, signal) => lookupRelease(mbid, fetch, void 0, signal),
       open: (url) => {
