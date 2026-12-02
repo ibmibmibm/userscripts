@@ -316,6 +316,7 @@
     if (tracks.length === 0 && unreadable.length === 0 && (rows.length > 0 || (countedTracks ?? 0) > 0)) return null;
     return { disc: { position, format, kind: discKind(format), tracks }, counted: countedTracks, unreadable };
   }
+  var MAX_DISCS = 1e3;
   function discLabel(wrapper) {
     const t = text(wrapper.querySelector(DISC_DATA)).normalize("NFKC");
     return toInt(matchGroup(t, /\[\s*Disc\s*(\d+)\s*\]/i));
@@ -329,7 +330,7 @@
     }
     if (labels.some((l) => l === null)) return { positions: order, unknown: true };
     const positions = labels;
-    const unknown = new Set(positions).size !== positions.length || positions.some((p) => p < 1 || discCount !== null && p > discCount);
+    const unknown = new Set(positions).size !== positions.length || discCount !== null && discCount > MAX_DISCS || positions.some((p) => p < 1 || p > MAX_DISCS || discCount !== null && p > discCount);
     return { positions: unknown ? order : positions, unknown };
   }
   function parseProductModal(modalBody) {

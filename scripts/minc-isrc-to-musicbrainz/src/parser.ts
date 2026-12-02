@@ -104,6 +104,12 @@ function parseDisc(
   return { disc: { position, format, kind: discKind(format), tracks }, counted: countedTracks, unreadable };
 }
 
+/**
+ * The highest disc position that the page can name. A higher label or set count is a page error, and the
+ * list of discs that the page does not show would be too long to make.
+ */
+const MAX_DISCS = 1000;
+
 /** The disc number of a wrapper's "[DiscN]" label, or null when the wrapper has no label. */
 function discLabel(wrapper: Element): number | null {
   const t = text(wrapper.querySelector(DISC_DATA)).normalize("NFKC");
@@ -116,7 +122,8 @@ function discLabel(wrapper: Element): number | null {
  * other discs. Without labels, the place on the page gives the positions, but only when the wrappers are
  * as many as the set count says; else a disc could be gone from any place. `unknown` is true when the
  * positions are not certain: some wrappers have a label and others do not, two labels are the same, a
- * label is 0 or higher than the set count, or there are no labels and the count does not match.
+ * label is 0 or higher than the set count, a label or the set count is higher than `MAX_DISCS`, or there
+ * are no labels and the count does not match.
  */
 function discPositions(wrappers: Element[], discCount: number | null): { positions: number[]; unknown: boolean } {
   const labels = wrappers.map(discLabel);
@@ -128,7 +135,9 @@ function discPositions(wrappers: Element[], discCount: number | null): { positio
   if (labels.some((l) => l === null)) return { positions: order, unknown: true };
   const positions = labels as number[];
   const unknown =
-    new Set(positions).size !== positions.length || positions.some((p) => p < 1 || (discCount !== null && p > discCount));
+    new Set(positions).size !== positions.length ||
+    (discCount !== null && discCount > MAX_DISCS) ||
+    positions.some((p) => p < 1 || p > MAX_DISCS || (discCount !== null && p > discCount));
   return { positions: unknown ? order : positions, unknown };
 }
 

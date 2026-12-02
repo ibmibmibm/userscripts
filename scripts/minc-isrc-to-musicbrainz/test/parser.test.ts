@@ -255,6 +255,26 @@ describe("parseProductModal", () => {
     expect(parseProductModal(body)!.positionsUnknown).toBe(true);
   });
 
+  it("does not know the positions when a label is too high to be a disc, and lists no unshown discs", () => {
+    const body = loadFixture("cd-bluray");
+    const cell = Array.from(body.querySelectorAll(".detail_data .col-sm-3")).find((e) => e.textContent!.startsWith("セット数："))!;
+    cell.textContent = "セット数：";
+    const data = body.querySelectorAll(".disk_data .col-sm-2")[2];
+    data.innerHTML = data.innerHTML.replace("[Disc2]", "[Disc1000000000000000]");
+    const r = parseProductModal(body)!;
+    expect(r.positionsUnknown).toBe(true);
+    expect(r.unshownDiscs).toEqual([]);
+  });
+
+  it("does not know the positions when the set count is too high to be a disc, and lists no unshown discs", () => {
+    const body = loadFixture("cd-bluray");
+    const cell = Array.from(body.querySelectorAll(".detail_data .col-sm-3")).find((e) => e.textContent!.startsWith("セット数："))!;
+    cell.textContent = "セット数：1000000000000000";
+    const r = parseProductModal(body)!;
+    expect(r.positionsUnknown).toBe(true);
+    expect(r.unshownDiscs).toEqual([]);
+  });
+
   it("does not know the positions of unlabeled discs that are fewer than the set count", () => {
     const body = loadFixture("single-cd");
     const cell = Array.from(body.querySelectorAll(".detail_data .col-sm-3")).find((e) => e.textContent!.startsWith("セット数："))!;
