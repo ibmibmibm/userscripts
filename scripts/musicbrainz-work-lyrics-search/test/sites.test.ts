@@ -36,6 +36,11 @@ describe("j-lyric", () => {
     expect(searchTitle("!")).toBe("!");
   });
 
+  it("drops the marks of a removed symbol but keeps the marks of a letter", () => {
+    expect(searchTitle("愛❤️して")).toBe("愛して");
+    expect(searchTitle("Pokémon ☆")).toBe("Pokémon");
+  });
+
   it("parses title and artist rows", () => {
     const rows = jLyric.parse(siteDocument("j-lyric-search", "https://j-lyric.net/search.php?kt=Lemon&ct=2"), jLyric.origin);
     expect(rows.length).toBe(6);

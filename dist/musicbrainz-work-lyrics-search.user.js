@@ -439,7 +439,7 @@
 
   // scripts/musicbrainz-work-lyrics-search/src/sites/j-lyric.ts
   function searchTitle(title) {
-    return title.replace(/[^\p{L}\p{N}\p{M}]/gu, "") || title;
+    return title.replace(/[^\p{L}\p{N}\p{M}]\p{M}*/gu, "") || title;
   }
   var jLyric = {
     id: "j-lyric",

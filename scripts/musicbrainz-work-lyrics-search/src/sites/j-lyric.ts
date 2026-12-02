@@ -1,9 +1,12 @@
 import type { Query, Row, Site } from "../types";
 import { abs, row, text, withParams } from "./util";
 
-/** Keeps the letters and digits (and the marks on them) of a title; a title of symbols only is sent as it is. */
+/**
+ * Keeps the letters and digits (and the marks on them) of a title. A removed symbol takes its marks with it,
+ * such as the U+FE0F that makes ❤ an emoji. A title of symbols only is sent as it is.
+ */
 export function searchTitle(title: string): string {
-  return title.replace(/[^\p{L}\p{N}\p{M}]/gu, "") || title;
+  return title.replace(/[^\p{L}\p{N}\p{M}]\p{M}*/gu, "") || title;
 }
 
 export const jLyric: Site = {
