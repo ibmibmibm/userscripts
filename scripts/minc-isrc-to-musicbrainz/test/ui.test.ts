@@ -436,6 +436,22 @@ describe("enhanceModalBody", () => {
     expect(u.searchParams.get("isrc2-1")).toBe("JPTF02202501");
   });
 
+  it("words the gap warning without a set count when MINC gives none", async () => {
+    const body = loadFixture("two-cd-dvd");
+    body.querySelectorAll(".table_wrapper")[1].remove();
+    Array.from(body.querySelectorAll(".detail_data .col-sm-3"))
+      .find((e) => e.textContent!.startsWith("セット数："))!
+      .remove();
+    const { d } = deps();
+    expect(enhanceModalBody(body, d)).toBe(true);
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-submit")!.click();
+    await tick();
+    body.querySelector<HTMLButtonElement>(".minc-isrc-mb-nombid")!.click();
+    const text = body.querySelector(".minc-isrc-mb-warnings")!.textContent!;
+    expect(text).not.toContain("null");
+    expect(text).toContain("Warning: MINC shows 2 disc(s), but the disc labels show more; Disc 2 not exported. Check the mapping.");
+  });
+
   it.each([
     ["first", 0, "Disc 1", "isrc2-1", "JPTF02202501", "isrc1-1"],
     ["middle", 1, "Disc 2", "isrc1-1", "JPTF02202401", "isrc2-1"],

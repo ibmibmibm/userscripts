@@ -200,7 +200,13 @@ export function enhanceModalBody(body: Element, deps: UiDeps): boolean {
     const lines: string[] = [];
     if (release.unshownDiscs.length > 0) {
       const list = release.unshownDiscs.map((p) => `Disc ${p}`).join(", ");
-      lines.push(`Warning: the set count is ${release.discCount} but MINC shows ${release.discs.length} disc(s); ${list} not exported. Check the mapping.`);
+      const shown = `MINC shows ${release.discs.length} disc(s)`;
+      // Without a set count, only a disc label higher than the shown discs reveals the gap.
+      const gap =
+        release.discCount === null
+          ? `${shown}, but the disc labels show more`
+          : `the set count is ${release.discCount} but ${shown}`;
+      lines.push(`Warning: ${gap}; ${list} not exported. Check the mapping.`);
     }
     for (const s of release.shortDiscs) {
       lines.push(`Warning: MINC counts ${s.counted} tracks on Disc ${s.position} but lists ${s.listed}; only the listed tracks are exported`);
